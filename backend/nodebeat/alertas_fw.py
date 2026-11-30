@@ -16,7 +16,9 @@ REGRAS: dict[str, timedelta | None] = {
     "tunel_caiu": timedelta(minutes=30), "vpn_login_estranho": timedelta(0), "wan_caiu": timedelta(minutes=10),
     "ip_publico_mudou": timedelta(0), "failover": timedelta(minutes=10),
     "cpu_alta": timedelta(hours=1), "conexoes_surto": timedelta(hours=6),
+    "licenca_vencendo": timedelta(days=7),
 }
+LICENCA_DIAS = 30
 MUDO = timedelta(minutes=30)
 CPU_ALTA, CPU_JANELA = 90, timedelta(minutes=10)
 SURTO_CONEXOES, SURTO_DIAS_MIN = 3, 3
@@ -128,4 +130,16 @@ def avaliar_saude(amostras: list[dict], agora: datetime, *, historico: list[dict
         for peer in sorted(set(tuneis_antes) - set(tuneis_agora)):
             alerta("tunel_caiu", f"Túnel VPN com {peer} sumiu da tabela do SonicWall", None, peer,
                    k=chave("tunel_caiu", peer))
+    return alerta.out
+
+
+def licencas_vencendo(licencas: list[dict], agora: datetime, ultimos: dict[str, datetime] | None = None) -> list[dict]:
+    alerta = _Coletor(ultimos or {}, agora)
+    for lic in licencas:
+        vence = lic.get("vence_em")
+        if vence is not None and (vence - agora.date()).days <= LICENCA_DIAS:
+            dias = (vence - agora.date()).days
+            quando = f"vence em {dias} dias ({vence:%d/%m/%Y})" if dias >= 0 else f"venceu em {vence:%d/%m/%Y}"
+            alerta("licenca_vencendo", f"Licença {lic['servico']} do SonicWall {quando}",
+                   k=chave("licenca_vencendo", lic["servico"]))
     return alerta.out

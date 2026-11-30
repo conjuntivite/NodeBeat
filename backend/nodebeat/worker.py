@@ -13,7 +13,7 @@ import httpx
 import redis.asyncio
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from . import alertas_fw, aparelhos, crypto, fw_snmp, history, inventario, mapa, probes
+from . import alertas_fw, aparelhos, crypto, fw_snmp, geoip, sonicos_api, history, inventario, mapa, probes
 from . import portas as portas_mod
 from . import routeros, snmp, store, switches, unifi, webhook
 from .classify import classify
@@ -571,6 +571,53 @@ async def run_fw_snmp(db, r, settings: Settings, now: datetime, *, ler=fw_snmp.l
             log.warning("saúde do firewall %s falhou: %s", fw["id"], type(e).__name__)
 
 
+FW_API_S = 300  # usuários de VPN a cada 5 min; licenças e versão 1x por dia
+
+
+async def _api_de_um_fw(db, r, settings: Settings, fw: dict, now: datetime, client, pais) -> None:
+    fw_id = fw["id"]
+    senha = crypto.decrypt(fw["api_senha_cifrada"], settings.secret_key)
+    ultimo = fw.get("api_diario_em")
+    diario = ultimo is None or now - (ultimo.replace(tzinfo=UTC) if ultimo.tzinfo is None else ultimo) >= timedelta(days=1)
+
+    async def ler(sessao: sonicos_api.Sessao) -> tuple:
+        vpn = await sessao.usuarios_vpn()
+        if not diario:
+            return vpn, None, None
+        return vpn, await sessao.licencas(), await sessao.versao()
+    try:
+        vpn, licencas, versao = await sonicos_api.consultar(fw["ip"], fw["api_usuario"], senha, client, ler)
+    except sonicos_api.ApiIndisponivel as e:
+        await r.set(f"fw:api:{fw_id}", str(e))
+        return
+    await r.set(f"fw:api:{fw_id}", "ok")
+    for u in vpn:
+        p = pais(u["ip"]) if u.get("ip") else None
+        u["pais"] = p.cc if p else None
+    await r.set(f"fw:vpn:{fw_id}", json.dumps(vpn))
+    if licencas is not None:
+        await db.firewalls.update_one({"_id": store._oid(fw_id)}, {"$set": {
+            "api_diario_em": now, "versao": versao,
+            "licencas": [{"servico": x["servico"], "vence_em": x["vence_em"].isoformat() if x["vence_em"] else None}
+                         for x in licencas]}})
+        novos = alertas_fw.licencas_vencendo(licencas, now, await store.ultimos_alertas_fw(db, fw_id))
+        await store.inserir_alertas_fw(db, fw_id, novos, now)
+
+
+async def run_fw_api(db, r, settings: Settings, now: datetime, *, client, pais=geoip.pais) -> None:
+    """API opcional do SonicOS: só firewalls com usuário de API cadastrado. Nunca levanta."""
+    try:
+        fws = [f for f in await store.listar_firewalls(db) if f.get("api_usuario") and f.get("api_senha_cifrada")]
+    except Exception as e:
+        log.warning("API do firewall: listar falhou: %s", type(e).__name__)
+        return
+    for fw in fws:
+        try:
+            await _api_de_um_fw(db, r, settings, fw, now, client, pais)
+        except Exception as e:
+            log.warning("API do firewall %s falhou: %s", fw["id"], type(e).__name__)
+
+
 async def run_unifi(db, r, settings: Settings, now: datetime, *, ler=unifi.ler, client=None) -> None:
     """Lê switches, clientes e log do UniFi; grava estado no Redis e eventos no Mongo; nunca levanta."""
     if not (settings.unifi_url and settings.unifi_api_key):
@@ -656,6 +703,9 @@ async def main() -> None:
         un_task, ultimo_un = None, None
         ap_task, ultimo_ap = None, None
         fs_task, ultimo_fs = None, None
+        fa_task, ultimo_fa = None, None
+        # ponytail: o SonicWall usa certificado autoassinado na LAN; verify=False só neste cliente, como no UniFi
+        fa_client = httpx.AsyncClient(verify=False, timeout=15)
         try:
             await store.garantir_indices_fw_amostras(db)
         except Exception as e:
@@ -728,6 +778,13 @@ async def main() -> None:
                     ultimo_fs = loop.time()
             except Exception as e:
                 log.warning("agendamento da saúde do firewall falhou: %s", type(e).__name__)
+            try:  # idem a API do SonicOS (só firewall com usuário de API)
+                if ((fa_task is None or fa_task.done())
+                        and (ultimo_fa is None or loop.time() - ultimo_fa >= FW_API_S)):
+                    fa_task = asyncio.create_task(run_fw_api(db, r, s, datetime.now(UTC), client=fa_client))
+                    ultimo_fa = loop.time()
+            except Exception as e:
+                log.warning("agendamento da API do firewall falhou: %s", type(e).__name__)
             try:  # idem o UniFi (só com URL e chave)
                 if (un_client and (un_task is None or un_task.done())
                         and (ultimo_un is None or loop.time() - ultimo_un >= s.mapa_s)):

@@ -181,6 +181,9 @@ class FirewallIn(BaseModel):
     nome: str = Field(min_length=1, max_length=80)
     ip: ipaddress.IPv4Address
     community: str = ""
+    api_usuario: str = Field("", max_length=80)
+    api_senha: str = ""
+    remover_api: bool = False
 
 
 class ApelidoIn(BaseModel):
@@ -992,7 +995,9 @@ def create_app(db, r, settings) -> FastAPI:
         return {"id": fw["id"], "nome": fw["nome"], "ip": fw["ip"],
                 "ultimo_evento": ultimo.isoformat() if ultimo else None,
                 "snmp_ok": {"1": True, "0": False}.get(await r.get(f"fw:snmp:{fw['id']}")),
-                "alertas_abertos": await store.contar_alertas_abertos(db, fw["id"])}
+                "alertas_abertos": await store.contar_alertas_abertos(db, fw["id"]),
+                "api_usuario": fw.get("api_usuario") or None, "api": await r.get(f"fw:api:{fw['id']}"),
+                "versao": fw.get("versao"), "licencas": fw.get("licencas") or []}
 
     @mks.get("/firewalls")
     async def listar_fws() -> list[dict]:
@@ -1003,7 +1008,9 @@ def create_app(db, r, settings) -> FastAPI:
         await _fw_livre(str(body.ip))
         return {"id": await store.inserir_firewall(db, {
             "nome": body.nome, "ip": str(body.ip),
-            "community_cifrada": crypto.encrypt(body.community or "public", settings.secret_key)})}
+            "community_cifrada": crypto.encrypt(body.community or "public", settings.secret_key),
+            "api_usuario": body.api_usuario.strip(),
+            **({"api_senha_cifrada": crypto.encrypt(body.api_senha, settings.secret_key)} if body.api_senha else {})})}
 
     @mks.get("/firewalls/{id}")
     async def obter_fw(id: str) -> dict:
@@ -1016,6 +1023,13 @@ def create_app(db, r, settings) -> FastAPI:
         campos: dict = {"nome": body.nome, "ip": str(body.ip)}
         if body.community:
             campos["community_cifrada"] = crypto.encrypt(body.community, settings.secret_key)
+        if body.remover_api:
+            campos |= {"api_usuario": "", "api_senha_cifrada": None}
+            await r.delete(f"fw:api:{id}", f"fw:vpn:{id}")
+        else:
+            campos["api_usuario"] = body.api_usuario.strip()
+            if body.api_senha:
+                campos["api_senha_cifrada"] = crypto.encrypt(body.api_senha, settings.secret_key)
         await store.atualizar_firewall(db, id, campos)
         return Response(status_code=204)
 
@@ -1079,6 +1093,12 @@ def create_app(db, r, settings) -> FastAPI:
                 "interfaces": [i | {"serie": [p | {"em": iso(p["em"])} for p in i["serie"]]}
                                for i in fw_snmp.banda(amostras)],
                 "tuneis": json.loads(bruto) if bruto else []}
+
+    @mks.get("/firewalls/{id}/vpn")
+    async def vpn_fw(id: str) -> list[dict]:
+        await _fw(id)
+        bruto = await r.get(f"fw:vpn:{id}")
+        return json.loads(bruto) if bruto else []
 
     @mks.delete("/firewalls/{id}", status_code=204)
     async def apagar_fw(id: str) -> Response:

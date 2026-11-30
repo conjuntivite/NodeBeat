@@ -38,8 +38,8 @@ async def test_get_nunca_devolve_community(client):
         txt = json.dumps((await client.get(url)).json())
         assert "community" not in txt and "seg123" not in txt
     body = (await client.get(f"/api/firewalls/{id}")).json()
-    assert body == {"id": id, "nome": "SonicWall sede", "ip": "192.168.88.1",
-                    "ultimo_evento": None, "snmp_ok": None, "alertas_abertos": 0}
+    assert body.items() >= {"id": id, "nome": "SonicWall sede", "ip": "192.168.88.1",
+                            "ultimo_evento": None, "snmp_ok": None, "alertas_abertos": 0}.items()
 
 
 async def test_put_sem_community_mantem(client, db):
@@ -150,3 +150,31 @@ async def test_saude(client, db, r):
     assert s["tuneis"] == [{"peer": "198.51.100.7", "nome": "Filial"}]
     vazio = (await client.get(f"/api/firewalls/{await _novo(client, ip='192.168.88.9')}/saude")).json()
     assert vazio == {"atual": None, "serie": [], "interfaces": [], "tuneis": []}
+
+
+async def test_get_nunca_devolve_senha_api(client, db, r):
+    import json as _json
+    id = await _novo(client, api_usuario="nodebeat", api_senha="SenhaApi123")
+    d = await store.get_firewall(db, id)
+    assert crypto.decrypt(d["api_senha_cifrada"], client._transport.app.state.settings.secret_key) == "SenhaApi123"
+    for url in ("/api/firewalls", f"/api/firewalls/{id}"):
+        txt = _json.dumps((await client.get(url)).json())
+        assert "SenhaApi123" not in txt and "api_senha" not in txt
+    body = (await client.get(f"/api/firewalls/{id}")).json()
+    assert body["api_usuario"] == "nodebeat" and body["api"] is None and body["licencas"] == []
+    await r.set(f"fw:api:{id}", "Login recusado")
+    assert (await client.get(f"/api/firewalls/{id}")).json()["api"] == "Login recusado"
+    # PUT com senha vazia mantém; remover_api apaga
+    assert (await client.put(f"/api/firewalls/{id}", json=NOVO | {"api_usuario": "nodebeat"})).status_code == 204
+    assert (await store.get_firewall(db, id))["api_senha_cifrada"] == d["api_senha_cifrada"]
+    assert (await client.put(f"/api/firewalls/{id}", json=NOVO | {"remover_api": True})).status_code == 204
+    d2 = await store.get_firewall(db, id)
+    assert not d2.get("api_usuario") and not d2.get("api_senha_cifrada")
+
+
+async def test_vpn(client, r):
+    import json as _json
+    id = await _novo(client)
+    assert (await client.get(f"/api/firewalls/{id}/vpn")).json() == []
+    await r.set(f"fw:vpn:{id}", _json.dumps([{"usuario": "joao", "ip": "203.0.113.9", "desde": None, "pais": "US"}]))
+    assert (await client.get(f"/api/firewalls/{id}/vpn")).json()[0]["usuario"] == "joao"

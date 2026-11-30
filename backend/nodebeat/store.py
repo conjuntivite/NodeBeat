@@ -352,3 +352,28 @@ async def upsert_descoberto(db, tipo: str, mk_id: str, ip: str, nome: str) -> st
     await db.equipamentos.update_one(
         filtro, {"$setOnInsert": {"nome": nome, "criado_em": datetime.now(UTC)}}, upsert=True)
     return str((await db.equipamentos.find_one(filtro))["_id"])
+
+
+async def listar_firewalls(db) -> list[dict]:
+    return [_out(d) async for d in db.firewalls.find()]
+
+
+async def get_firewall(db, id: str) -> dict | None:
+    oid = _oid(id)
+    d = await db.firewalls.find_one({"_id": oid}) if oid else None
+    return _out(d) if d else None
+
+
+async def inserir_firewall(db, doc: dict) -> str:
+    doc = {"criado_em": datetime.now(UTC), **doc}
+    return str((await db.firewalls.insert_one(doc)).inserted_id)
+
+
+async def atualizar_firewall(db, id: str, campos: dict) -> bool:
+    oid = _oid(id)
+    return bool(oid) and (await db.firewalls.update_one({"_id": oid}, {"$set": campos})).matched_count > 0
+
+
+async def apagar_firewall(db, id: str) -> bool:
+    oid = _oid(id)
+    return bool(oid) and (await db.firewalls.delete_one({"_id": oid})).deleted_count > 0

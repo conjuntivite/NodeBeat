@@ -176,6 +176,12 @@ class EquipamentoPut(BaseModel):
     community: str | None = None
 
 
+class FirewallIn(BaseModel):
+    nome: str = Field(min_length=1, max_length=80)
+    ip: ipaddress.IPv4Address
+    community: str = ""
+
+
 class RotuloPortaIn(BaseModel):
     porta: str = Field(min_length=1, max_length=100)
     rotulo: str | None = Field(None, max_length=40)
@@ -964,6 +970,51 @@ def create_app(db, r, settings) -> FastAPI:
     async def historico_eq(id: str) -> list[dict]:
         await _eq(id)
         return await history.history(r, f"eq:{id}")
+
+    async def _fw(id: str) -> dict:
+        fw = await store.get_firewall(db, id)
+        if not fw:
+            raise HTTPException(404, "Firewall não encontrado")
+        return fw
+
+    async def _fw_livre(ip: str, ignorar: str | None = None) -> None:
+        if any(f["ip"] == ip and f["id"] != ignorar for f in await store.listar_firewalls(db)):
+            raise HTTPException(409, "Já existe um firewall com esse IP")
+
+    async def _fw_linha(fw: dict) -> dict:
+        return {"id": fw["id"], "nome": fw["nome"], "ip": fw["ip"],
+                "ultimo_evento": None, "snmp_ok": None, "alertas_abertos": 0}
+
+    @mks.get("/firewalls")
+    async def listar_fws() -> list[dict]:
+        return [await _fw_linha(f) for f in await store.listar_firewalls(db)]
+
+    @mks.post("/firewalls", status_code=201)
+    async def criar_fw(body: FirewallIn) -> dict:
+        await _fw_livre(str(body.ip))
+        return {"id": await store.inserir_firewall(db, {
+            "nome": body.nome, "ip": str(body.ip),
+            "community_cifrada": crypto.encrypt(body.community or "public", settings.secret_key)})}
+
+    @mks.get("/firewalls/{id}")
+    async def obter_fw(id: str) -> dict:
+        return await _fw_linha(await _fw(id))
+
+    @mks.put("/firewalls/{id}", status_code=204)
+    async def editar_fw(id: str, body: FirewallIn) -> Response:
+        await _fw(id)
+        await _fw_livre(str(body.ip), id)
+        campos: dict = {"nome": body.nome, "ip": str(body.ip)}
+        if body.community:
+            campos["community_cifrada"] = crypto.encrypt(body.community, settings.secret_key)
+        await store.atualizar_firewall(db, id, campos)
+        return Response(status_code=204)
+
+    @mks.delete("/firewalls/{id}", status_code=204)
+    async def apagar_fw(id: str) -> Response:
+        await _fw(id)
+        await store.apagar_firewall(db, id)
+        return Response(status_code=204)
 
     app.include_router(mks)
     app.include_router(tv)

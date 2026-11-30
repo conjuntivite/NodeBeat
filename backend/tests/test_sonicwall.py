@@ -1,9 +1,15 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from nodebeat import sonicwall
 
-AMOSTRAS = (Path(__file__).parent / "amostras_sonicwall.txt").read_bytes().splitlines()
+_LINHAS = (Path(__file__).parent / "amostras_sonicwall.txt").read_bytes().splitlines()
+AMOSTRAS = [x for x in _LINHAS if x.strip() and not x.startswith(b"#")]
+# (linha, tipo esperado): o comentário "# m=<n> <tipo>" logo antes de cada linha
+ESPERADOS = [(x, None if c.split()[-1] == b"none" else c.split()[-1].decode())
+             for c, x in zip(_LINHAS, _LINHAS[1:]) if c.startswith(b"# m=")]
 IPS = (b'<134>id=firewall sn=C0EAE4000000 time="2026-11-30 10:42:01 UTC" m=82 c=32 msg="Port scan a=b" '
        b'src=203.0.113.9:51234:X1 dst=192.168.88.52:554:X0')
 AGORA = datetime(2026, 11, 30, 13, tzinfo=UTC)
@@ -43,7 +49,48 @@ def test_evento_captura_guarda_bruto():
 
 
 def test_evento_sem_captura_descarta():
-    assert sonicwall.evento(IPS, "f1", AGORA, REDES, captura=False) is None
+    assert sonicwall.evento(AMOSTRAS[-1], "f1", AGORA, REDES, captura=False) is None
+
+
+@pytest.mark.parametrize(("linha", "tipo"), ESPERADOS)
+def test_classifica_amostra(linha, tipo):
+    assert sonicwall.classificar(sonicwall.parse(linha)) == tipo
+
+
+def test_amostra_tem_esperados():
+    assert len(ESPERADOS) == len(AMOSTRAS) >= 6
+
+
+def test_tunel_e_wan():
+    tunel = sonicwall.evento(b'<134>m=999 c=16 msg="IKE Responder: Tunnel down - peer not responding" '
+                             b'src=198.51.100.7:500:X1 dst=203.0.113.1:500:X1', "f1", AGORA, REDES, captura=False)
+    assert (tunel["tipo"], tunel["estado"]) == ("vpn_tunel", "down")
+    assert tunel["motivo"] == "IKE Responder: Tunnel down - peer not responding"
+    wan = sonicwall.evento(b'<134>m=998 c=4 msg="PPPoE disconnected: LCP echo timeout"', "f1", AGORA, REDES,
+                           captura=False)
+    assert (wan["tipo"], wan["estado"]) == ("wan", "down")
+    up = sonicwall.evento(b'<134>m=997 msg="PPPoE connected"', "f1", AGORA, REDES, captura=False)
+    assert up["estado"] == "up"
+
+
+def test_palavras_sem_msg_id_conhecido():
+    assert sonicwall.classificar({"m": "99999", "msg": "Botnet Filter: blocked"}) == "botnet"
+    assert sonicwall.classificar({"msg": "Connection Opened"}) is None
+    assert sonicwall.classificar({"msg": "Administrator login denied due to bad credentials"}) == "login_admin_falha"
+    assert sonicwall.classificar({"msg": "SSL VPN login failed: wrong password"}) == "login_vpn_falha"
+    assert sonicwall.classificar({"msg": "Global VPN Client user login successful"}) == "login_vpn"
+    assert sonicwall.classificar({"msg": "WAN Failover: X1 link down, switching to X2"}) == "wan"
+
+
+def test_evento_sem_captura_guarda_seguranca():
+    ev = sonicwall.evento(AMOSTRAS[1], "f1", AGORA, REDES, captura=False)
+    assert ev["tipo"] == "botnet" and ev["bruto"] is None and ev["estado"] is None and ev["motivo"] is None
+    assert sonicwall.classificar({"msg": "User unliked strike"}) is None  # "ike" só como palavra
+
+
+def test_usuario_de_user():
+    ev = sonicwall.evento(b'm=29 msg="Administrator login allowed" user="joao"', "f1", AGORA, REDES, captura=True)
+    assert ev["usuario"] == "joao"
 
 
 def test_direcao_saida_e_interna():

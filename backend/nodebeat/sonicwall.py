@@ -9,6 +9,29 @@ MAX_LINHA = 2048
 _PRI = re.compile(rb"^<\d{1,3}>")
 _PAR = re.compile(r'(\w+)=(?:"([^"]*)"|(\S*))')
 
+TIPOS = ("ips", "malware", "botnet", "geoip", "login_admin", "login_admin_falha", "login_vpn", "login_vpn_falha",
+         "config", "vpn_tunel", "wan")
+# shortcut: m= da documentação do SonicOS e da amostra provisória; conferir com a amostra real (Task 3) antes do deploy
+_POR_MSG_ID: dict[int, str] = {
+    29: "login_admin", 30: "login_admin_falha", 82: "ips", 608: "ips", 609: "ips", 809: "malware",
+    1199: "botnet", 1382: "config",
+}
+_PALAVRAS: list[tuple[str, re.Pattern]] = [(t, re.compile(p, re.I)) for t, p in (
+    ("botnet", r"botnet|command and control"),
+    ("malware", r"virus|malware|spyware|capture atp"),
+    ("ips", r"ips detection|ips prevention|intrusion"),
+    ("geoip", r"geo[ -]ip"),
+    ("login_admin", r"administrator login allowed"),
+    ("login_admin_falha", r"administrator login denied|admin login failed"),
+    ("login_vpn_falha", r"vpn.*(login|authentication).*(fail|denied)|(login|authentication).*(fail|denied).*vpn"),
+    ("login_vpn", r"vpn.*(login|authentication).*(success|allowed|connected)"),
+    ("vpn_tunel", r"\bike\b|ipsec|tunnel"),
+    ("wan", r"pppoe|wan failover|\bwan\b.*link (down|up)|link (down|up).*\bwan\b"),
+    ("config", r"configuration.*(change|modified)"),
+)]
+_DOWN = re.compile(r"down|disconnect|fail|lost|dead|time ?out|not responding", re.I)
+_UP = re.compile(r"\bup\b|connected|established|succe", re.I)
+
 
 def parse(dado: bytes) -> dict[str, str]:
     texto = _PRI.sub(b"", dado[:MAX_LINHA], count=1).decode(errors="replace")
@@ -23,7 +46,15 @@ def endereco(v: str | None) -> tuple[str | None, int | None, str | None]:
 
 
 def classificar(campos: dict) -> str | None:
-    return None
+    m = _int(campos.get("m"))
+    if m in _POR_MSG_ID:
+        return _POR_MSG_ID[m]
+    msg = campos.get("msg") or ""
+    return next((t for t, p in _PALAVRAS if p.search(msg)), None)
+
+
+def _estado(msg: str) -> str | None:
+    return "down" if _DOWN.search(msg) else "up" if _UP.search(msg) else None
 
 
 def _int(v: str | None) -> int | None:
@@ -56,5 +87,8 @@ def evento(dado: bytes, fw_id: str, recebido_em: datetime, redes: list[str], cap
     return {"fw_id": fw_id, "recebido_em": recebido_em, "tipo": tipo, "msg_id": _int(campos.get("m")),
             "categoria": campos.get("c"), "prioridade": _int(campos.get("pri")),
             "src_ip": src_ip, "src_porta": src_porta, "dst_ip": dst_ip, "dst_porta": dst_porta,
-            "interno_ip": interno, "externo_ip": externo, "direcao": direcao, "usuario": campos.get("usr"),
-            "texto": campos.get("msg", ""), "bruto": dado[:MAX_LINHA].decode(errors="replace") if captura else None}
+            "interno_ip": interno, "externo_ip": externo, "direcao": direcao,
+            "usuario": campos.get("usr") or campos.get("user"), "texto": campos.get("msg", ""),
+            "estado": _estado(campos.get("msg", "")) if tipo in ("vpn_tunel", "wan") else None,
+            "motivo": (campos.get("msg") or None) if tipo in ("vpn_tunel", "wan") else None,
+            "bruto": dado[:MAX_LINHA].decode(errors="replace") if captura else None}

@@ -396,3 +396,37 @@ async def inserir_eventos_fw(db, docs: list[dict]) -> None:
 async def ultimo_evento_fw(db, fw_id: str) -> datetime | None:
     d = await db.eventos_fw.find_one({"fw_id": fw_id}, sort=[("recebido_em", -1)])
     return _utc(d)["recebido_em"] if d else None
+
+
+async def registrar_aparelhos(db, fw_id: str, pares: list[tuple[str, str]], agora: datetime) -> list[str]:
+    """Upsert por MAC; o IP fica só com o dono atual. Devolve os MACs novos (vazio na primeira leitura, a base)."""
+    from .aparelhos import fabricante
+    await db.aparelhos.create_index([("fw_id", 1), ("mac", 1)], unique=True)
+    fw = await db.firewalls.find_one({"_id": _oid(fw_id)}) if _oid(fw_id) else None
+    base = fw is not None and fw.get("arp_base") is None
+    novos = []
+    for ip, mac in pares:
+        await db.aparelhos.update_many({"fw_id": fw_id, "ip": ip, "mac": {"$ne": mac}}, {"$set": {"ip": None}})
+        res = await db.aparelhos.update_one(
+            {"fw_id": fw_id, "mac": mac},
+            {"$set": {"ip": ip, "fabricante": fabricante(mac), "visto_ultimo": agora},
+             "$setOnInsert": {"visto_primeiro": agora, "apelido": None}}, upsert=True)
+        if res.upserted_id is not None:
+            novos.append(mac)
+    if base:
+        await db.firewalls.update_one({"_id": fw["_id"]}, {"$set": {"arp_base": agora}})
+        return []
+    return novos
+
+
+async def listar_aparelhos(db, fw_id: str) -> list[dict]:
+    return [_utc(d) async for d in db.aparelhos.find({"fw_id": fw_id})]
+
+
+async def aparelho_por_ip(db, fw_id: str) -> dict[str, dict]:
+    return {a["ip"]: a for a in await listar_aparelhos(db, fw_id) if a.get("ip")}
+
+
+async def apelidar_aparelho(db, fw_id: str, mac: str, apelido: str | None) -> bool:
+    res = await db.aparelhos.update_one({"fw_id": fw_id, "mac": mac}, {"$set": {"apelido": apelido}})
+    return res.matched_count > 0

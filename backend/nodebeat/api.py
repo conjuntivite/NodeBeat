@@ -6,6 +6,7 @@ import ipaddress
 import json
 import re
 import time
+from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Callable, Literal, TypeVar
@@ -180,6 +181,10 @@ class FirewallIn(BaseModel):
     nome: str = Field(min_length=1, max_length=80)
     ip: ipaddress.IPv4Address
     community: str = ""
+
+
+class ApelidoIn(BaseModel):
+    apelido: str | None = Field(None, max_length=40)
 
 
 class RotuloPortaIn(BaseModel):
@@ -984,7 +989,8 @@ def create_app(db, r, settings) -> FastAPI:
     async def _fw_linha(fw: dict) -> dict:
         ultimo = await store.ultimo_evento_fw(db, fw["id"])
         return {"id": fw["id"], "nome": fw["nome"], "ip": fw["ip"],
-                "ultimo_evento": ultimo.isoformat() if ultimo else None, "snmp_ok": None, "alertas_abertos": 0}
+                "ultimo_evento": ultimo.isoformat() if ultimo else None,
+                "snmp_ok": {"1": True, "0": False}.get(await r.get(f"fw:snmp:{fw['id']}")), "alertas_abertos": 0}
 
     @mks.get("/firewalls")
     async def listar_fws() -> list[dict]:
@@ -1009,6 +1015,24 @@ def create_app(db, r, settings) -> FastAPI:
         if body.community:
             campos["community_cifrada"] = crypto.encrypt(body.community, settings.secret_key)
         await store.atualizar_firewall(db, id, campos)
+        return Response(status_code=204)
+
+    @mks.get("/firewalls/{id}/aparelhos")
+    async def aparelhos_fw(id: str) -> list[dict]:
+        await _fw(id)
+        desde = datetime.now(UTC) - timedelta(hours=24)
+        n = Counter([d.get("interno_ip") async for d in db.eventos_fw.find(
+            {"fw_id": id, "recebido_em": {"$gte": desde}}, {"interno_ip": 1})])
+        return [{"mac": a["mac"], "ip": a.get("ip"), "fabricante": a.get("fabricante"), "apelido": a.get("apelido"),
+                 "nome": a.get("apelido") or f"{a.get('fabricante') or 'Aparelho'} · {a.get('ip') or a['mac']}",
+                 "visto_ultimo": a["visto_ultimo"].isoformat(), "eventos_24h": n[a["ip"]] if a.get("ip") else 0}
+                for a in await store.listar_aparelhos(db, id)]
+
+    @mks.put("/firewalls/{id}/aparelhos/{mac}", status_code=204)
+    async def apelidar_fw(id: str, mac: str, body: ApelidoIn) -> Response:
+        await _fw(id)
+        if not await store.apelidar_aparelho(db, id, mac.lower(), (body.apelido or "").strip() or None):
+            raise HTTPException(404, "Aparelho não encontrado")
         return Response(status_code=204)
 
     @mks.delete("/firewalls/{id}", status_code=204)

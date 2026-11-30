@@ -73,3 +73,23 @@ async def test_ultimo_evento(client, db):
     quando = datetime.now(UTC).replace(microsecond=0)
     await store.inserir_eventos_fw(db, [{"fw_id": id, "recebido_em": quando}])
     assert (await client.get(f"/api/firewalls/{id}")).json()["ultimo_evento"] == quando.isoformat()
+
+
+async def test_api_aparelhos_nome(client, db, r):
+    from datetime import UTC, datetime
+    id = await _novo(client)
+    agora = datetime.now(UTC)
+    await store.registrar_aparelhos(db, id, [("192.168.88.52", "00:bc:99:12:34:56"), ("192.168.88.53", "02:00:00:00:00:01")], agora)
+    await store.inserir_eventos_fw(db, [{"fw_id": id, "recebido_em": agora, "interno_ip": "192.168.88.52"}])
+    por_mac = {a["mac"]: a for a in (await client.get(f"/api/firewalls/{id}/aparelhos")).json()}
+    hik = por_mac["00:bc:99:12:34:56"]
+    assert hik["nome"].startswith("Hangzhou Hikvision") and hik["nome"].endswith(" · 192.168.88.52")
+    assert hik["eventos_24h"] == 1 and por_mac["02:00:00:00:00:01"]["nome"] == "Aparelho · 192.168.88.53"
+    url = f"/api/firewalls/{id}/aparelhos/00:bc:99:12:34:56"
+    assert (await client.put(url, json={"apelido": "DVR recepção"})).status_code == 204
+    assert (await client.put(url, json={"apelido": "x" * 41})).status_code == 422
+    assert (await client.put(f"/api/firewalls/{id}/aparelhos/aa:aa:aa:aa:aa:aa", json={"apelido": "x"})).status_code == 404
+    lista = (await client.get(f"/api/firewalls/{id}/aparelhos")).json()
+    assert {a["nome"] for a in lista} >= {"DVR recepção"}
+    await r.set(f"fw:snmp:{id}", "1")
+    assert (await client.get(f"/api/firewalls/{id}")).json()["snmp_ok"] is True

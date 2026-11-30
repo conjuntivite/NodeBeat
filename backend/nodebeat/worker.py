@@ -13,7 +13,7 @@ import httpx
 import redis.asyncio
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from . import crypto, history, inventario, mapa, probes
+from . import aparelhos, crypto, history, inventario, mapa, probes
 from . import portas as portas_mod
 from . import routeros, snmp, store, switches, unifi, webhook
 from .classify import classify
@@ -440,6 +440,30 @@ async def _log_unifi(ler, client, s: Settings, de: int, ate: int) -> list[dict]:
     return out
 
 
+async def run_aparelhos(db, r, settings: Settings, now: datetime, *, ler=aparelhos.ler_arp) -> None:
+    """ARP de cada firewall -> coleção aparelhos; MACs novos vão para firewalls.novos_pendentes. Nunca levanta."""
+    try:
+        fws = await store.listar_firewalls(db)
+    except Exception as e:
+        log.warning("aparelhos: listar firewalls falhou: %s", type(e).__name__)
+        return
+    for fw in fws:
+        try:
+            pares = await ler(fw["ip"], crypto.decrypt(fw.get("community_cifrada") or "", settings.secret_key))
+        except (ValueError, snmp.SnmpErro, OSError) as e:
+            log.warning("aparelhos: SNMP do firewall %s falhou: %s", fw["id"], type(e).__name__)
+            await r.set(f"fw:snmp:{fw['id']}", "0")
+            continue
+        try:
+            novos = await store.registrar_aparelhos(db, fw["id"], pares, now)
+            if novos:
+                await db.firewalls.update_one({"_id": store._oid(fw["id"])},
+                                              {"$addToSet": {"novos_pendentes": {"$each": novos}}})
+            await r.set(f"fw:snmp:{fw['id']}", "1")
+        except Exception as e:
+            log.warning("aparelhos: gravar do firewall %s falhou: %s", fw["id"], type(e).__name__)
+
+
 async def run_unifi(db, r, settings: Settings, now: datetime, *, ler=unifi.ler, client=None) -> None:
     """Lê switches, clientes e log do UniFi; grava estado no Redis e eventos no Mongo; nunca levanta."""
     if not (settings.unifi_url and settings.unifi_api_key):
@@ -523,6 +547,7 @@ async def main() -> None:
         sw_task, ultimo_sw = None, None
         eq_task, ultimo_eq = None, None
         un_task, ultimo_un = None, None
+        ap_task, ultimo_ap = None, None
         # ponytail: o controlador UniFi usa certificado autoassinado interno; verify=False só neste cliente
         un_client = httpx.AsyncClient(verify=False, timeout=15) if s.unifi_url and s.unifi_api_key else None
         if un_client:
@@ -573,6 +598,13 @@ async def main() -> None:
                     ultimo_sw = loop.time()
             except Exception as e:
                 log.warning("agendamento dos switches falhou: %s", type(e).__name__)
+            try:  # idem os aparelhos do firewall (ARP por SNMP)
+                if ((ap_task is None or ap_task.done())
+                        and (ultimo_ap is None or loop.time() - ultimo_ap >= s.switch_s)):
+                    ap_task = asyncio.create_task(run_aparelhos(db, r, s, datetime.now(UTC)))
+                    ultimo_ap = loop.time()
+            except Exception as e:
+                log.warning("agendamento dos aparelhos falhou: %s", type(e).__name__)
             try:  # idem o UniFi (só com URL e chave)
                 if (un_client and (un_task is None or un_task.done())
                         and (ultimo_un is None or loop.time() - ultimo_un >= s.mapa_s)):

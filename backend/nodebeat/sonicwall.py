@@ -5,6 +5,8 @@ import ipaddress
 import re
 from datetime import datetime
 
+from .painel import _externo_c
+
 MAX_LINHA = 2048
 _PRI = re.compile(rb"^<\d{1,3}>")
 _PAR = re.compile(r'(\w+)=(?:"([^"]*)"|(\S*))')
@@ -61,22 +63,24 @@ def _int(v: str | None) -> int | None:
     return int(v) if v and v.isdigit() else None
 
 
-def _interno(ip: str | None, redes: list[str]) -> bool | None:
+def _interno(ip: str | None, redes: list[str], ips_sede: list[str]) -> bool | None:
+    """Da sede = faixa privada, sede_redes ou IP público da sede (a WAN do próprio SonicWall), como no painel."""
     try:
-        a = ipaddress.ip_address(ip) if ip else None
+        ipaddress.ip_address(ip) if ip else None
     except ValueError:
         return None
-    return None if a is None else any(a in ipaddress.ip_network(r, strict=False) for r in redes)
+    return None if not ip else not _externo_c(ip, tuple(redes), tuple(ips_sede))
 
 
-def evento(dado: bytes, fw_id: str, recebido_em: datetime, redes: list[str], captura: bool) -> dict | None:
+def evento(dado: bytes, fw_id: str, recebido_em: datetime, redes: list[str], captura: bool,
+           ips_sede: list[str] = ()) -> dict | None:
     campos = parse(dado)
     tipo = classificar(campos)
     if tipo is None and not captura:
         return None
     src_ip, src_porta, _ = endereco(campos.get("src"))
     dst_ip, dst_porta, _ = endereco(campos.get("dst"))
-    si, di = _interno(src_ip, redes), _interno(dst_ip, redes)
+    si, di = _interno(src_ip, redes, ips_sede), _interno(dst_ip, redes, ips_sede)
     direcao, interno, externo = None, None, None
     if si and di:
         direcao, interno = "interna", src_ip
@@ -84,6 +88,8 @@ def evento(dado: bytes, fw_id: str, recebido_em: datetime, redes: list[str], cap
         direcao, interno, externo = "saida", src_ip, dst_ip
     elif si is False and di:
         direcao, interno, externo = "entrada", dst_ip, src_ip
+    elif si is False:  # destino público sem ser da sede: é a WAN do SonicWall (ips_publicos_sede não cadastrado)
+        direcao, externo = "entrada", src_ip
     return {"fw_id": fw_id, "recebido_em": recebido_em, "tipo": tipo, "msg_id": _int(campos.get("m")),
             "categoria": campos.get("c"), "prioridade": _int(campos.get("pri")),
             "src_ip": src_ip, "src_porta": src_porta, "dst_ip": dst_ip, "dst_porta": dst_porta,

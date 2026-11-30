@@ -918,3 +918,34 @@ async def test_forca_bruta_conta_10min_do_mongo(db):
                                         for i in range(10)])
     await run_alertas_fw(db, SET, agora)
     assert await db.alertas_fw.count_documents({"tipo": "admin_forca_bruta"}) == 1
+
+
+async def test_mudo_usa_ultimo_datagrama_do_redis(db, r):
+    from nodebeat.worker import run_alertas_fw
+    agora = datetime.now(UTC)
+    fw = await _fw_cadastrado(db, criado_em=agora - timedelta(hours=1))
+    await r.set(f"fw:visto:{fw}", (agora - timedelta(minutes=2)).isoformat())
+    await run_alertas_fw(db, SET, agora, r=r)
+    assert await db.alertas_fw.count_documents({"tipo": "firewall_mudo"}) == 0
+
+
+async def test_tabela_de_sas_vazia_nao_cala_tunel(db, r):
+    from nodebeat.worker import run_alertas_fw
+    agora = datetime.now(UTC)
+    fw = await _fw_cadastrado(db)
+    await r.set(f"fw:tuneis:{fw}", "[]")  # OID sem suporte: a tabela vem vazia
+    await store.inserir_eventos_fw(db, [{"fw_id": fw, "tipo": "vpn_tunel", "estado": "down", "externo_ip": "198.51.100.7",
+                                         "motivo": "x", "texto": "x", "recebido_em": datetime.now(UTC)}])
+    await run_alertas_fw(db, SET, agora, r=r)
+    assert await db.alertas_fw.count_documents({"tipo": "tunel_caiu"}) == 1
+
+
+async def test_contagem_7d_vem_do_cache(db, r):
+    from nodebeat.worker import run_alertas_fw
+    fw = await _fw_cadastrado(db)
+    agora = datetime.now(UTC)
+    await store.inserir_eventos_fw(db, [{"fw_id": fw, "tipo": "ips", "direcao": "entrada", "texto": "x",
+                                         "recebido_em": agora - timedelta(minutes=i)} for i in range(40)])
+    await r.set(f"fw:c7d:{fw}", "700")  # habitual 100/dia: 40 em 24 h não é surto
+    await run_alertas_fw(db, SET, agora, r=r)
+    assert await db.alertas_fw.count_documents({"tipo": "surto_ataques"}) == 0

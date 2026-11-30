@@ -179,3 +179,16 @@ async def test_vpn(client, r):
     assert (await client.get(f"/api/firewalls/{id}/vpn")).json() == []
     await r.set(f"fw:vpn:{id}", _json.dumps([{"usuario": "joao", "ip": "203.0.113.9", "desde": None, "pais": "US"}]))
     assert (await client.get(f"/api/firewalls/{id}/vpn")).json()[0]["usuario"] == "joao"
+
+
+async def test_apagar_firewall_limpa_alertas_e_dados(client, db, r):
+    from datetime import UTC, datetime
+    id = await _novo(client)
+    agora = datetime.now(UTC)
+    await store.inserir_alertas_fw(db, id, [{"tipo": "botnet", "chave": "botnet:", "inicio": agora, "detalhe": "x",
+                                             "ip_interno": None, "ip_externo": None}], agora)
+    await store.registrar_aparelhos(db, id, [("192.168.88.52", "aa:bb:cc:01:02:03")], agora)
+    await r.set(f"fw:snmp:{id}", "1")
+    assert (await client.delete(f"/api/firewalls/{id}")).status_code == 204
+    assert (await client.get("/api/status")).json()["alertas_fw"] == 0
+    assert await db.aparelhos.count_documents({"fw_id": id}) == 0 and await r.get(f"fw:snmp:{id}") is None

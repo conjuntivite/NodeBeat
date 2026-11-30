@@ -98,3 +98,11 @@ async def test_run_aparelhos_snmp_falha(db, r):
         raise snmp.SnmpErro("timeout")
     await run_aparelhos(db, r, SET, T0, ler=ler)
     assert await r.get(f"fw:snmp:{fw}") == "0"
+
+
+async def test_arp_vazia_nao_vira_base(db):
+    fw = await _fw(db, base=False)
+    assert await store.registrar_aparelhos(db, fw, [], T0) == []
+    assert (await store.get_firewall(db, fw)).get("arp_base") is None
+    # a primeira ARP com aparelhos é que vira a base: nada de rajada de "aparelho novo"
+    assert await store.registrar_aparelhos(db, fw, [("192.168.88.52", MAC1)], T0 + timedelta(minutes=10)) == []

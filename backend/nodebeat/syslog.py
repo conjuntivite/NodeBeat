@@ -41,7 +41,7 @@ class Receptor(asyncio.DatagramProtocol):
     def __init__(self, mapa: dict[str, str | None], fila: asyncio.Queue, pedir_recarga: Callable[[], None],
                  ip_origem: str | None = None, limite_por_s: int = 50,
                  relogio: Callable[[], float] = time.monotonic, redes: list[str] = [],
-                 captura: bool = False, limite_fw_por_s: int = 200) -> None:
+                 captura: bool = False, limite_fw_por_s: int = 200, ips_sede: list[str] = []) -> None:
         self.mapa = mapa
         self.fila = fila
         self.pedir_recarga = pedir_recarga
@@ -51,6 +51,8 @@ class Receptor(asyncio.DatagramProtocol):
         self.redes = redes
         self.captura = captura
         self.limite_fw_por_s = limite_fw_por_s
+        self.ips_sede = ips_sede
+        self.visto: dict[str, datetime] = {}  # fw_id -> último datagrama (de segurança ou não): vigia do firewall mudo
         self.descartes: Counter = Counter()
         self._janela: dict[str, tuple[int, int]] = {}
 
@@ -72,7 +74,8 @@ class Receptor(asyncio.DatagramProtocol):
             return
         if mk_id.startswith("fw:"):
             fw_id = mk_id[3:]
-            ev = sonicwall.evento(data, fw_id, datetime.now(UTC), self.redes, self.captura)
+            self.visto[fw_id] = datetime.now(UTC)
+            ev = sonicwall.evento(data, fw_id, datetime.now(UTC), self.redes, self.captura, self.ips_sede)
             if ev is None:
                 self.descartes["nao_seguranca", fw_id] += 1
                 return
@@ -129,7 +132,8 @@ async def main() -> None:
     await store.garantir_indices_eventos_fw(db, s.syslog_dias)
     fila: asyncio.Queue = asyncio.Queue(maxsize=10_000)
     recarga = asyncio.Event()
-    rec = Receptor(await mapa_ips(db), fila, recarga.set, s.ip_origem, redes=s.sede_redes, captura=s.fw_captura)
+    rec = Receptor(await mapa_ips(db), fila, recarga.set, s.ip_origem, redes=s.sede_redes, captura=s.fw_captura,
+                   ips_sede=s.ips_publicos_sede)
     loop = asyncio.get_running_loop()
     await loop.create_datagram_endpoint(lambda: rec, local_addr=("0.0.0.0", PORTA))
 
@@ -154,6 +158,8 @@ async def main() -> None:
         while True:
             try:
                 await r.set("syslog:vivo", datetime.now(UTC).isoformat(), ex=90)
+                for fw_id, quando in list(rec.visto.items()):
+                    await r.set(f"fw:visto:{fw_id}", quando.isoformat(), ex=86400)
             except Exception as e:
                 log.warning("syslog:vivo falhou: %s", type(e).__name__)
             await asyncio.sleep(30)

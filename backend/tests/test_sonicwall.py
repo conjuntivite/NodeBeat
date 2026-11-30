@@ -103,3 +103,16 @@ def test_direcao_saida_e_interna():
 def test_linha_enorme_truncada():
     c = sonicwall.parse(b"m=1 msg=" + b"x" * 10_000)
     assert len(c["msg"]) < 2048
+
+
+def test_login_admin_pela_wan_tem_externo():
+    # dst = IP público do próprio SonicWall: o login vem da internet mesmo sem o dst estar na LAN
+    linha = b'm=29 msg="Administrator login allowed" usr="admin" src=198.51.100.9:50000:X1 dst=203.0.113.1:443:X1'
+    for ips_sede in ([], ["203.0.113.1"]):
+        ev = sonicwall.evento(linha, "f1", AGORA, REDES, captura=False, ips_sede=ips_sede)
+        assert (ev["direcao"], ev["externo_ip"]) == ("entrada", "198.51.100.9")
+
+
+def test_sem_sede_redes_lan_privada_conta_como_sede():
+    ev = sonicwall.evento(AMOSTRAS[1], "f1", AGORA, [], captura=False)  # botnet de 192.168.88.40
+    assert (ev["direcao"], ev["interno_ip"], ev["externo_ip"]) == ("saida", "192.168.88.40", "198.51.100.66")

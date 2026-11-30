@@ -1105,6 +1105,8 @@ def create_app(db, r, settings) -> FastAPI:
     async def apagar_fw(id: str) -> Response:
         await _fw(id)
         await store.apagar_firewall(db, id)
+        await store.apagar_dados_fw(db, id)  # senão os alertas órfãos deixam o contador da barra aceso
+        await r.delete(*(f"fw:{k}:{id}" for k in ("snmp", "api", "vpn", "tuneis", "visto", "c7d")))
         return Response(status_code=204)
 
     app.include_router(mks)

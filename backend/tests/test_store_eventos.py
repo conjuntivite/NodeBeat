@@ -91,3 +91,11 @@ async def test_eventos_fw_indices_e_ultimo(db):
     await store.inserir_eventos_fw(db, [{"fw_id": "f1", "recebido_em": a}, {"fw_id": "f1", "recebido_em": b},
                                         {"fw_id": "f2", "recebido_em": agora}])
     assert await store.ultimo_evento_fw(db, "f1") == b
+
+
+async def test_indices_de_contagem_do_firewall(db):
+    await store.garantir_indices_eventos_fw(db, 30)
+    await store.garantir_indices_fw_amostras(db)
+    chaves = [list(i["key"]) for i in (await db.eventos_fw.index_information()).values()]
+    assert [("fw_id", 1), ("tipo", 1), ("direcao", 1), ("recebido_em", -1)] in [[tuple(k) for k in c] for c in chaves]
+    assert any(i["key"][:2] == [("fw_id", 1), ("chave", 1)] for i in (await db.alertas_fw.index_information()).values())

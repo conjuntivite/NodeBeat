@@ -381,6 +381,8 @@ async def apagar_firewall(db, id: str) -> bool:
 
 async def garantir_indices_eventos_fw(db, dias: int) -> None:
     await db.eventos_fw.create_index([("fw_id", 1), ("recebido_em", -1)])
+    # contagens do worker (surto, força bruta) por tipo/direção sem ler os documentos
+    await db.eventos_fw.create_index([("fw_id", 1), ("tipo", 1), ("direcao", 1), ("recebido_em", -1)])
     segundos = dias * 86400
     info = await db.eventos_fw.index_information()
     if info.get("ttl_recebido_em", {}).get("expireAfterSeconds") not in (None, segundos):
@@ -403,7 +405,7 @@ async def registrar_aparelhos(db, fw_id: str, pares: list[tuple[str, str]], agor
     from .aparelhos import fabricante
     await db.aparelhos.create_index([("fw_id", 1), ("mac", 1)], unique=True)
     fw = await db.firewalls.find_one({"_id": _oid(fw_id)}) if _oid(fw_id) else None
-    base = fw is not None and fw.get("arp_base") is None
+    base = fw is not None and fw.get("arp_base") is None and bool(pares)  # ARP vazia (view restrita, reboot) não é base
     novos = []
     for ip, mac in pares:
         await db.aparelhos.update_many({"fw_id": fw_id, "ip": ip, "mac": {"$ne": mac}}, {"$set": {"ip": None}})
@@ -475,8 +477,14 @@ async def contar_alertas_abertos(db, fw_id: str | None = None) -> int:
 async def garantir_indices_fw_amostras(db, dias: int = 30) -> None:
     await db.fw_amostras.create_index([("fw_id", 1), ("em", -1)])
     await db.fw_amostras.create_index("em", name="ttl_em", expireAfterSeconds=dias * 86400)
+    await db.alertas_fw.create_index([("fw_id", 1), ("chave", 1), ("em", -1)])  # dedupe (ultimos_alertas_fw)
 
 
 async def amostras_fw(db, fw_id: str, desde: datetime, ate: datetime | None = None) -> list[dict]:
     f = {"fw_id": fw_id, "em": {"$gte": desde} | ({"$lt": ate} if ate else {})}
     return [_utc(d) async for d in db.fw_amostras.find(f).sort("em", 1)]
+
+
+async def apagar_dados_fw(db, fw_id: str) -> None:
+    for c in (db.alertas_fw, db.aparelhos, db.fw_amostras, db.eventos_fw):
+        await c.delete_many({"fw_id": fw_id})

@@ -57,7 +57,8 @@ def ip_pppoe(ev: dict) -> str | None:
 def avaliar(eventos: list[dict], ultimo_evento: datetime | None, cadastro_em: datetime,
             ultimos: dict[str, datetime], agora: datetime, contagem_7d: int, *, contagem_24h: int = 0,
             falhas_10min: int = 0, ip_publico: str | None = None, nome: Callable[[str], str] = lambda ip: ip,
-            pais: Callable = geoip.pais) -> list[dict]:
+            pais: Callable = geoip.pais, peers_vpn: set[str] | None = None) -> list[dict]:
+    """peers_vpn: peers da tabela de SAs (SNMP); com ela, queda de túnel pelo syslog só conta para peer conhecido."""
     alerta = _Coletor(ultimos, agora)
     ult = alerta.ult
 
@@ -77,7 +78,7 @@ def avaliar(eventos: list[dict], ultimo_evento: datetime | None, cadastro_em: da
         elif t == "config":
             alerta("config_alterada", f"Configuração do SonicWall alterada{f' por {usuario}' if usuario else ''}",
                    inicio=quando)
-        elif t == "vpn_tunel" and e.get("estado") == "down":
+        elif t == "vpn_tunel" and e.get("estado") == "down" and (peers_vpn is None or x in peers_vpn):
             alerta("tunel_caiu", f"Túnel VPN com {x or '?'} caiu: {e.get('motivo') or texto}", None, x,
                    k=chave("tunel_caiu", x), inicio=quando)
         elif t == "login_vpn":

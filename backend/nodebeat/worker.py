@@ -471,13 +471,17 @@ def _nome_aparelho(ap: dict | None, ip: str) -> str:
     return f"{ap['apelido']} ({fab})" if ap.get("apelido") else fab
 
 
-async def _alertas_de_um_fw(db, fw: dict, now: datetime) -> None:
+async def _alertas_de_um_fw(db, fw: dict, now: datetime, r=None) -> None:
     fw_id = fw["id"]
     cursor = fw.get("avaliado_ate") or fw.get("criado_em") or now
     cursor = cursor.replace(tzinfo=UTC) if cursor.tzinfo is None else cursor
     eventos = [store._utc(d) async for d in db.eventos_fw.find(
         {"fw_id": fw_id, "recebido_em": {"$gt": cursor}, "tipo": {"$ne": None}}).sort("recebido_em", 1).limit(5000)]
     ultimo = await store.ultimo_evento_fw(db, fw_id)
+    visto = await r.get(f"fw:visto:{fw_id}") if r is not None else None
+    if visto:  # qualquer datagrama recebido (o syslog descarta o que não é segurança, mas viu o firewall vivo)
+        visto_em = datetime.fromisoformat(visto)
+        ultimo = max(ultimo, visto_em) if ultimo else visto_em
     if ultimo:
         await store.fechar_mudo(db, fw_id, ultimo)
 
@@ -485,15 +489,24 @@ async def _alertas_de_um_fw(db, fw: dict, now: datetime) -> None:
         return db.eventos_fw.count_documents({"fw_id": fw_id} | f)
     entrada = {"tipo": "ips", "direcao": "entrada"}
     c24 = await contar(entrada | {"recebido_em": {"$gte": now - timedelta(hours=24)}})
-    c7d = await contar(entrada | {"recebido_em": {"$gte": now - timedelta(days=8), "$lt": now - timedelta(days=1)}})
+    cache = await r.get(f"fw:c7d:{fw_id}") if r is not None else None
+    if cache is not None:
+        c7d = int(cache)
+    else:  # 7 dias de IPS é a contagem cara: recalcula no máximo de hora em hora
+        c7d = await contar(entrada | {"recebido_em": {"$gte": now - timedelta(days=8), "$lt": now - timedelta(days=1)}})
+        if r is not None:
+            await r.set(f"fw:c7d:{fw_id}", c7d, ex=3600)
     falhas = await contar({"tipo": {"$in": ["login_admin_falha", "login_vpn_falha"]},
                            "recebido_em": {"$gte": now - timedelta(minutes=10)}})
     por_ip = await store.aparelho_por_ip(db, fw_id)
     ultimos = await store.ultimos_alertas_fw(db, fw_id)
+    sas = await r.get(f"fw:tuneis:{fw_id}") if r is not None else None
+    peers_vpn = ({t["peer"] for t in json.loads(sas)} if sas else None) or None  # vazia = sem tabela
     criado = fw.get("criado_em") or now
     novos = alertas_fw.avaliar(eventos, ultimo, criado.replace(tzinfo=UTC) if criado.tzinfo is None else criado,
                                ultimos, now, c7d, contagem_24h=c24, falhas_10min=falhas,
-                               ip_publico=fw.get("ip_publico"), nome=lambda ip: _nome_aparelho(por_ip.get(ip), ip))
+                               ip_publico=fw.get("ip_publico"), nome=lambda ip: _nome_aparelho(por_ip.get(ip), ip),
+                               peers_vpn=peers_vpn)
     pendentes = list(fw.get("novos_pendentes") or [])
     por_mac = {a["mac"]: a for a in por_ip.values()}
     for mac in pendentes:
@@ -518,7 +531,7 @@ async def _alertas_de_um_fw(db, fw: dict, now: datetime) -> None:
         await db.firewalls.update_one({"_id": store._oid(fw_id)}, upd)
 
 
-async def run_alertas_fw(db, settings: Settings, now: datetime) -> None:
+async def run_alertas_fw(db, settings: Settings, now: datetime, r=None) -> None:
     """Avalia as regras de alerta de cada firewall a partir do cursor salvo no Mongo. Nunca levanta."""
     try:
         fws = await store.listar_firewalls(db)
@@ -527,7 +540,7 @@ async def run_alertas_fw(db, settings: Settings, now: datetime) -> None:
         return
     for fw in fws:
         try:
-            await _alertas_de_um_fw(db, fw, now)
+            await _alertas_de_um_fw(db, fw, now, r)
         except Exception as e:
             log.warning("alertas do firewall %s falharam: %s", fw["id"], type(e).__name__)
 
@@ -730,7 +743,7 @@ async def main() -> None:
             except Exception as e:
                 log.warning("ciclo falhou: %s", type(e).__name__)
             try:
-                await run_alertas_fw(db, s, datetime.now(UTC))
+                await run_alertas_fw(db, s, datetime.now(UTC), r)
             except Exception as e:
                 log.warning("alertas do firewall falharam: %s", type(e).__name__)
             try:  # o inventário nunca derruba o monitoramento

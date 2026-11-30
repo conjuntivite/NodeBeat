@@ -211,3 +211,13 @@ async def test_gravar_separa_colecoes(db):
         await asyncio.wait_for(syslog.gravar(db, fila, intervalo_s=0.05), 0.2)
     assert await db.eventos_fw.count_documents({}) == 1 and await db.eventos.count_documents({}) == 1
     assert await db.eventos.count_documents({"mk_id": "mk1"}) == 1
+
+
+def test_firewall_visto_mesmo_sem_seguranca_e_ips_sede():
+    fila = asyncio.Queue()
+    rec = syslog.Receptor({"10.0.0.1": "fw:f1"}, fila, Mock(), ips_sede=["203.0.113.1"])
+    rec.datagram_received(b"<134>m=537 c=1024 msg=\"Connection Closed\"", ("10.0.0.1", 1))
+    assert "f1" in rec.visto  # o firewall está vivo mesmo sem evento de segurança
+    rec.datagram_received(b'm=29 msg="Administrator login allowed" src=198.51.100.9:1:X1 dst=203.0.113.1:443:X1',
+                          ("10.0.0.1", 1))
+    assert fila.get_nowait()["interno_ip"] == "203.0.113.1"

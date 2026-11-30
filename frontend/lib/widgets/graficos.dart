@@ -16,6 +16,9 @@ const rotuloCategoria = {
   'alertas': 'Alertas',
   'poe': 'PoE religado',
   'mudancas': 'Mudanças',
+  // saúde do firewall (%)
+  'cpu': 'CPU %',
+  'ram': 'Memória %',
 };
 
 /// Cor de cada categoria; o gráfico sempre traz o rótulo ao lado (cor nunca é a única pista).
@@ -25,7 +28,8 @@ Color corCategoria(TradeTokens t, String cat) => switch (cat) {
       'acesso' => t.chart2,
       'vpn' || 'poe' => t.chart3,
       'alertas' => t.chart2,
-      'clientes' => t.chart1,
+      'clientes' || 'cpu' => t.chart1,
+      'ram' => t.chart3,
       _ => t.chart4,
     };
 

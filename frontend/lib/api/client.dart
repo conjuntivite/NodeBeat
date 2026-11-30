@@ -44,8 +44,12 @@ class StatusData {
         filaPendente = j['fila_pendente'],
         sedeOk = j['sede_ok'],
         dadosOk = j['dados_ok'] == true,
+        alertasFw = j['alertas_fw'] ?? 0,
         mks = [for (final m in j['mks']) MkRow.fromJson(m)];
   final int noAr, comAlerta, fora, filaPendente;
+
+  /// Alertas de segurança do firewall abertos (não vistos).
+  final int alertasFw;
   final bool sedeOk;
 
   /// false = worker parado (dados velhos).
@@ -107,6 +111,85 @@ class Equipamento {
   final int portasTotal, portasUp;
   final List<PortaVista> portas;
   final Map<String, dynamic> uplinks;
+}
+
+class Firewall {
+  Firewall.fromJson(Map<String, dynamic> j)
+      : id = j['id'],
+        nome = j['nome'],
+        ip = j['ip'],
+        ultimoEvento = j['ultimo_evento'],
+        snmpOk = j['snmp_ok'],
+        alertasAbertos = j['alertas_abertos'] ?? 0,
+        apiUsuario = j['api_usuario'],
+        api = j['api'],
+        versao = j['versao'],
+        licencas = [for (final l in j['licencas'] ?? const []) (servico: '${l['servico']}', venceEm: l['vence_em'] as String?)];
+  final String id, nome, ip;
+  final String? ultimoEvento, apiUsuario, versao;
+
+  /// null = sem API cadastrada ou ainda sem leitura; "ok"; ou o motivo da falha.
+  final String? api;
+  final bool? snmpOk;
+  final int alertasAbertos;
+  final List<({String servico, String? venceEm})> licencas;
+}
+
+class Aparelho {
+  Aparelho.fromJson(Map<String, dynamic> j)
+      : mac = j['mac'],
+        ip = j['ip'],
+        fabricante = j['fabricante'],
+        apelido = j['apelido'],
+        nome = j['nome'],
+        vistoPrimeiro = j['visto_primeiro'],
+        eventos24h = j['eventos_24h'] ?? 0;
+  final String mac, nome;
+  final String? ip, fabricante, apelido, vistoPrimeiro;
+  final int eventos24h;
+}
+
+class EventoFw {
+  EventoFw.fromJson(Map<String, dynamic> j)
+      : quando = j['recebido_em'],
+        tipo = j['tipo'],
+        nome = j['nome'],
+        internoIp = j['interno_ip'],
+        externoIp = j['externo_ip'],
+        texto = j['texto'] ?? '';
+  final String quando, texto;
+  final String? tipo, nome, internoIp, externoIp;
+}
+
+class AlertaFw {
+  AlertaFw.fromJson(Map<String, dynamic> j)
+      : id = j['id'],
+        tipo = j['tipo'],
+        inicio = j['inicio'],
+        detalhe = j['detalhe'] ?? '';
+  final String id, tipo, inicio, detalhe;
+}
+
+class SaudeFw {
+  SaudeFw.fromJson(Map<String, dynamic> j)
+      : atual = j['atual'] as Map<String, dynamic>?,
+        serie = [for (final p in j['serie'] ?? const []) Map<String, dynamic>.from(p)],
+        interfaces = [for (final i in j['interfaces'] ?? const []) Map<String, dynamic>.from(i)],
+        tuneis = [for (final x in j['tuneis'] ?? const []) (peer: '${x['peer']}', nome: x['nome'] as String?)];
+
+  /// {em, cpu, ram, conexoes, conexoes_max}; campo null = o SonicWall não respondeu esse OID.
+  final Map<String, dynamic>? atual;
+  final List<Map<String, dynamic>> serie, interfaces;
+  final List<({String peer, String? nome})> tuneis;
+}
+
+class UsuarioVpn {
+  UsuarioVpn.fromJson(Map<String, dynamic> j)
+      : usuario = j['usuario'],
+        ip = j['ip'],
+        desde = j['desde'],
+        pais = j['pais'];
+  final String? usuario, ip, desde, pais;
 }
 
 double? _d(Object? v) => (v as num?)?.toDouble();
@@ -897,6 +980,44 @@ class ApiClient {
       });
 
   Future<void> apagarEquipamento(String id) => _send('DELETE', '/equipamentos/$id');
+
+  Future<List<Firewall>> firewalls() async => [for (final j in await _send('GET', '/firewalls')) Firewall.fromJson(j)];
+
+  Future<String> criarFirewall(String nome, String ip, {String community = ''}) async =>
+      (await _send('POST', '/firewalls', body: {'nome': nome, 'ip': ip, 'community': community}))['id'];
+
+  /// community/apiSenha vazias mantêm as atuais; removerApi apaga usuário e senha da API.
+  Future<void> editarFirewall(String id,
+          {required String nome, required String ip, String community = '', String apiUsuario = '', String apiSenha = '',
+          bool removerApi = false}) =>
+      _send('PUT', '/firewalls/$id', body: {
+        'nome': nome, 'ip': ip, 'community': community, 'api_usuario': apiUsuario, 'api_senha': apiSenha,
+        'remover_api': removerApi,
+      });
+
+  Future<void> apagarFirewall(String id) => _send('DELETE', '/firewalls/$id');
+
+  Future<List<Aparelho>> aparelhos(String fwId) async =>
+      [for (final j in await _send('GET', '/firewalls/$fwId/aparelhos')) Aparelho.fromJson(j)];
+
+  Future<void> apelidar(String fwId, String mac, String? apelido) =>
+      _send('PUT', '/firewalls/$fwId/aparelhos/$mac', body: {'apelido': apelido});
+
+  Future<List<EventoFw>> eventosFw(String fwId, {String? tipo, String? ip}) async {
+    final q = {'tipo': ?tipo, 'ip': ?ip};
+    final s = q.isEmpty ? '' : '?${Uri(queryParameters: q).query}';
+    return [for (final j in await _send('GET', '/firewalls/$fwId/eventos$s')) EventoFw.fromJson(j)];
+  }
+
+  Future<List<AlertaFw>> alertasFw(String fwId) async =>
+      [for (final j in await _send('GET', '/firewalls/$fwId/alertas?abertos=1')) AlertaFw.fromJson(j)];
+
+  Future<void> marcarVisto(String fwId, String alertaId) => _send('POST', '/firewalls/$fwId/alertas/$alertaId/visto');
+
+  Future<SaudeFw> saudeFw(String fwId) async => SaudeFw.fromJson(await _send('GET', '/firewalls/$fwId/saude'));
+
+  Future<List<UsuarioVpn>> vpnFw(String fwId) async =>
+      [for (final j in await _send('GET', '/firewalls/$fwId/vpn')) UsuarioVpn.fromJson(j)];
 
   Future<List<dynamic>> eventosEquipamento(String id) async => await _send('GET', '/equipamentos/$id/eventos') as List;
 

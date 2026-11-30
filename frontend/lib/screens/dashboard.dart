@@ -11,6 +11,7 @@ import '../widgets/common.dart';
 import '../widgets/contagem.dart';
 import '../widgets/heartbeat.dart';
 import '../widgets/shell.dart';
+import 'firewall.dart';
 import 'switches.dart';
 
 const _refresh = Duration(seconds: 15);
@@ -296,6 +297,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         contadores: {
           'mk': d == null ? 0 : d.fora + d.comAlerta,
           'switch': _switches.where(equipamentoComProblema).length,
+          'firewall': d?.alertasFw ?? 0,
         },
         aoNavegar: (c) => switch (c) {
           'mk' => _tabs.index = 0,
@@ -333,12 +335,8 @@ class _DashboardScreenState extends State<DashboardScreen>
             d == null
                 ? const SizedBox()
                 : SwitchesTab(api: widget.api, equipamentos: _switches, erro: _erroSwitches, mks: d.mks, onChanged: _load),
-            Center(
-              child: Text(
-                'Nenhum firewall ainda. O suporte a firewall vem na próxima etapa.',
-                style: TradeType.bodyLg.copyWith(color: t.fgSecondary),
-              ),
-            ),
+            // só monta visível: a aba não consulta o firewall em segundo plano
+            aba == 2 ? FirewallTab(api: widget.api) : const SizedBox(),
           ],
         ),
       ),

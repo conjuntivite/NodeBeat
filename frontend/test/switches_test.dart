@@ -29,7 +29,7 @@ Map<String, dynamic> _eq(String id, String nome, String status, String? local, S
 
 final _status = {
   'resumo': {'no_ar': 0, 'com_alerta': 1, 'fora': 1},
-  'fila_pendente': 0, 'sede_ok': true, 'dados_ok': true,
+  'fila_pendente': 0, 'sede_ok': true, 'dados_ok': true, 'alertas_fw': 3,
   'mks': [
     {'id': 'mk1', 'nome': 'cliente-a', 'status': 'offline', 'desde': null, 'cpu': null, 'mem': null, 'uptime': null,
      'ifaces_ok': 0, 'ifaces_total': 0, 'alertas': <String>[], 'versao': null},
@@ -51,6 +51,7 @@ Future<List<http.Request>> _show(WidgetTester t, {int eqStatus = 200, Brightness
         _eq('s2', 'sw-sede', 'no_ar', 'sede', 'Sede', 24, 10),
       ]), 200);
     }
+    if (req.url.path == '/api/firewalls') return http.Response(jsonEncode([]), 200);
     return http.Response(jsonEncode(_status), 200);
   }));
   await t.pumpWidget(MaterialApp(
@@ -147,11 +148,12 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('aba Firewall só mostra o aviso', (t) async {
+  testWidgets('aba Firewall sem cadastro mostra o formulário e a barra conta os alertas', (t) async {
     await _show(t);
+    expect(find.descendant(of: find.byKey(const Key('contador-firewall')), matching: find.text('3')), findsOneWidget);
     await t.tap(find.byKey(const Key('nav-firewall')));
     await _settle(t);
-    expect(find.text('Nenhum firewall ainda. O suporte a firewall vem na próxima etapa.'), findsOneWidget);
+    expect(find.text('Como configurar o SonicWall'), findsOneWidget);
     expect(find.text('Adicionar switch'), findsNothing);
     expect(find.byType(FloatingActionButton), findsNothing);
     await t.pumpWidget(const SizedBox());

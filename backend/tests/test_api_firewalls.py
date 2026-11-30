@@ -85,6 +85,7 @@ async def test_api_aparelhos_nome(client, db, r):
     hik = por_mac["00:bc:99:12:34:56"]
     assert hik["nome"].startswith("Hangzhou Hikvision") and hik["nome"].endswith(" · 192.168.88.52")
     assert hik["eventos_24h"] == 1 and por_mac["02:00:00:00:00:01"]["nome"] == "Aparelho · 192.168.88.53"
+    assert hik["visto_primeiro"] == hik["visto_ultimo"]
     url = f"/api/firewalls/{id}/aparelhos/00:bc:99:12:34:56"
     assert (await client.put(url, json={"apelido": "DVR recepção"})).status_code == 204
     assert (await client.put(url, json={"apelido": "x" * 41})).status_code == 422

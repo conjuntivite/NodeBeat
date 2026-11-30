@@ -1,0 +1,162 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:nodebeat/api/client.dart';
+import 'package:nodebeat/screens/firewall.dart';
+import 'package:nodebeat/theme/theme.dart';
+
+String _ha(Duration d) => DateTime.now().toUtc().subtract(d).toIso8601String();
+
+Map<String, dynamic> _fw({String? api, Duration ultimo = const Duration(minutes: 2)}) => {
+      'id': 'f1', 'nome': 'SonicWall sede', 'ip': '192.168.88.1', 'ultimo_evento': _ha(ultimo), 'snmp_ok': true,
+      'alertas_abertos': 1, 'api_usuario': api == null ? null : 'nodebeat', 'api': api, 'versao': 'SonicOS 7.0.1',
+      'licencas': [
+        {'servico': 'Gateway Anti-Virus', 'vence_em': '2026-12-29'},
+      ],
+    };
+
+final _alerta = {
+  'id': 'a1', 'tipo': 'botnet', 'chave': 'botnet:192.168.88.52', 'inicio': _ha(const Duration(minutes: 5)),
+  'detalhe': 'DVR recepção (Hikvision · 192.168.88.52) contatou botnet em 203.0.113.9', 'visto': false,
+};
+
+final _aparelho = {
+  'mac': 'aa:bb:cc:01:02:03', 'ip': '192.168.88.52', 'fabricante': 'Hikvision', 'apelido': null,
+  'nome': 'Hikvision · 192.168.88.52', 'visto_primeiro': _ha(const Duration(hours: 2)),
+  'visto_ultimo': _ha(const Duration(minutes: 1)), 'eventos_24h': 3,
+};
+
+final _saude = {
+  'atual': {'em': _ha(const Duration(minutes: 1)), 'cpu': 35, 'ram': 60, 'conexoes': 1200, 'conexoes_max': 500000},
+  'serie': [
+    for (var i = 0; i < 3; i++) {'em': _ha(Duration(minutes: 3 - i)), 'cpu': 30 + i, 'ram': 60, 'conexoes': 1000},
+  ],
+  'interfaces': [
+    {'nome': 'X1', 'up': true, 'serie': [{'em': _ha(const Duration(minutes: 1)), 'rx_bps': 8000000.0, 'tx_bps': 1000000.0}]},
+  ],
+  'tuneis': [{'peer': '198.51.100.7', 'nome': 'Filial'}],
+};
+
+Future<List<http.Request>> _show(WidgetTester t, {List<Map<String, dynamic>>? fws, Brightness tema = Brightness.light}) async {
+  t.view.physicalSize = const Size(1400, 900);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  final reqs = <http.Request>[];
+  var alertas = [_alerta];
+  final api = ApiClient(client: MockClient((req) async {
+    reqs.add(req);
+    final p = req.url.path;
+    Object? body;
+    if (p == '/api/firewalls') {
+      body = req.method == 'POST' ? {'id': 'f1'} : (fws ?? [_fw()]);
+    } else if (p.endsWith('/visto')) {
+      alertas = [];
+      return http.Response('', 204);
+    } else if (p.endsWith('/alertas')) {
+      body = alertas;
+    } else if (p.endsWith('/saude')) {
+      body = _saude;
+    } else if (p.endsWith('/vpn')) {
+      body = [{'usuario': 'joao', 'ip': '203.0.113.9', 'desde': '2026-11-30 08:00:00', 'pais': 'US'}];
+    } else if (p.endsWith('/aparelhos')) {
+      body = [_aparelho];
+    } else if (p.contains('/aparelhos/')) {
+      return http.Response('', 204);
+    } else if (p.endsWith('/eventos')) {
+      body = [
+        {'recebido_em': _ha(const Duration(minutes: 5)), 'tipo': 'botnet', 'nome': 'Hikvision · 192.168.88.52',
+         'interno_ip': '192.168.88.52', 'externo_ip': '203.0.113.9', 'texto': 'Botnet Filter'},
+      ];
+    } else {
+      body = {'detail': 'x'};
+    }
+    return http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json'});
+  }));
+  await t.pumpWidget(MaterialApp(theme: tradeTheme(tema), home: Scaffold(body: FirewallTab(api: api))));
+  for (var i = 0; i < 4; i++) {
+    await t.pump();
+  }
+  return reqs;
+}
+
+/// O ListView só monta o que está perto da tela: rola até o item.
+Future<void> _rolar(WidgetTester t, Finder f) => t.scrollUntilVisible(f, 300, scrollable: find.byType(Scrollable).first);
+
+Future<void> _settle(WidgetTester t) async {
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 500));
+}
+
+void main() {
+  testWidgets('sem firewall mostra cadastro e passos', (t) async {
+    final reqs = await _show(t, fws: []);
+    expect(find.text('Como configurar o SonicWall'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'Nome'), 'SonicWall sede');
+    await t.enterText(find.widgetWithText(TextField, 'IP da LAN'), '192.168.88.1');
+    await t.tap(find.text('Salvar'));
+    await _settle(t);
+    final post = reqs.firstWhere((r) => r.method == 'POST');
+    expect(jsonDecode(post.body), {'nome': 'SonicWall sede', 'ip': '192.168.88.1', 'community': ''});
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('mostra alertas e marca visto', (t) async {
+    final reqs = await _show(t);
+    expect(find.textContaining('contatou botnet em 203.0.113.9'), findsOneWidget);
+    await t.tap(find.text('Visto'));
+    await _settle(t);
+    expect(reqs.any((r) => r.method == 'POST' && r.url.path == '/api/firewalls/f1/alertas/a1/visto'), isTrue);
+    expect(find.textContaining('contatou botnet em 203.0.113.9'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('apelido salva por PUT', (t) async {
+    final reqs = await _show(t);
+    await _rolar(t, find.byKey(const Key('apelidar-aa:bb:cc:01:02:03')));
+    await t.tap(find.byKey(const Key('apelidar-aa:bb:cc:01:02:03')));
+    await _settle(t);
+    await t.enterText(find.widgetWithText(TextField, 'Apelido'), 'DVR recepção');
+    await t.tap(find.text('Salvar'));
+    await _settle(t);
+    final put = reqs.firstWhere((r) => r.method == 'PUT');
+    expect(put.url.path, '/api/firewalls/f1/aparelhos/aa:bb:cc:01:02:03');
+    expect(jsonDecode(put.body), {'apelido': 'DVR recepção'});
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('api indisponível', (t) async {
+    await _show(t, fws: [_fw(api: 'Login recusado')]);
+    expect(find.text('API indisponível: Login recusado'), findsOneWidget);
+    expect(find.text('CPU 35%'), findsOneWidget); // o resto carrega
+    expect(find.textContaining('joao'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('mudo em vermelho', (t) async {
+    await _show(t, fws: [_fw(ultimo: const Duration(minutes: 45))]);
+    expect(find.text('sem eventos há 45 min'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('novo, túnel, banda e licença aparecem', (t) async {
+    await _show(t, fws: [_fw(api: 'ok')]);
+    await _rolar(t, find.text('novo'));
+    expect(find.text('novo'), findsOneWidget);
+    expect(find.textContaining('198.51.100.7'), findsOneWidget);
+    expect(find.textContaining('8,0 Mbps'), findsOneWidget);
+    expect(find.textContaining('Gateway Anti-Virus'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('dois temas sem overflow', (t) async {
+    for (final b in [Brightness.light, Brightness.dark]) {
+      await _show(t, tema: b);
+      await _rolar(t, find.textContaining('Botnet Filter')); // até o último cartão
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    }
+  });
+}

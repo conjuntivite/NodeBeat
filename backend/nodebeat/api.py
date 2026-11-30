@@ -1041,7 +1041,8 @@ def create_app(db, r, settings) -> FastAPI:
             {"fw_id": id, "recebido_em": {"$gte": desde}}, {"interno_ip": 1})])
         return [{"mac": a["mac"], "ip": a.get("ip"), "fabricante": a.get("fabricante"), "apelido": a.get("apelido"),
                  "nome": a.get("apelido") or f"{a.get('fabricante') or 'Aparelho'} · {a.get('ip') or a['mac']}",
-                 "visto_ultimo": a["visto_ultimo"].isoformat(), "eventos_24h": n[a["ip"]] if a.get("ip") else 0}
+                 "visto_primeiro": a["visto_primeiro"].isoformat(), "visto_ultimo": a["visto_ultimo"].isoformat(),
+                 "eventos_24h": n[a["ip"]] if a.get("ip") else 0}
                 for a in await store.listar_aparelhos(db, id)]
 
     @mks.put("/firewalls/{id}/aparelhos/{mac}", status_code=204)

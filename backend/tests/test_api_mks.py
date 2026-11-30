@@ -494,3 +494,16 @@ async def test_na_mk_erro_nao_de_rede_nao_pula():
         await _na_mk(MK_CASC, _fake_chamar(hosts, routeros.RouterOsError("Login recusado (usuário ou senha)")))
     assert hosts == [("10.8.0.2", 8729)]
     assert e.value.detalhe == "Login recusado (usuário ou senha)"
+
+
+async def test_mk_interna_sem_ip_publico(client):
+    # MK na rede da sede, sem IPsec nem IP público: o acesso é pelo IP interno (campo do túnel)
+    id = await criar(client, ip_tunel="192.168.60.250", ip_publico="")
+    mk = (await client.get(f"/api/mks/{id}")).json()
+    assert mk["ip_tunel"] == "192.168.60.250" and not mk["ip_publico"]
+    assert (await client.put(f"/api/mks/{id}", json={**MK, "ip_tunel": "192.168.60.250", "ip_publico": ""})).status_code == 204
+
+
+async def test_sem_ipsec_exige_ip_publico(client):
+    resp = await client.post("/api/mks", json={**MK, "ip_tunel": "", "ip_publico": "", "sem_ipsec": True})
+    assert resp.status_code == 422 and "ip_publico" in resp.text

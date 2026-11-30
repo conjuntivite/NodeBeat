@@ -123,7 +123,7 @@ class PortaIn(BaseModel):
 class MkIn(BaseModel):
     nome: str = Field(min_length=1, max_length=80)
     ip_tunel: str = ""  # vazio quando sem_ipsec
-    ip_publico: str
+    ip_publico: str = ""  # vazio = MK sem IP público (ex.: na rede da sede, acessada pelo IP interno)
     sem_ipsec: bool = False  # MK sem VPN: o NodeBeat acessa pelo IP público (guardado também como ip_tunel)
     usuario: str = Field(min_length=1)
     senha: str = ""
@@ -141,8 +141,8 @@ class MkIn(BaseModel):
     @field_validator("ip_tunel", "ip_publico")
     @classmethod
     def _ip(cls, v: str, info) -> str:
-        if not v and info.field_name == "ip_tunel":
-            return v  # o handler exige quando não é sem_ipsec
+        if not v:
+            return v  # o handler exige: ip_tunel com IPsec, ip_publico sem IPsec
         ip = ipaddress.IPv4Address(v)  # ValueError -> 422
         if info.field_name == "ip_tunel":  # faixa privada (ou redes extra) é checada no handler, que tem o settings
             ok = not (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast)
@@ -385,6 +385,8 @@ def create_app(db, r, settings) -> FastAPI:
         """Campos a gravar; sem IPsec o IP de acesso (ip_tunel) é o público."""
         campos = body.model_dump(exclude={"senha", "senha_rw", "remover_rw"})
         if body.sem_ipsec:
+            if not body.ip_publico:
+                raise HTTPException(422, [{"loc": ["body", "ip_publico"], "msg": "Campo obrigatório"}])
             return campos | {"ip_tunel": body.ip_publico}
         if not body.ip_tunel:
             raise HTTPException(422, [{"loc": ["body", "ip_tunel"], "msg": "Campo obrigatório"}])

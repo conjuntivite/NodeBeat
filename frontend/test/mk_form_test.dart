@@ -122,6 +122,30 @@ void main() {
     expect(find.text('Requisição inválida'), findsOneWidget);
   });
 
+  testWidgets('MK interna sem IP público salva; sem IPsec continua exigindo', (t) async {
+    final posts = <Map<String, dynamic>>[];
+    await _show(t, MockClient((req) async {
+      posts.add(jsonDecode(req.body) as Map<String, dynamic>);
+      return http.Response(jsonEncode({'id': 'novo'}), 201);
+    }));
+    await t.enterText(_field('Condomínio'), 'mk-interna');
+    await t.enterText(_field('IP no túnel'), '192.168.60.250');
+    await t.enterText(_field('Usuário da API'), 'monitor');
+    await t.enterText(_field('Senha da API'), 'segredo');
+    await t.tap(find.byType(Checkbox).first); // Sem IPsec
+    await t.pumpAndSettle();
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    expect(find.text('Obrigatório'), findsOneWidget); // sem IPsec o IP público é o acesso
+    expect(posts, isEmpty);
+    await t.tap(find.byType(Checkbox).first); // Sem IPsec
+    await t.pumpAndSettle();
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    expect(posts.single['ip_publico'], '');
+    expect(posts.single['ip_tunel'], '192.168.60.250');
+  });
+
   test('MkInput sem senha → senha null', () {
     final i = MkInput(nome: 'a', ipTunel: '10.0.0.2', ipPublico: '203.0.113.9', usuario: 'u');
     expect(i.senha, isNull);

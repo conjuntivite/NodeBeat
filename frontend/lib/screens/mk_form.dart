@@ -68,7 +68,8 @@ class _MkFormScreenState extends State<MkFormScreen> {
   Future<void> _save() async {
     if (_busy) return;
     final errors = <String, String>{
-      for (final (k, c) in [('nome', _nome), if (!_semIpsec) ('ip_tunel', _ipTunel), ('ip_publico', _ipPublico), ('usuario', _usuario)])
+      // sem IPsec o acesso é pelo IP público; com IPsec (ou MK interna) ele é opcional
+      for (final (k, c) in [('nome', _nome), if (!_semIpsec) ('ip_tunel', _ipTunel), if (_semIpsec) ('ip_publico', _ipPublico), ('usuario', _usuario)])
         if (c.text.trim().isEmpty) k: 'Obrigatório',
       if (!_edit && _senha.text.isEmpty) 'senha': 'Obrigatório',
     };
@@ -152,8 +153,8 @@ class _MkFormScreenState extends State<MkFormScreen> {
                         Checkbox(value: _semIpsec, onChanged: (v) => setState(() => _semIpsec = v ?? false)),
                         const Expanded(child: Text('Sem IPsec (acesso pelo IP público)')),
                       ]),
-                      if (!_semIpsec) _field('ip_tunel', 'IP no túnel', _ipTunel),
-                      _field('ip_publico', 'IP público', _ipPublico),
+                      if (!_semIpsec) _field('ip_tunel', 'IP no túnel', _ipTunel, hint: 'ou o IP interno, se a MK está na rede da sede'),
+                      _field('ip_publico', 'IP público', _ipPublico, hint: _semIpsec ? null : 'opcional, se a MK não tem IP fixo'),
                       _field('usuario', 'Usuário da API', _usuario),
                       _field('senha', 'Senha da API', _senha, secret: true, hint: _edit ? 'deixe vazio para manter' : null),
                       _field('senha_rw', 'Senha de alterações (nodebeat-rw)', _senhaRw,

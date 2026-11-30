@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 import redis.asyncio
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from . import store
+from . import sonicwall, store
 from .config import load_settings
 from .eventos import evento, ruido
 
@@ -22,8 +22,9 @@ PORTA = 5514  # o compose publica 514 -> 5514 (container não-root, sem cap)
 
 
 async def mapa_ips(db) -> dict[str, str | None]:
-    """ip_tunel -> mk_id, ip -> eq:<id> para equipamentos; None quando o IP é de mais de uma MK
-    (ou de mais de um equipamento). IP de MK e de equipamento ao mesmo tempo fica com a MK."""
+    """ip_tunel -> mk_id, ip -> eq:<id> para equipamentos, ip -> fw:<id> para firewalls; None quando o IP é de mais
+    de uma MK (ou de mais de um equipamento). IP de MK e de equipamento ao mesmo tempo fica com a MK; firewall vence
+    equipamento."""
     def montar(fontes) -> dict[str, str | None]:
         m: dict[str, str | None] = {}
         for ip, dono in fontes:
@@ -32,19 +33,24 @@ async def mapa_ips(db) -> dict[str, str | None]:
 
     mks = montar((mk["ip_tunel"], mk["id"]) for mk in await store.list_mks(db))
     eqs = montar((eq["ip"], f"eq:{eq['id']}") for eq in await store.listar_equipamentos(db))
-    return eqs | mks
+    fws = montar((fw["ip"], f"fw:{fw['id']}") for fw in await store.listar_firewalls(db))
+    return eqs | fws | mks
 
 
 class Receptor(asyncio.DatagramProtocol):
     def __init__(self, mapa: dict[str, str | None], fila: asyncio.Queue, pedir_recarga: Callable[[], None],
                  ip_origem: str | None = None, limite_por_s: int = 50,
-                 relogio: Callable[[], float] = time.monotonic) -> None:
+                 relogio: Callable[[], float] = time.monotonic, redes: list[str] = [],
+                 captura: bool = False, limite_fw_por_s: int = 200) -> None:
         self.mapa = mapa
         self.fila = fila
         self.pedir_recarga = pedir_recarga
         self.ip_origem = ip_origem
         self.limite_por_s = limite_por_s
         self.relogio = relogio
+        self.redes = redes
+        self.captura = captura
+        self.limite_fw_por_s = limite_fw_por_s
         self.descartes: Counter = Counter()
         self._janela: dict[str, tuple[int, int]] = {}
 
@@ -64,22 +70,37 @@ class Receptor(asyncio.DatagramProtocol):
         if mk_id is None:
             self.descartes["ambiguo", ip] += 1
             return
-        ev = evento(data, mk_id, datetime.now(UTC))
-        if ruido(ev, self.ip_origem):
-            return
-        # ponytail: janela fixa; token bucket se rajada legítima se perder
-        seg = int(self.relogio())
-        s, n = self._janela.get(mk_id, (seg, 0))
-        if s != seg:
-            n = 0
-        if n >= self.limite_por_s:
-            self.descartes["limite", mk_id] += 1
-            return
-        self._janela[mk_id] = (seg, n + 1)
+        if mk_id.startswith("fw:"):
+            fw_id = mk_id[3:]
+            ev = sonicwall.evento(data, fw_id, datetime.now(UTC), self.redes, self.captura)
+            if ev is None:
+                self.descartes["nao_seguranca", fw_id] += 1
+                return
+            if not self._cabe(mk_id, self.limite_fw_por_s):
+                self.descartes["limite_fw", fw_id] += 1
+                return
+        else:
+            ev = evento(data, mk_id, datetime.now(UTC))
+            if ruido(ev, self.ip_origem):
+                return
+            if not self._cabe(mk_id, self.limite_por_s):
+                self.descartes["limite", mk_id] += 1
+                return
         try:
             self.fila.put_nowait(ev)
         except asyncio.QueueFull:
             self.descartes["fila_cheia", ""] += 1
+
+    def _cabe(self, dono: str, limite: int) -> bool:
+        # ponytail: janela fixa; token bucket se rajada legítima se perder
+        seg = int(self.relogio())
+        s, n = self._janela.get(dono, (seg, 0))
+        if s != seg:
+            n = 0
+        if n >= limite:
+            return False
+        self._janela[dono] = (seg, n + 1)
+        return True
 
 
 async def gravar(db, fila: asyncio.Queue, intervalo_s: float = 1.0, lote: int = 500) -> None:
@@ -93,7 +114,8 @@ async def gravar(db, fila: asyncio.Queue, intervalo_s: float = 1.0, lote: int = 
             except TimeoutError:
                 break
         try:
-            await store.inserir_eventos(db, docs)
+            await store.inserir_eventos(db, [d for d in docs if "fw_id" not in d])
+            await store.inserir_eventos_fw(db, [d for d in docs if "fw_id" in d])
         except Exception as e:  # ponytail: lote perdido se o Mongo cair; o UDP já é com perda
             log.warning("gravação de eventos falhou: %s", type(e).__name__)
 
@@ -104,9 +126,10 @@ async def main() -> None:
     r = redis.asyncio.Redis.from_url(s.redis_url, decode_responses=True)
     db = AsyncIOMotorClient(s.mongo_url).get_default_database("nodebeat")
     await store.garantir_indices_eventos(db, s.syslog_dias)
+    await store.garantir_indices_eventos_fw(db, s.syslog_dias)
     fila: asyncio.Queue = asyncio.Queue(maxsize=10_000)
     recarga = asyncio.Event()
-    rec = Receptor(await mapa_ips(db), fila, recarga.set, s.ip_origem)
+    rec = Receptor(await mapa_ips(db), fila, recarga.set, s.ip_origem, redes=s.sede_redes, captura=s.fw_captura)
     loop = asyncio.get_running_loop()
     await loop.create_datagram_endpoint(lambda: rec, local_addr=("0.0.0.0", PORTA))
 

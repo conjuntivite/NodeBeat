@@ -982,8 +982,9 @@ def create_app(db, r, settings) -> FastAPI:
             raise HTTPException(409, "Já existe um firewall com esse IP")
 
     async def _fw_linha(fw: dict) -> dict:
+        ultimo = await store.ultimo_evento_fw(db, fw["id"])
         return {"id": fw["id"], "nome": fw["nome"], "ip": fw["ip"],
-                "ultimo_evento": None, "snmp_ok": None, "alertas_abertos": 0}
+                "ultimo_evento": ultimo.isoformat() if ultimo else None, "snmp_ok": None, "alertas_abertos": 0}
 
     @mks.get("/firewalls")
     async def listar_fws() -> list[dict]:

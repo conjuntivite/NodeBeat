@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 import asyncio
 import socket
 from collections import Counter
@@ -163,3 +164,50 @@ def test_desconhecidos_com_teto_por_minuto():
     assert len(desc) == syslog.MAX_DESCONHECIDOS + 1
     assert rec.descartes["desconhecido", "outros"] == 10
     assert rec.descartes["desconhecido", "192.0.2.0"] == 2
+
+
+FW = (b'<134>id=firewall sn=C0EAE4000000 m=82 c=32 msg="Possible port scan detected" '
+      b'src=203.0.113.9:51234:X1 dst=192.168.88.52:554:X0')
+
+
+def test_firewall_vai_para_fila_com_fw_id():
+    fila = asyncio.Queue()
+    rec = syslog.Receptor({"127.0.0.1": "fw:f1"}, fila, Mock(), captura=True)
+    rec.datagram_received(FW, ("127.0.0.1", 1))
+    ev = fila.get_nowait()
+    assert ev["fw_id"] == "f1" and "mk_id" not in ev
+
+
+def test_limite_fw_separado_das_mks():
+    fila = asyncio.Queue()
+    rec = syslog.Receptor({"10.0.0.1": "fw:f1", "10.0.0.2": "mk1"}, fila, Mock(), captura=True,
+                          limite_fw_por_s=2, relogio=lambda: 100.0)
+    for _ in range(5):
+        rec.datagram_received(FW, ("10.0.0.1", 1))
+    rec.datagram_received(MSG, ("10.0.0.2", 1))
+    docs = [fila.get_nowait() for _ in range(fila.qsize())]
+    assert sum("fw_id" in d for d in docs) == 2 and sum(d.get("mk_id") == "mk1" for d in docs) == 1
+    assert rec.descartes["limite_fw", "f1"] == 3 and ("limite", "mk1") not in rec.descartes
+
+
+def test_firewall_sem_captura_descarta_nao_seguranca():
+    fila = asyncio.Queue()
+    rec = syslog.Receptor({"10.0.0.1": "fw:f1"}, fila, Mock())
+    rec.datagram_received(b"<134>m=537 c=1024 msg=\"Connection Closed\"", ("10.0.0.1", 1))
+    assert fila.empty() and rec.descartes["nao_seguranca", "f1"] == 1
+
+
+async def test_mapa_ips_firewall_vence_equipamento(db):
+    await store.inserir_equipamento(db, {"nome": "sw", "ip": "10.0.0.5", "tipo": "switch"})
+    id_fw = await store.inserir_firewall(db, {"nome": "fw", "ip": "10.0.0.5"})
+    assert await syslog.mapa_ips(db) == {"10.0.0.5": f"fw:{id_fw}"}
+
+
+async def test_gravar_separa_colecoes(db):
+    fila = asyncio.Queue()
+    fila.put_nowait({"fw_id": "f1", "recebido_em": datetime.now(UTC)})
+    fila.put_nowait({"mk_id": "mk1", "recebido_em": datetime.now(UTC)})
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(syslog.gravar(db, fila, intervalo_s=0.05), 0.2)
+    assert await db.eventos_fw.count_documents({}) == 1 and await db.eventos.count_documents({}) == 1
+    assert await db.eventos.count_documents({"mk_id": "mk1"}) == 1

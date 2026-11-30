@@ -78,3 +78,16 @@ async def test_listar_eventos_periodo_sem_filtro_ignora_equipamentos(db):
     await store.inserir_eventos(db, [ev("a", T1), ev("eq:x", T1), ev("eq:x", T2)])
     assert [e["mk_id"] for e in await store.listar_eventos_periodo(db, T0)] == ["a"]
     assert len(await store.listar_eventos_periodo(db, T0, mk_id="eq:x")) == 2
+
+
+async def test_eventos_fw_indices_e_ultimo(db):
+    await store.garantir_indices_eventos_fw(db, 30)
+    await store.garantir_indices_eventos_fw(db, 7)
+    assert (await db.eventos_fw.index_information())["ttl_recebido_em"]["expireAfterSeconds"] == 7 * 86400
+    assert await store.ultimo_evento_fw(db, "f1") is None
+    await store.inserir_eventos_fw(db, [])
+    agora = datetime.now(UTC).replace(microsecond=0)  # o mongomock aplica o TTL: datas recentes
+    a, b = agora - timedelta(hours=2), agora - timedelta(hours=1)
+    await store.inserir_eventos_fw(db, [{"fw_id": "f1", "recebido_em": a}, {"fw_id": "f1", "recebido_em": b},
+                                        {"fw_id": "f2", "recebido_em": agora}])
+    assert await store.ultimo_evento_fw(db, "f1") == b

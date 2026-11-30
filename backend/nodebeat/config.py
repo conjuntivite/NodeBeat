@@ -26,6 +26,7 @@ class Settings:
     switch_s: int = 600  # intervalo da leitura SNMP dos switches gerenciáveis
     unifi_url: str | None = None  # controlador UniFi Network (opcional)
     unifi_api_key: str | None = None  # segredo: nunca logar
+    fw_captura: bool = False  # NODEBEAT_FW_CAPTURA=1: guarda toda linha do firewall (amostra real)
 
 
 def _req(nome: str) -> str:
@@ -81,4 +82,5 @@ def load_settings() -> Settings:
         [c.strip() for c in (os.environ.get("NODEBEAT_SNMP_COMMUNITIES") or "").split(",") if c.strip()]
         or ["public"], _dias("NODEBEAT_SWITCH_S", 600),
         (os.environ.get("NODEBEAT_UNIFI_URL") or "").strip() or None,
-        (os.environ.get("NODEBEAT_UNIFI_API_KEY") or "").strip() or None)
+        (os.environ.get("NODEBEAT_UNIFI_API_KEY") or "").strip() or None,
+        (os.environ.get("NODEBEAT_FW_CAPTURA") or "").strip() == "1")

@@ -1,0 +1,6 @@
+<134>id=firewall sn=C0EAE4000000 time="2026-11-30 10:42:01 UTC" fw=203.0.113.1 pri=1 c=32 m=82 msg="Possible port scan detected" n=1234 src=203.0.113.9:51234:X1 dst=192.168.88.52:554:X0 note="TCP scanned port list, 554, 8000"
+<129>id=firewall sn=C0EAE4000000 time="2026-11-30 10:43:10 UTC" fw=203.0.113.1 pri=1 c=32 m=1199 msg="Botnet Filter: Blocked connection to botnet server" n=55 src=192.168.88.40:49812:X0 dst=198.51.100.66:443:X1
+<129>id=firewall sn=C0EAE4000000 time="2026-11-30 10:44:22 UTC" fw=203.0.113.1 pri=1 c=32 m=809 msg="Gateway Anti-Virus Alert: Trojan.Agent (Trojan) blocked" n=12 src=198.51.100.20:80:X1 dst=192.168.88.31:50122:X0
+<134>id=firewall sn=C0EAE4000000 time="2026-11-30 10:45:00 UTC" fw=203.0.113.1 pri=6 c=1 m=29 msg="Administrator login allowed" n=3 usr="admin" src=192.168.88.10::X0 dst=192.168.88.1:443:X0
+<134>id=firewall sn=C0EAE4000000 time="2026-11-30 10:46:30 UTC" fw=203.0.113.1 pri=6 c=1 m=1382 msg="Configuration changed: key=value" n=8 usr="admin" src=192.168.88.10::X0 dst=192.168.88.1::X0
+<134>id=firewall sn=C0EAE4000000 time="2026-11-30 10:47:05 UTC" fw=203.0.113.1 pri=6 c=1024 m=537 msg="Connection Closed" n=99812 src=192.168.88.31:50200:X0 dst=198.51.100.80:443:X1 proto=tcp/https

@@ -65,3 +65,11 @@ async def test_delete_404(client):
     id = await _novo(client)
     assert (await client.delete(f"/api/firewalls/{id}")).status_code == 204
     assert (await client.get(f"/api/firewalls/{id}")).status_code == 404
+
+
+async def test_ultimo_evento(client, db):
+    from datetime import UTC, datetime
+    id = await _novo(client)
+    quando = datetime.now(UTC).replace(microsecond=0)
+    await store.inserir_eventos_fw(db, [{"fw_id": id, "recebido_em": quando}])
+    assert (await client.get(f"/api/firewalls/{id}")).json()["ultimo_evento"] == quando.isoformat()

@@ -377,3 +377,22 @@ async def atualizar_firewall(db, id: str, campos: dict) -> bool:
 async def apagar_firewall(db, id: str) -> bool:
     oid = _oid(id)
     return bool(oid) and (await db.firewalls.delete_one({"_id": oid})).deleted_count > 0
+
+
+async def garantir_indices_eventos_fw(db, dias: int) -> None:
+    await db.eventos_fw.create_index([("fw_id", 1), ("recebido_em", -1)])
+    segundos = dias * 86400
+    info = await db.eventos_fw.index_information()
+    if info.get("ttl_recebido_em", {}).get("expireAfterSeconds") not in (None, segundos):
+        await db.eventos_fw.drop_index("ttl_recebido_em")
+    await db.eventos_fw.create_index("recebido_em", name="ttl_recebido_em", expireAfterSeconds=segundos)
+
+
+async def inserir_eventos_fw(db, docs: list[dict]) -> None:
+    if docs:
+        await db.eventos_fw.insert_many(docs)
+
+
+async def ultimo_evento_fw(db, fw_id: str) -> datetime | None:
+    d = await db.eventos_fw.find_one({"fw_id": fw_id}, sort=[("recebido_em", -1)])
+    return _utc(d)["recebido_em"] if d else None

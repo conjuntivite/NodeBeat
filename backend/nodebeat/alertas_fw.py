@@ -15,8 +15,11 @@ REGRAS: dict[str, timedelta | None] = {
     "surto_ataques": timedelta(hours=6), "firewall_mudo": None, "aparelho_novo": None,
     "tunel_caiu": timedelta(minutes=30), "vpn_login_estranho": timedelta(0), "wan_caiu": timedelta(minutes=10),
     "ip_publico_mudou": timedelta(0), "failover": timedelta(minutes=10),
+    "cpu_alta": timedelta(hours=1), "conexoes_surto": timedelta(hours=6),
 }
 MUDO = timedelta(minutes=30)
+CPU_ALTA, CPU_JANELA = 90, timedelta(minutes=10)
+SURTO_CONEXOES, SURTO_DIAS_MIN = 3, 3
 FORCA_BRUTA = 10
 BRT = timedelta(hours=-3)
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
@@ -24,6 +27,23 @@ _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
 def chave(tipo: str, ip: str | None) -> str:
     return f"{tipo}:{ip or ''}"
+
+
+class _Coletor:
+    """Alertas novos com dedupe por chave (REGRAS); lembra o que já abriu nesta rodada."""
+
+    def __init__(self, ultimos: dict[str, datetime], agora: datetime) -> None:
+        self.ult, self.agora, self.out = dict(ultimos), agora, []
+
+    def __call__(self, tipo: str, detalhe: str, interno: str | None = None, externo: str | None = None,
+                 k: str | None = None, inicio: datetime | None = None) -> None:
+        k = k or chave(tipo, interno)
+        janela = REGRAS[tipo]
+        if k in self.ult and (janela is None or self.agora - self.ult[k] < janela):
+            return
+        self.ult[k] = self.agora
+        self.out.append({"tipo": tipo, "chave": k, "inicio": inicio or self.agora, "detalhe": detalhe,
+                         "ip_interno": interno, "ip_externo": externo})
 
 
 def ip_pppoe(ev: dict) -> str | None:
@@ -36,18 +56,8 @@ def avaliar(eventos: list[dict], ultimo_evento: datetime | None, cadastro_em: da
             ultimos: dict[str, datetime], agora: datetime, contagem_7d: int, *, contagem_24h: int = 0,
             falhas_10min: int = 0, ip_publico: str | None = None, nome: Callable[[str], str] = lambda ip: ip,
             pais: Callable = geoip.pais) -> list[dict]:
-    ult = dict(ultimos)
-    out: list[dict] = []
-
-    def alerta(tipo: str, detalhe: str, interno: str | None = None, externo: str | None = None,
-               k: str | None = None, inicio: datetime | None = None) -> None:
-        k = k or chave(tipo, interno)
-        janela = REGRAS[tipo]
-        if k in ult and (janela is None or agora - ult[k] < janela):
-            return
-        ult[k] = agora
-        out.append({"tipo": tipo, "chave": k, "inicio": inicio or agora, "detalhe": detalhe,
-                    "ip_interno": interno, "ip_externo": externo})
+    alerta = _Coletor(ultimos, agora)
+    ult = alerta.ult
 
     for e in eventos:
         t, i, x, quando = e.get("tipo"), e.get("interno_ip"), e.get("externo_ip"), e.get("recebido_em")
@@ -95,4 +105,27 @@ def avaliar(eventos: list[dict], ultimo_evento: datetime | None, cadastro_em: da
     if agora - base >= MUDO and not (k in ult and ult[k] >= base):
         ult.pop(k, None)  # silêncio novo: o alerta do silêncio anterior não conta
         alerta("firewall_mudo", f"Nenhum evento do SonicWall há {int((agora - base).total_seconds() // 60)} min")
-    return out
+    return alerta.out
+
+
+def avaliar_saude(amostras: list[dict], agora: datetime, *, historico: list[dict] = (),
+                  ultimos: dict[str, datetime] | None = None, tuneis_antes: list[str] | None = None,
+                  tuneis_agora: list[str] = ()) -> list[dict]:
+    """amostras: SNMP recentes (as dos últimos 10 min bastam); historico: amostras da mesma hora nos dias anteriores;
+    tuneis_antes None = primeira leitura (sem comparação)."""
+    alerta = _Coletor(ultimos or {}, agora)
+    janela = [a for a in amostras if a["em"] >= agora - CPU_JANELA and a.get("cpu") is not None]
+    cobre = janela and agora - min(a["em"] for a in janela) >= CPU_JANELA - timedelta(minutes=1)
+    if cobre and all(a["cpu"] >= CPU_ALTA for a in janela):
+        alerta("cpu_alta", f"CPU do SonicWall em {janela[-1]['cpu']}% há 10 min")
+    atual = max(amostras, key=lambda a: a["em"], default=None)
+    hist = [a for a in historico if a.get("conexoes") is not None]
+    if atual and atual.get("conexoes") is not None and len({a["em"].date() for a in hist}) >= SURTO_DIAS_MIN:
+        media = sum(a["conexoes"] for a in hist) / len(hist)
+        if atual["conexoes"] > SURTO_CONEXOES * media:
+            alerta("conexoes_surto", f"{atual['conexoes']} conexões simultâneas (habitual {media:.0f} neste horário)")
+    if tuneis_antes is not None:
+        for peer in sorted(set(tuneis_antes) - set(tuneis_agora)):
+            alerta("tunel_caiu", f"Túnel VPN com {peer} sumiu da tabela do SonicWall", None, peer,
+                   k=chave("tunel_caiu", peer))
+    return alerta.out

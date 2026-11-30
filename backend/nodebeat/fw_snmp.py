@@ -1,0 +1,58 @@
+"""Saúde, interfaces e túneis do firewall por SNMP v2c (só leitura) e a banda a partir das amostras."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from . import snmp
+
+_SONIC = "1.3.6.1.4.1.8741.1.3"
+# shortcut: OIDs da MIB SonicWall pela documentação; conferir com um walk no SonicWall real (Task 10) e anotar a versão
+OIDS = {
+    "cpu": f"{_SONIC}.1.3.0", "ram": f"{_SONIC}.1.4.0",
+    "conexoes": f"{_SONIC}.1.2.0", "conexoes_max": f"{_SONIC}.1.1.0",
+    "if_nome": "1.3.6.1.2.1.31.1.1.1.1", "if_status": "1.3.6.1.2.1.2.2.1.8",
+    "if_rx": "1.3.6.1.2.1.31.1.1.1.6", "if_tx": "1.3.6.1.2.1.31.1.1.1.10",
+    # tabela de SAs (sonicSAStatEntry): coluna 2 = peer, coluna 14 = nome da política
+    "sa_peer": f"{_SONIC}.2.1.1.1.2", "sa_nome": f"{_SONIC}.2.1.1.1.14",
+}
+
+
+def _texto(v) -> str | None:
+    return v.decode(errors="replace") if isinstance(v, bytes) else (str(v) if v is not None else None)
+
+
+def _por_indice(linhas: list[tuple[str, object]], prefixo: str) -> dict[str, object]:
+    return {o[len(prefixo) + 1:]: v for o, v in linhas}
+
+
+async def ler(ip: str, community: str, get=snmp.get, walk=snmp.walk) -> dict:
+    """OID sem resposta vira None (ou lista vazia); timeout levanta SnmpErro para o worker marcar o SNMP como fora."""
+    d: dict = {k: await get(ip, community, OIDS[k]) for k in ("cpu", "ram", "conexoes", "conexoes_max")}
+    t = {k: _por_indice(await walk(ip, community, OIDS[k]), OIDS[k])
+         for k in ("if_nome", "if_status", "if_rx", "if_tx", "sa_peer", "sa_nome")}
+    d["interfaces"] = [{"nome": _texto(nome), "up": t["if_status"].get(i) == 1,
+                        "rx_bytes": t["if_rx"].get(i), "tx_bytes": t["if_tx"].get(i)}
+                       for i, nome in t["if_nome"].items()]
+    d["tuneis"] = [{"peer": _texto(peer), "nome": _texto(t["sa_nome"].get(i))} for i, peer in t["sa_peer"].items()]
+    return d
+
+
+def banda(amostras: list[dict]) -> list[dict]:
+    """[{nome, up, serie: [{em, rx_bps, tx_bps}]}] por interface; contador que voltou (reinício) não vira ponto."""
+    out: dict[str, dict] = {}
+    anterior: dict[str, tuple[datetime, int, int]] = {}
+    for a in sorted(amostras, key=lambda x: x["em"]):
+        for i in a.get("interfaces") or []:
+            nome, rx, tx = i["nome"], i.get("rx_bytes"), i.get("tx_bytes")
+            linha = out.setdefault(nome, {"nome": nome, "up": i.get("up"), "serie": []})
+            linha["up"] = i.get("up")
+            if rx is None or tx is None:
+                continue
+            if nome in anterior:
+                em0, rx0, tx0 = anterior[nome]
+                seg = (a["em"] - em0).total_seconds()
+                if seg > 0 and rx >= rx0 and tx >= tx0:
+                    linha["serie"].append({"em": a["em"], "rx_bps": (rx - rx0) * 8 / seg,
+                                           "tx_bps": (tx - tx0) * 8 / seg})
+            anterior[nome] = (a["em"], rx, tx)
+    return list(out.values())

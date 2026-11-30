@@ -132,3 +132,21 @@ async def test_eventos_filtra_por_tipo_e_ip(client, db):
     assert todos[1]["nome"] == "DVR recepção" and todos[0]["nome"] == "192.168.88.31"
     assert [e["tipo"] for e in (await client.get(f"/api/firewalls/{id}/eventos?tipo=botnet")).json()] == ["botnet"]
     assert [e["tipo"] for e in (await client.get(f"/api/firewalls/{id}/eventos?ip=192.168.88.31")).json()] == ["ips"]
+
+
+async def test_saude(client, db, r):
+    import json as _json
+    from datetime import UTC, datetime, timedelta
+    id = await _novo(client)
+    agora = datetime.now(UTC).replace(microsecond=0)
+    for i, rx in enumerate((1000, 61000)):
+        await db.fw_amostras.insert_one({"fw_id": id, "em": agora - timedelta(minutes=1 - i), "cpu": 20 + i,
+                                         "ram": 40, "conexoes": 500, "conexoes_max": 1000,
+                                         "interfaces": [{"nome": "X1", "up": True, "rx_bytes": rx, "tx_bytes": 0}]})
+    await r.set(f"fw:tuneis:{id}", _json.dumps([{"peer": "198.51.100.7", "nome": "Filial"}]))
+    s = (await client.get(f"/api/firewalls/{id}/saude?horas=24")).json()
+    assert s["atual"]["cpu"] == 21 and len(s["serie"]) == 2
+    assert s["interfaces"][0]["nome"] == "X1" and s["interfaces"][0]["serie"][0]["rx_bps"] == 8000.0
+    assert s["tuneis"] == [{"peer": "198.51.100.7", "nome": "Filial"}]
+    vazio = (await client.get(f"/api/firewalls/{await _novo(client, ip='192.168.88.9')}/saude")).json()
+    assert vazio == {"atual": None, "serie": [], "interfaces": [], "tuneis": []}

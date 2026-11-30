@@ -13,7 +13,7 @@ import httpx
 import redis.asyncio
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from . import alertas_fw, aparelhos, crypto, history, inventario, mapa, probes
+from . import alertas_fw, aparelhos, crypto, fw_snmp, history, inventario, mapa, probes
 from . import portas as portas_mod
 from . import routeros, snmp, store, switches, unifi, webhook
 from .classify import classify
@@ -532,6 +532,45 @@ async def run_alertas_fw(db, settings: Settings, now: datetime) -> None:
             log.warning("alertas do firewall %s falharam: %s", fw["id"], type(e).__name__)
 
 
+async def _snmp_de_um_fw(db, r, settings: Settings, fw: dict, now: datetime, ler) -> None:
+    fw_id = fw["id"]
+    try:
+        d = await ler(fw["ip"], crypto.decrypt(fw.get("community_cifrada") or "", settings.secret_key))
+    except (ValueError, snmp.SnmpErro, OSError, TimeoutError) as e:
+        log.warning("saúde: SNMP do firewall %s falhou: %s", fw_id, type(e).__name__)
+        await r.set(f"fw:snmp:{fw_id}", "0")
+        return
+    await r.set(f"fw:snmp:{fw_id}", "1")
+    await db.fw_amostras.insert_one({"fw_id": fw_id, "em": now, **{k: d.get(k) for k in (
+        "cpu", "ram", "conexoes", "conexoes_max", "interfaces")}})
+    bruto = await r.get(f"fw:tuneis:{fw_id}")
+    antes = [t["peer"] for t in json.loads(bruto)] if bruto else None
+    await r.set(f"fw:tuneis:{fw_id}", json.dumps(d.get("tuneis") or []))
+    recentes = await store.amostras_fw(db, fw_id, now - timedelta(minutes=11))
+    historico = []
+    for dias in range(1, 8):  # "mesma hora" = ±30 min do horário de agora em cada um dos 7 dias anteriores
+        meio = now - timedelta(days=dias)
+        historico += await store.amostras_fw(db, fw_id, meio - timedelta(minutes=30), meio + timedelta(minutes=30))
+    novos = alertas_fw.avaliar_saude(recentes, now, historico=historico,
+                                     ultimos=await store.ultimos_alertas_fw(db, fw_id), tuneis_antes=antes,
+                                     tuneis_agora=[t["peer"] for t in d.get("tuneis") or []])
+    await store.inserir_alertas_fw(db, fw_id, novos, now)
+
+
+async def run_fw_snmp(db, r, settings: Settings, now: datetime, *, ler=fw_snmp.ler) -> None:
+    """CPU, memória, conexões, interfaces e túneis de cada firewall; amostra no Mongo e alertas. Nunca levanta."""
+    try:
+        fws = await store.listar_firewalls(db)
+    except Exception as e:
+        log.warning("saúde do firewall: listar falhou: %s", type(e).__name__)
+        return
+    for fw in fws:
+        try:
+            await _snmp_de_um_fw(db, r, settings, fw, now, ler)
+        except Exception as e:
+            log.warning("saúde do firewall %s falhou: %s", fw["id"], type(e).__name__)
+
+
 async def run_unifi(db, r, settings: Settings, now: datetime, *, ler=unifi.ler, client=None) -> None:
     """Lê switches, clientes e log do UniFi; grava estado no Redis e eventos no Mongo; nunca levanta."""
     if not (settings.unifi_url and settings.unifi_api_key):
@@ -616,6 +655,11 @@ async def main() -> None:
         eq_task, ultimo_eq = None, None
         un_task, ultimo_un = None, None
         ap_task, ultimo_ap = None, None
+        fs_task, ultimo_fs = None, None
+        try:
+            await store.garantir_indices_fw_amostras(db)
+        except Exception as e:
+            log.warning("índices das amostras do firewall falharam: %s", type(e).__name__)
         # ponytail: o controlador UniFi usa certificado autoassinado interno; verify=False só neste cliente
         un_client = httpx.AsyncClient(verify=False, timeout=15) if s.unifi_url and s.unifi_api_key else None
         if un_client:
@@ -677,6 +721,13 @@ async def main() -> None:
                     ultimo_ap = loop.time()
             except Exception as e:
                 log.warning("agendamento dos aparelhos falhou: %s", type(e).__name__)
+            try:  # idem a saúde do firewall (SNMP)
+                if ((fs_task is None or fs_task.done())
+                        and (ultimo_fs is None or loop.time() - ultimo_fs >= s.mapa_s)):
+                    fs_task = asyncio.create_task(run_fw_snmp(db, r, s, datetime.now(UTC)))
+                    ultimo_fs = loop.time()
+            except Exception as e:
+                log.warning("agendamento da saúde do firewall falhou: %s", type(e).__name__)
             try:  # idem o UniFi (só com URL e chave)
                 if (un_client and (un_task is None or un_task.done())
                         and (ultimo_un is None or loop.time() - ultimo_un >= s.mapa_s)):

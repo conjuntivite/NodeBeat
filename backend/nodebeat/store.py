@@ -470,3 +470,13 @@ async def fechar_mudo(db, fw_id: str, quando: datetime) -> None:
 
 async def contar_alertas_abertos(db, fw_id: str | None = None) -> int:
     return await db.alertas_fw.count_documents({"visto": False, "fim": None} | ({"fw_id": fw_id} if fw_id else {}))
+
+
+async def garantir_indices_fw_amostras(db, dias: int = 30) -> None:
+    await db.fw_amostras.create_index([("fw_id", 1), ("em", -1)])
+    await db.fw_amostras.create_index("em", name="ttl_em", expireAfterSeconds=dias * 86400)
+
+
+async def amostras_fw(db, fw_id: str, desde: datetime, ate: datetime | None = None) -> list[dict]:
+    f = {"fw_id": fw_id, "em": {"$gte": desde} | ({"$lt": ate} if ate else {})}
+    return [_utc(d) async for d in db.fw_amostras.find(f).sort("em", 1)]

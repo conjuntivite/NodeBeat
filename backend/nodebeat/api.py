@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, geoip, history, inventario, mapa, painel, routeros, store, switch_painel, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, fw_snmp, geoip, history, inventario, mapa, painel, routeros, store, switch_painel, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -1064,6 +1064,21 @@ def create_app(db, r, settings) -> FastAPI:
             nome = (ap.get("apelido") or f"{ap.get('fabricante') or 'Aparelho'} · {ap['ip']}") if ap else e.get("interno_ip")
             out.append({k: v.isoformat() if isinstance(v, datetime) else v for k, v in e.items()} | {"nome": nome})
         return out
+
+    @mks.get("/firewalls/{id}/saude")
+    async def saude_fw(id: str, horas: int = Query(24, ge=1, le=24 * 30)) -> dict:
+        await _fw(id)
+        amostras = await store.amostras_fw(db, id, datetime.now(UTC) - timedelta(hours=horas))
+        bruto = await r.get(f"fw:tuneis:{id}")
+        iso = lambda d: d.isoformat()  # noqa: E731
+        atual = amostras[-1] if amostras else None
+        return {"atual": {k: (iso(v) if k == "em" else v) for k, v in atual.items() if k not in ("fw_id", "interfaces")}
+                if atual else None,
+                "serie": [{"em": iso(a["em"]), "cpu": a.get("cpu"), "ram": a.get("ram"), "conexoes": a.get("conexoes")}
+                          for a in amostras],
+                "interfaces": [i | {"serie": [p | {"em": iso(p["em"])} for p in i["serie"]]}
+                               for i in fw_snmp.banda(amostras)],
+                "tuneis": json.loads(bruto) if bruto else []}
 
     @mks.delete("/firewalls/{id}", status_code=204)
     async def apagar_fw(id: str) -> Response:

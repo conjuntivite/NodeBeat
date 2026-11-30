@@ -59,6 +59,25 @@ No painel, abra **Preparar MK** (ícone de terminal no topo) e siga o passo a pa
 
 Regra de saída: origem = `<IP_DA_VM>`, destino = redes dos condomínios, serviços TCP 8729 + ICMP. Nada mais.
 
+### SonicWall: syslog e SNMP (aba Firewall)
+
+O NodeBeat só lê o SonicWall. No SonicWall (feito uma vez pela equipe do firewall):
+
+- **Syslog:** servidor = `NODEBEAT_SYSLOG_BIND_IP`, porta 514/UDP, formato **Enhanced Syslog**.
+- **Categorias enviadas:** Security Services (IPS, GAV, Anti-Spyware, Botnet, Geo-IP, Capture ATP), Attacks,
+  Users/Authentication (admin e VPN), System/Administration, VPN (IKE/IPsec) e Network (PPPoE, WAN failover, link).
+  **Não** enviar Connections/Traffic nem Content Filter (navegação dos usuários).
+- **SNMP v2c só leitura**, community própria, hosts = `NODEBEAT_BIND_IP` e `NODEBEAT_SYSLOG_BIND_IP`, SNMP liberado
+  em Management na interface LAN.
+- **API do SonicOS (opcional):** habilitada com HTTP Basic, administrador local só leitura dedicado ao NodeBeat.
+
+No NodeBeat: cadastrar o firewall na aba Firewall com o IP da LAN do SonicWall (a origem do syslog) e a community.
+
+**Amostra real:** `NODEBEAT_FW_CAPTURA=1` no `deploy/.env` grava toda linha do firewall com o texto bruto (campo
+`bruto` em `eventos_fw`), inclusive a que não é de segurança. Use só por alguns dias, para montar a amostra dos testes,
+e volte a `0`. Se nada chegar, o log do `syslog` mostra `('desconhecido', '<ip>')`: o SonicWall manda com outro IP de
+origem, que é o que vai no cadastro.
+
 ## Eventos (syslog)
 
 **Atenção:** acrescente `NODEBEAT_SYSLOG_BIND_IP` ao `deploy/.env` ANTES de rodar qualquer `docker compose` com o compose novo. O compose usa `${NODEBEAT_SYSLOG_BIND_IP:?}`, então sem a variável todo comando falha, inclusive para api, worker e rollback.

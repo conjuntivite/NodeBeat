@@ -430,3 +430,43 @@ async def aparelho_por_ip(db, fw_id: str) -> dict[str, dict]:
 async def apelidar_aparelho(db, fw_id: str, mac: str, apelido: str | None) -> bool:
     res = await db.aparelhos.update_one({"fw_id": fw_id, "mac": mac}, {"$set": {"apelido": apelido}})
     return res.matched_count > 0
+
+
+async def inserir_alertas_fw(db, fw_id: str, alertas: list[dict], agora: datetime) -> None:
+    """`em` = quando o alerta foi aberto (base do dedupe); `inicio` = quando o fato aconteceu."""
+    if alertas:
+        await db.alertas_fw.insert_many([{"fw_id": fw_id, "evento": "seguranca", "em": agora, "visto": False,
+                                          "fim": None, **a} for a in alertas])
+
+
+async def ultimos_alertas_fw(db, fw_id: str) -> dict[str, datetime]:
+    out: dict[str, datetime] = {}
+    async for d in db.alertas_fw.aggregate([{"$match": {"fw_id": fw_id}},
+                                            {"$group": {"_id": "$chave", "em": {"$max": "$em"}}}]):
+        out[d["_id"]] = d["em"].replace(tzinfo=UTC) if d["em"].tzinfo is None else d["em"]
+    return out
+
+
+def _alerta_out(d: dict) -> dict:
+    out = _utc(d) | {"id": str(d["_id"])}
+    return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in out.items()}
+
+
+async def listar_alertas_fw(db, fw_id: str, abertos: bool) -> list[dict]:
+    f: dict = {"fw_id": fw_id} | ({"visto": False, "fim": None} if abertos else {})
+    return [_alerta_out(d) async for d in db.alertas_fw.find(f).sort("em", -1).limit(200)]
+
+
+async def marcar_visto(db, fw_id: str, alerta_id: str) -> bool:
+    oid = _oid(alerta_id)
+    return bool(oid) and (await db.alertas_fw.update_one({"_id": oid, "fw_id": fw_id},
+                                                         {"$set": {"visto": True}})).matched_count > 0
+
+
+async def fechar_mudo(db, fw_id: str, quando: datetime) -> None:
+    await db.alertas_fw.update_many({"fw_id": fw_id, "tipo": "firewall_mudo", "fim": None, "em": {"$lt": quando}},
+                                    {"$set": {"fim": quando}})
+
+
+async def contar_alertas_abertos(db, fw_id: str | None = None) -> int:
+    return await db.alertas_fw.count_documents({"visto": False, "fim": None} | ({"fw_id": fw_id} if fw_id else {}))

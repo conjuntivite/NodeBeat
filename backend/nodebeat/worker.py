@@ -13,7 +13,7 @@ import httpx
 import redis.asyncio
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from . import aparelhos, crypto, history, inventario, mapa, probes
+from . import alertas_fw, aparelhos, crypto, history, inventario, mapa, probes
 from . import portas as portas_mod
 from . import routeros, snmp, store, switches, unifi, webhook
 from .classify import classify
@@ -464,6 +464,74 @@ async def run_aparelhos(db, r, settings: Settings, now: datetime, *, ler=aparelh
             log.warning("aparelhos: gravar do firewall %s falhou: %s", fw["id"], type(e).__name__)
 
 
+def _nome_aparelho(ap: dict | None, ip: str) -> str:
+    if not ap:
+        return ip
+    fab = f"{ap.get('fabricante') or 'Aparelho'} · {ip}"
+    return f"{ap['apelido']} ({fab})" if ap.get("apelido") else fab
+
+
+async def _alertas_de_um_fw(db, fw: dict, now: datetime) -> None:
+    fw_id = fw["id"]
+    cursor = fw.get("avaliado_ate") or fw.get("criado_em") or now
+    cursor = cursor.replace(tzinfo=UTC) if cursor.tzinfo is None else cursor
+    eventos = [store._utc(d) async for d in db.eventos_fw.find(
+        {"fw_id": fw_id, "recebido_em": {"$gt": cursor}, "tipo": {"$ne": None}}).sort("recebido_em", 1).limit(5000)]
+    ultimo = await store.ultimo_evento_fw(db, fw_id)
+    if ultimo:
+        await store.fechar_mudo(db, fw_id, ultimo)
+
+    def contar(f: dict) -> object:
+        return db.eventos_fw.count_documents({"fw_id": fw_id} | f)
+    entrada = {"tipo": "ips", "direcao": "entrada"}
+    c24 = await contar(entrada | {"recebido_em": {"$gte": now - timedelta(hours=24)}})
+    c7d = await contar(entrada | {"recebido_em": {"$gte": now - timedelta(days=8), "$lt": now - timedelta(days=1)}})
+    falhas = await contar({"tipo": {"$in": ["login_admin_falha", "login_vpn_falha"]},
+                           "recebido_em": {"$gte": now - timedelta(minutes=10)}})
+    por_ip = await store.aparelho_por_ip(db, fw_id)
+    ultimos = await store.ultimos_alertas_fw(db, fw_id)
+    criado = fw.get("criado_em") or now
+    novos = alertas_fw.avaliar(eventos, ultimo, criado.replace(tzinfo=UTC) if criado.tzinfo is None else criado,
+                               ultimos, now, c7d, contagem_24h=c24, falhas_10min=falhas,
+                               ip_publico=fw.get("ip_publico"), nome=lambda ip: _nome_aparelho(por_ip.get(ip), ip))
+    pendentes = list(fw.get("novos_pendentes") or [])
+    por_mac = {a["mac"]: a for a in por_ip.values()}
+    for mac in pendentes:
+        k = alertas_fw.chave("aparelho_novo", mac)
+        if k in ultimos:
+            continue
+        ap = por_mac.get(mac) or {}
+        fab, ip = ap.get("fabricante") or "fabricante desconhecido", ap.get("ip") or "sem IP"
+        novos.append({"tipo": "aparelho_novo", "chave": k, "inicio": now, "ip_interno": ap.get("ip"),
+                      "ip_externo": None, "detalhe": f"Aparelho novo na rede: {fab} · {ip} ({mac})"})
+    await store.inserir_alertas_fw(db, fw_id, novos, now)
+    campos: dict = {}
+    if eventos:
+        campos["avaliado_ate"] = eventos[-1]["recebido_em"]
+    ips_wan = [ip for e in eventos if e["tipo"] == "wan" and e.get("estado") == "up" and (ip := alertas_fw.ip_pppoe(e))]
+    if ips_wan:
+        campos["ip_publico"] = ips_wan[-1]
+    upd: dict = {"$set": campos} if campos else {}
+    if pendentes:
+        upd["$pullAll"] = {"novos_pendentes": pendentes}
+    if upd:
+        await db.firewalls.update_one({"_id": store._oid(fw_id)}, upd)
+
+
+async def run_alertas_fw(db, settings: Settings, now: datetime) -> None:
+    """Avalia as regras de alerta de cada firewall a partir do cursor salvo no Mongo. Nunca levanta."""
+    try:
+        fws = await store.listar_firewalls(db)
+    except Exception as e:
+        log.warning("alertas do firewall: listar falhou: %s", type(e).__name__)
+        return
+    for fw in fws:
+        try:
+            await _alertas_de_um_fw(db, fw, now)
+        except Exception as e:
+            log.warning("alertas do firewall %s falharam: %s", fw["id"], type(e).__name__)
+
+
 async def run_unifi(db, r, settings: Settings, now: datetime, *, ler=unifi.ler, client=None) -> None:
     """Lê switches, clientes e log do UniFi; grava estado no Redis e eventos no Mongo; nunca levanta."""
     if not (settings.unifi_url and settings.unifi_api_key):
@@ -567,6 +635,10 @@ async def main() -> None:
                 await run_cycle(db, r, engine, s, datetime.now(UTC))
             except Exception as e:
                 log.warning("ciclo falhou: %s", type(e).__name__)
+            try:
+                await run_alertas_fw(db, s, datetime.now(UTC))
+            except Exception as e:
+                log.warning("alertas do firewall falharam: %s", type(e).__name__)
             try:  # o inventário nunca derruba o monitoramento
                 pedido = bool(await r.getdel(PEDIDO_INVENTARIO))
                 livre = not engine.frozen and (inv_task is None or inv_task.done())

@@ -383,7 +383,8 @@ def create_app(db, r, settings) -> FastAPI:
         eng = await r.get("engine")
         return {"resumo": resumo, "fila_pendente": await webhook.pending_count(r),
                 "sede_ok": not (eng and json.loads(eng).get("frozen")),
-                "dados_ok": bool(await r.exists("worker:vivo")), "mks": [x[0] for x in linhas]}
+                "dados_ok": bool(await r.exists("worker:vivo")), "mks": [x[0] for x in linhas],
+                "alertas_fw": await store.contar_alertas_abertos(db)}
 
     extras = [ipaddress.ip_network(n) for n in settings.redes_tunel_extra]
 
@@ -990,7 +991,8 @@ def create_app(db, r, settings) -> FastAPI:
         ultimo = await store.ultimo_evento_fw(db, fw["id"])
         return {"id": fw["id"], "nome": fw["nome"], "ip": fw["ip"],
                 "ultimo_evento": ultimo.isoformat() if ultimo else None,
-                "snmp_ok": {"1": True, "0": False}.get(await r.get(f"fw:snmp:{fw['id']}")), "alertas_abertos": 0}
+                "snmp_ok": {"1": True, "0": False}.get(await r.get(f"fw:snmp:{fw['id']}")),
+                "alertas_abertos": await store.contar_alertas_abertos(db, fw["id"])}
 
     @mks.get("/firewalls")
     async def listar_fws() -> list[dict]:
@@ -1034,6 +1036,34 @@ def create_app(db, r, settings) -> FastAPI:
         if not await store.apelidar_aparelho(db, id, mac.lower(), (body.apelido or "").strip() or None):
             raise HTTPException(404, "Aparelho não encontrado")
         return Response(status_code=204)
+
+    @mks.get("/firewalls/{id}/alertas")
+    async def alertas_fw(id: str, abertos: bool = False) -> list[dict]:
+        await _fw(id)
+        return await store.listar_alertas_fw(db, id, abertos)
+
+    @mks.post("/firewalls/{id}/alertas/{alerta_id}/visto", status_code=204)
+    async def visto_fw(id: str, alerta_id: str) -> Response:
+        await _fw(id)
+        if not await store.marcar_visto(db, id, alerta_id):
+            raise HTTPException(404, "Alerta não encontrado")
+        return Response(status_code=204)
+
+    @mks.get("/firewalls/{id}/eventos")
+    async def eventos_fw(id: str, tipo: str | None = None, ip: str | None = None,
+                         limite: int = Query(100, ge=1, le=500)) -> list[dict]:
+        await _fw(id)
+        f: dict = {"fw_id": id, "tipo": tipo or {"$ne": None}}
+        if ip:
+            f["$or"] = [{"interno_ip": ip}, {"externo_ip": ip}]
+        por_ip = await store.aparelho_por_ip(db, id)
+        out = []
+        async for d in db.eventos_fw.find(f, {"bruto": 0}).sort("recebido_em", -1).limit(limite):
+            e = store._utc(d)
+            ap = por_ip.get(e.get("interno_ip") or "")
+            nome = (ap.get("apelido") or f"{ap.get('fabricante') or 'Aparelho'} · {ap['ip']}") if ap else e.get("interno_ip")
+            out.append({k: v.isoformat() if isinstance(v, datetime) else v for k, v in e.items()} | {"nome": nome})
+        return out
 
     @mks.delete("/firewalls/{id}", status_code=204)
     async def apagar_fw(id: str) -> Response:

@@ -862,3 +862,59 @@ async def test_webhook_desligado_grava_historico_sem_ticket(db, r, monkeypatch):
     await ciclos(db, r, AlertEngine(), range(0, 121, 30), fetch=fetch_fail)
     assert await r.llen(QUEUE) == 0
     assert "queda" in [h["evento"] for h in await history.history(r, id, now=(T0 + timedelta(seconds=300)).timestamp())]
+
+
+async def _fw_cadastrado(db, **kw):
+    return await store.inserir_firewall(db, {"nome": "fw", "ip": "192.168.88.1", "arp_base": T0,
+                                             "community_cifrada": crypto.encrypt("seg", KEY), **kw})
+
+
+async def test_dedupe_sobrevive_reinicio(db):
+    from nodebeat.worker import run_alertas_fw
+    agora = datetime.now(UTC)
+    fw = await _fw_cadastrado(db)
+    bot = {"fw_id": fw, "tipo": "botnet", "interno_ip": "192.168.88.52", "externo_ip": "203.0.113.9",
+           "direcao": "saida", "texto": "Botnet"}
+    await store.inserir_eventos_fw(db, [bot | {"recebido_em": agora - timedelta(seconds=30)}])
+    await run_alertas_fw(db, SET, agora)
+    await store.inserir_eventos_fw(db, [bot | {"recebido_em": agora + timedelta(seconds=10)}])
+    await run_alertas_fw(db, SET, agora + timedelta(seconds=30))  # outro processo: só o Mongo guarda o estado
+    assert await db.alertas_fw.count_documents({"tipo": "botnet"}) == 1
+
+
+async def test_aparelho_novo_alerta_uma_vez(db):
+    from nodebeat.worker import run_alertas_fw
+    agora = datetime.now(UTC)
+    fw = await _fw_cadastrado(db)
+    await store.registrar_aparelhos(db, fw, [("192.168.88.70", "00:bc:99:12:34:56")], agora)
+    await db.firewalls.update_one({"_id": store._oid(fw)}, {"$set": {"novos_pendentes": ["00:bc:99:12:34:56"]}})
+    await run_alertas_fw(db, SET, agora)
+    await db.firewalls.update_one({"_id": store._oid(fw)}, {"$set": {"novos_pendentes": ["00:bc:99:12:34:56"]}})
+    await run_alertas_fw(db, SET, agora + timedelta(minutes=1))
+    (a,) = [x async for x in db.alertas_fw.find({"tipo": "aparelho_novo"})]
+    assert "Hikvision" in a["detalhe"] and "192.168.88.70" in a["detalhe"]
+    assert (await store.get_firewall(db, fw))["novos_pendentes"] == []
+
+
+async def test_mudo_fecha_com_evento(db):
+    from nodebeat.worker import run_alertas_fw
+    agora = datetime.now(UTC)
+    fw = await _fw_cadastrado(db, criado_em=agora - timedelta(hours=1))
+    await run_alertas_fw(db, SET, agora)
+    assert await db.alertas_fw.count_documents({"tipo": "firewall_mudo", "fim": None}) == 1
+    await run_alertas_fw(db, SET, agora + timedelta(minutes=1))
+    assert await db.alertas_fw.count_documents({"tipo": "firewall_mudo"}) == 1
+    await store.inserir_eventos_fw(db, [{"fw_id": fw, "recebido_em": agora + timedelta(minutes=2), "tipo": None}])
+    await run_alertas_fw(db, SET, agora + timedelta(minutes=3))
+    assert await db.alertas_fw.count_documents({"tipo": "firewall_mudo", "fim": None}) == 0
+
+
+async def test_forca_bruta_conta_10min_do_mongo(db):
+    from nodebeat.worker import run_alertas_fw
+    agora = datetime.now(UTC)
+    fw = await _fw_cadastrado(db)
+    await store.inserir_eventos_fw(db, [{"fw_id": fw, "tipo": "login_vpn_falha", "texto": "x",
+                                         "recebido_em": agora - timedelta(minutes=9) + timedelta(seconds=i)}
+                                        for i in range(10)])
+    await run_alertas_fw(db, SET, agora)
+    assert await db.alertas_fw.count_documents({"tipo": "admin_forca_bruta"}) == 1

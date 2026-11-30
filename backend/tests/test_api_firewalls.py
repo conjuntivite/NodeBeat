@@ -93,3 +93,42 @@ async def test_api_aparelhos_nome(client, db, r):
     assert {a["nome"] for a in lista} >= {"DVR recepção"}
     await r.set(f"fw:snmp:{id}", "1")
     assert (await client.get(f"/api/firewalls/{id}")).json()["snmp_ok"] is True
+
+
+async def test_alertas_visto_e_status(client, db):
+    from datetime import UTC, datetime
+    id = await _novo(client)
+    agora = datetime.now(UTC).replace(microsecond=0)  # o BSON guarda milissegundos
+    await store.inserir_alertas_fw(db, id, [{"tipo": t, "chave": f"{t}:", "inicio": agora, "detalhe": "x",
+                                             "ip_interno": None, "ip_externo": None}
+                                            for t in ("botnet", "malware", "config_alterada")], agora)
+    abertos = (await client.get(f"/api/firewalls/{id}/alertas?abertos=1")).json()
+    assert len(abertos) == 3 and abertos[0]["inicio"] == agora.isoformat()
+    assert (await client.post(f"/api/firewalls/{id}/alertas/{abertos[0]['id']}/visto")).status_code == 204
+    assert len((await client.get(f"/api/firewalls/{id}/alertas?abertos=1")).json()) == 2
+    assert len((await client.get(f"/api/firewalls/{id}/alertas")).json()) == 3
+    assert (await client.get("/api/status")).json()["alertas_fw"] == 2
+    assert (await client.get(f"/api/firewalls/{id}")).json()["alertas_abertos"] == 2
+
+
+async def test_visto_404(client):
+    id = await _novo(client)
+    assert (await client.post(f"/api/firewalls/{id}/alertas/{OUTRO}/visto")).status_code == 404
+    assert (await client.post(f"/api/firewalls/{id}/alertas/nao-e-id/visto")).status_code == 404
+
+
+async def test_eventos_filtra_por_tipo_e_ip(client, db):
+    from datetime import UTC, datetime, timedelta
+    id = await _novo(client)
+    agora = datetime.now(UTC).replace(microsecond=0)
+    await store.registrar_aparelhos(db, id, [("192.168.88.52", "00:bc:99:12:34:56")], agora)
+    await store.apelidar_aparelho(db, id, "00:bc:99:12:34:56", "DVR recepção")
+    await store.inserir_eventos_fw(db, [
+        {"fw_id": id, "recebido_em": agora - timedelta(minutes=2), "tipo": "botnet", "interno_ip": "192.168.88.52"},
+        {"fw_id": id, "recebido_em": agora - timedelta(minutes=1), "tipo": "ips", "interno_ip": "192.168.88.31"},
+        {"fw_id": id, "recebido_em": agora, "tipo": None, "interno_ip": "192.168.88.52", "bruto": "x"}])
+    todos = (await client.get(f"/api/firewalls/{id}/eventos")).json()
+    assert [e["tipo"] for e in todos] == ["ips", "botnet"]  # mais recente primeiro; sem os não classificados
+    assert todos[1]["nome"] == "DVR recepção" and todos[0]["nome"] == "192.168.88.31"
+    assert [e["tipo"] for e in (await client.get(f"/api/firewalls/{id}/eventos?tipo=botnet")).json()] == ["botnet"]
+    assert [e["tipo"] for e in (await client.get(f"/api/firewalls/{id}/eventos?ip=192.168.88.31")).json()] == ["ips"]

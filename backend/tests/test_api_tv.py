@@ -42,7 +42,8 @@ async def test_tv_tops_campos_publicos(anon, client, db):
     await db.eventos.insert_many([falha(mk, "203.0.113.5"), login_ok(mk, "203.0.113.9")])
     assert (await client.get("/api/eventos/painel")).status_code == 200
     j = (await anon.get("/api/tv/tops")).json()
-    assert set(j) == {"total", "top_ips", "top_paises", "por_via", "logins_externos"}
+    assert set(j) == {"total", "top_ips", "top_paises", "por_via", "logins_externos", "por_mk"}
+    assert j["por_mk"] and all(set(m) == {"nome", "n"} for m in j["por_mk"])
     assert j["logins_externos"]
     for lg in j["logins_externos"]:
         assert set(lg) == set(tv.CAMPOS_LOGIN)
@@ -75,7 +76,7 @@ async def test_tv_sem_sessao(anon, client):
 
 
 def test_tops_publicos_none():
-    assert tv.tops_publicos(None) == {"total": 0, "top_ips": [], "top_paises": [], "por_via": {}, "logins_externos": []}
+    assert tv.tops_publicos(None) == {"total": 0, "top_ips": [], "top_paises": [], "por_via": {}, "logins_externos": [], "por_mk": []}
 
 
 def test_juntar_publicos_soma_por_usuario():

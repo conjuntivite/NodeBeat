@@ -351,7 +351,8 @@ class ContaMk {
       : mkId = j['mk_id'],
         nome = j['nome'],
         n = (j['n'] as num).toInt();
-  final String mkId, nome;
+  final String? mkId; // a TV pública não recebe mk_id
+  final String nome;
   final int n;
 }
 

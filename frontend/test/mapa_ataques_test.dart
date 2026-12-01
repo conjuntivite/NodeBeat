@@ -29,7 +29,9 @@ Map<String, dynamic> _painel({List<Map<String, dynamic>> logins = const [], List
       'blocos': {
         'acesso': {
           'total': 5,
-          'por_mk': <Object>[],
+          'por_mk': [
+            {'nome': 'MK Sede', 'n': 5},
+          ],
           'top_ips': [
             {'ip': '203.0.113.9', 'n': 5, 'pais': 'CN', 'pais_nome': 'China'},
           ],
@@ -257,6 +259,8 @@ void main() {
     expect(find.descendant(of: coluna, matching: find.text('203.0.113.9')), findsOneWidget);
     expect(find.descendant(of: coluna, matching: find.text('TOP TIPOS DE ACESSO')), findsOneWidget);
     expect(find.descendant(of: coluna, matching: find.text('SSH')), findsOneWidget);
+    expect(find.descendant(of: coluna, matching: find.text('TOP TENTATIVAS POR MK')), findsOneWidget);
+    expect(find.descendant(of: coluna, matching: find.text('MK Sede')), findsOneWidget);
   });
 
   testWidgets('colunaAguentaCampoFaltando', (t) async {

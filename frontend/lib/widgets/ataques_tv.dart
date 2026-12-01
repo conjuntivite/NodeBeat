@@ -116,11 +116,10 @@ class ColunaTops extends StatelessWidget {
             corpo,
           ]),
         );
-    Widget item(String? cc, String nome, int n) => Padding(
+    Widget item(String? cc, String nome, int n, {bool bandeira = true}) => Padding(
           padding: EdgeInsets.symmetric(vertical: t.space1),
           child: Row(children: [
-            Bandeira(cc),
-            SizedBox(width: t.space2),
+            if (bandeira) ...[Bandeira(cc), SizedBox(width: t.space2)],
             Expanded(child: Text(nome, overflow: TextOverflow.ellipsis, style: TradeType.bodyMd.copyWith(color: t.fgPrimary))),
             Text('$n', style: dataStyle(context, TradeType.dataSm)),
           ]),
@@ -142,6 +141,9 @@ class ColunaTops extends StatelessWidget {
             dados: [for (final e in vias.take(5)) (e.key.toUpperCase(), e.value)],
             cores: [for (final e in vias.take(5)) corVia(paleta, e.key)],
           )),
+          bloco('Top tentativas por MK', Column(children: [
+            for (final m in acesso.porMk.take(5)) item(null, m.nome, m.n, bandeira: false),
+          ])),
         ]),
       ),
     );

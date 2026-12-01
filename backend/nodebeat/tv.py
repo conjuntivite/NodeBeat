@@ -26,8 +26,9 @@ def juntar_publicos(ataques: list[dict]) -> list[dict]:
 
 def tops_publicos(acesso: dict | None) -> dict:
     if not acesso:
-        return {"total": 0, "top_ips": [], "top_paises": [], "por_via": {}, "logins_externos": []}
+        return {"total": 0, "top_ips": [], "top_paises": [], "por_via": {}, "logins_externos": [], "por_mk": []}
     return {"total": acesso.get("total", 0),
             "top_ips": [{c: i.get(c) for c in _CAMPOS_TOP_IP} for i in acesso.get("top_ips", [])],
             "top_paises": acesso.get("top_paises", []), "por_via": acesso.get("por_via", {}),
-            "logins_externos": [{c: lg.get(c) for c in CAMPOS_LOGIN} for lg in acesso.get("logins_externos", [])]}
+            "logins_externos": [{c: lg.get(c) for c in CAMPOS_LOGIN} for lg in acesso.get("logins_externos", [])],
+            "por_mk": [{"nome": m.get("nome"), "n": m.get("n")} for m in acesso.get("por_mk", [])]}  # sem mk_id

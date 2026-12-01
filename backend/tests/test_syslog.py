@@ -163,3 +163,13 @@ def test_desconhecidos_com_teto_por_minuto():
     assert len(desc) == syslog.MAX_DESCONHECIDOS + 1
     assert rec.descartes["desconhecido", "outros"] == 10
     assert rec.descartes["desconhecido", "192.0.2.0"] == 2
+
+
+async def test_equipamento_usa_parser_do_dell():
+    rec, fila, _, t = await montar({"127.0.0.1": "eq:d1"})
+    await enviar(t, b"<189> Dec  2 04:20:00 h-1 TRAPMGR[trapTask]: traputil.c(721) 1 %% Link Down: Gi1/0/5\x00",
+                 b"<190> Dec  2 04:20:00 h-1 DNS_CLI[dnsTask]: d.c(723) 2 %% DNS Client: Failed\x00")
+    ev = fila.get_nowait()
+    assert ev["origem"] == "dell" and ev["tipo"] == "cliente_desconectou"
+    assert fila.empty()  # o ruído não entra
+    t.close()

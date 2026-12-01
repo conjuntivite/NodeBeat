@@ -238,7 +238,7 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
               SizedBox(height: t.space4),
               IpsCard(key: ValueKey('i$_inv'), api: widget.api, id: widget.id),
               SizedBox(height: t.space4),
-              if (!mk.semIpsec) ...[
+              if (!mk.semIpsec && !mk.interna) ...[
                 IpsecCard(key: ValueKey('ipsec$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw, ipsSede: _ipsSede),
                 SizedBox(height: t.space4),
               ],
@@ -302,8 +302,13 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
           metric('Memória', e?.mem == null ? '—' : '${e!.mem!.round()}%'),
           metric('Uptime', e?.uptime ?? '—'),
           metric('Versão', e?.versao ?? '—'),
-          if (!mk.semIpsec) metric('IP no túnel', mk.ipTunel, copiavel: true) else metric('Acesso', 'IP público (sem IPsec)'),
-          metric('IP público', mk.ipPublico, copiavel: true),
+          if (mk.interna)
+            metric('IP interno', mk.ipTunel, copiavel: true)
+          else if (!mk.semIpsec)
+            metric('IP no túnel', mk.ipTunel, copiavel: true)
+          else
+            metric('Acesso', 'IP público (sem IPsec)'),
+          if (!mk.interna) metric('IP público', mk.ipPublico, copiavel: true),
           metric('Usuário', mk.usuario),
         ]),
         SizedBox(height: t.space6),

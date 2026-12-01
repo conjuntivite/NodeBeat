@@ -195,22 +195,23 @@ class MkDetail {
         ipTunel = j['ip_tunel'],
         ipPublico = j['ip_publico'],
         semIpsec = j['sem_ipsec'] == true,
+        interna = j['interna'] == true,
         usuario = j['usuario'],
         interfacesVigiadas = List<String>.from(j['interfaces_vigiadas'] ?? []),
         certSha256 = j['cert_sha256'],
         temRw = j['tem_rw'] == true,
         estado = j['estado'] == null ? null : MkEstado.fromJson(j['estado']);
   final String id, nome, ipTunel, ipPublico, usuario;
-  final bool semIpsec, temRw;
+  final bool semIpsec, interna, temRw;
   final List<String> interfacesVigiadas;
   final String? certSha256;
   final MkEstado? estado;
 }
 
 class MkInput {
-  MkInput({required this.nome, required this.ipTunel, required this.ipPublico, required this.usuario, this.semIpsec = false, this.senha, this.senhaRw, this.removerRw = false});
+  MkInput({required this.nome, required this.ipTunel, required this.ipPublico, required this.usuario, this.semIpsec = false, this.interna = false, this.senha, this.senhaRw, this.removerRw = false});
   final String nome, ipTunel, ipPublico, usuario;
-  final bool semIpsec, removerRw;
+  final bool semIpsec, interna, removerRw;
 
   /// null/vazio = manter a senha de alterações (nodebeat-rw).
   final String? senhaRw;
@@ -218,7 +219,7 @@ class MkInput {
   /// null na edição = manter a senha atual (o campo não é enviado).
   final String? senha;
   Map<String, dynamic> toJson() => {
-        'nome': nome, 'ip_tunel': ipTunel, 'ip_publico': ipPublico, 'usuario': usuario, 'sem_ipsec': semIpsec,
+        'nome': nome, 'ip_tunel': ipTunel, 'ip_publico': ipPublico, 'usuario': usuario, 'sem_ipsec': semIpsec, 'interna': interna,
         if (senha != null) 'senha': senha,
         if (senhaRw != null) 'senha_rw': senhaRw,
         if (removerRw) 'remover_rw': true,

@@ -91,7 +91,7 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
         ]),
       );
     }
-    final script = scriptPreparar(ipOrigem: i.ipOrigem!, ipsSede: i.ipsSede, senha: _senha);
+    final script = scriptPreparar(ipOrigem: i.ipOrigem!, ipsSede: i.ipsSede, senha: _senha, ipLanSede: i.ipLanSede);
     Widget passo(String n, String s) => Padding(
           padding: EdgeInsets.only(bottom: t.space2),
           child: Text('$n. $s', style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),

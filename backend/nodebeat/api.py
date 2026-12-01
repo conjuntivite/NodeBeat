@@ -654,7 +654,8 @@ def create_app(db, r, settings) -> FastAPI:
 
     @mks.get("/preparar-mk")
     async def preparar_mk() -> dict:
-        return {"ip_origem": settings.ip_origem, "ips_publicos_sede": settings.ips_publicos_sede}
+        return {"ip_origem": settings.ip_origem, "ips_publicos_sede": settings.ips_publicos_sede,
+                "ip_lan_sede": settings.ip_lan_sede}
 
     @mks.post("/faixas/atualizar", status_code=202)
     async def pedir_atualizacao() -> Response:

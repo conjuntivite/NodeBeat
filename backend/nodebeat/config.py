@@ -26,6 +26,7 @@ class Settings:
     switch_s: int = 600  # intervalo da leitura SNMP dos switches gerenciáveis
     unifi_url: str | None = None  # controlador UniFi Network (opcional)
     unifi_api_key: str | None = None  # segredo: nunca logar
+    ip_lan_sede: str | None = None  # IP/máscara do NodeBeat na rede da sede: o Preparar MK libera esse IP nas MKs dela
 
 
 def _req(nome: str) -> str:
@@ -49,6 +50,18 @@ def _ip_opcional(nome: str) -> str | None:
         return None
     try:
         return str(ipaddress.IPv4Address(v))
+    except ValueError:
+        raise RuntimeError(f"{nome} inválida") from None
+
+
+def _iface_opcional(nome: str) -> str | None:
+    v = (os.environ.get(nome) or "").strip()
+    if not v:
+        return None
+    try:
+        if "/" not in v:
+            raise ValueError
+        return str(ipaddress.IPv4Interface(v))
     except ValueError:
         raise RuntimeError(f"{nome} inválida") from None
 
@@ -81,4 +94,5 @@ def load_settings() -> Settings:
         [c.strip() for c in (os.environ.get("NODEBEAT_SNMP_COMMUNITIES") or "").split(",") if c.strip()]
         or ["public"], _dias("NODEBEAT_SWITCH_S", 600),
         (os.environ.get("NODEBEAT_UNIFI_URL") or "").strip() or None,
-        (os.environ.get("NODEBEAT_UNIFI_API_KEY") or "").strip() or None)
+        (os.environ.get("NODEBEAT_UNIFI_API_KEY") or "").strip() or None,
+        _iface_opcional("NODEBEAT_IP_LAN_SEDE"))

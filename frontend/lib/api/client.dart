@@ -306,8 +306,9 @@ class HistEvent {
 class PrepararMkInfo {
   PrepararMkInfo.fromJson(Map<String, dynamic> j)
       : ipOrigem = j['ip_origem'],
-        ipsSede = List<String>.from(j['ips_publicos_sede'] ?? const []);
-  final String? ipOrigem;
+        ipsSede = List<String>.from(j['ips_publicos_sede'] ?? const []),
+        ipLanSede = j['ip_lan_sede'];
+  final String? ipOrigem, ipLanSede;
   final List<String> ipsSede;
 }
 

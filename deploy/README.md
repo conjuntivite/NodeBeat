@@ -52,6 +52,7 @@ Funciona num CT Debian 12 sem privilégios, com estes ajustes:
 No painel, abra **Preparar MK** (ícone de terminal no topo) e siga o passo a passo: copie o script e cole no terminal da MK (Winbox → New Terminal, logado como admin). Ele descobre sozinho a versão, a WAN, o IP público e o IP do túnel, cria o usuário `monitor` (grupo `read,api,reboot`), libera a `api-ssl` e o ping só para o NodeBeat e, no fim, mostra os dados do cadastro. Se algo não bater (sem rota padrão, duas WANs), para antes de alterar qualquer coisa.
 
 - A página precisa de `NODEBEAT_IP_ORIGEM` (IP com que o NodeBeat chega na MK pelo túnel) e `NODEBEAT_IPS_PUBLICOS_SEDE` (IPs públicos de saída da sede, separados por vírgula, para a regra de ping) no `deploy/.env`.
+- MK na mesma rede da sede (sem IPsec, acessada pelo IP interno): defina `NODEBEAT_IP_LAN_SEDE` = IP/máscara do NodeBeat nessa rede (ex.: `192.168.60.29/24`). O script reconhece a MK com endereço nessa rede, libera esse IP na api-ssl, no usuário `monitor` e no firewall, e manda escolher **Rede da sede** no cadastro.
 - **IP do túnel** no cadastro = o IP da LAN da MK dentro da rede do IPsec; **IP público** = o IP fixo da WAN (para distinguir "VPN caiu" de "Offline"). O script mostra os dois.
 - MK já cadastrada antes do botão Reiniciar: a página tem o comando de uma linha que só libera o reinício.
 

@@ -33,6 +33,20 @@ def test_ips_do_servidor_opcionais(monkeypatch):
         load_settings()
 
 
+def test_ip_lan_sede(monkeypatch):
+    import pytest
+
+    from nodebeat.config import load_settings
+    _env_base(monkeypatch)
+    assert load_settings().ip_lan_sede is None
+    monkeypatch.setenv("NODEBEAT_IP_LAN_SEDE", "192.168.60.29/24")
+    assert load_settings().ip_lan_sede == "192.168.60.29/24"
+    for ruim in ("192.168.60.29", "x"):  # sem a máscara o script não sabe a rede
+        monkeypatch.setenv("NODEBEAT_IP_LAN_SEDE", ruim)
+        with pytest.raises(RuntimeError, match="NODEBEAT_IP_LAN_SEDE inválida"):
+            load_settings()
+
+
 def test_ip_origem_invalido_falha(monkeypatch):
     import pytest
 

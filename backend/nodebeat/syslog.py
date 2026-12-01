@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 import redis.asyncio
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from . import store
+from . import dell, store
 from .config import load_settings
 from .eventos import evento, ruido
 
@@ -64,9 +64,14 @@ class Receptor(asyncio.DatagramProtocol):
         if mk_id is None:
             self.descartes["ambiguo", ip] += 1
             return
-        ev = evento(data, mk_id, datetime.now(UTC))
-        if ruido(ev, self.ip_origem):
-            return
+        if mk_id.startswith("eq:"):  # só o Dell manda syslog; o UniFi vem pela API
+            ev = dell.evento(data, mk_id, datetime.now(UTC))
+            if ev is None:
+                return
+        else:
+            ev = evento(data, mk_id, datetime.now(UTC))
+            if ruido(ev, self.ip_origem):
+                return
         # ponytail: janela fixa; token bucket se rajada legítima se perder
         seg = int(self.relogio())
         s, n = self._janela.get(mk_id, (seg, 0))

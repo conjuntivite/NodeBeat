@@ -288,7 +288,7 @@ async def ultimo_evento_id(db) -> ObjectId | None:
 
 
 def _filtro_unifi(desde: datetime) -> dict:
-    return {"mk_id": {"$regex": "^eq:"}, "origem": "unifi", "recebido_em": {"$gte": desde}}  # prefixo usa o índice (mk_id, recebido_em)
+    return {"mk_id": {"$regex": "^eq:"}, "origem": {"$in": ["unifi", "dell"]}, "recebido_em": {"$gte": desde}}  # prefixo usa o índice (mk_id, recebido_em)
 
 
 async def listar_eventos_unifi(db, desde: datetime, limite: int = 100) -> list[dict]:

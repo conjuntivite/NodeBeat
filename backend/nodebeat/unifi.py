@@ -128,7 +128,8 @@ TIPOS = {"CLIENT_CONNECTED_WIRED": "cliente_conectou", "CLIENT_DISCONNECTED_WIRE
          "MADE_CHANGES": "mudanca_admin", "CLIENT_IP_CONFLICT": "conflito_ip"}
 GRUPOS = {"cliente_conectou": "clientes", "cliente_desconectou": "clientes", "inalcancavel": "alertas",
           "reconectou": "alertas", "erros_transmissao": "alertas", "conflito_ip": "alertas",
-          "poe_religado": "poe", "mudanca_admin": "mudancas", "outro": "alertas"}
+          "poe_religado": "poe", "mudanca_admin": "mudancas", "outro": "alertas",
+          "login": "mudancas", "logout": "mudancas", "login_falha": "alertas"}  # os 3 últimos vêm do Dell
 
 
 _MAC = re.compile(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}")

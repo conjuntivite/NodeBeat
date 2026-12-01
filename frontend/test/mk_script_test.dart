@@ -24,7 +24,7 @@ void main() {
 
   test('detecta MK sem IPsec e orienta o cadastro sem VPN', () {
     expect(s, contains(r':local semIpsec ([:len [/ip ipsec policy find where !template]] = 0)'));
-    expect(s, contains("marque 'Sem IPsec' no cadastro"));
+    expect(s, contains("escolha 'IP publico' (ou 'Rede da sede') no cadastro"));
     expect(s, contains(r':if (!$semIpsec) do={')); // a regra monitor-api (so via IPsec) nao entra
   });
 

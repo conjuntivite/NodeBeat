@@ -27,7 +27,7 @@ class _MkFormScreenState extends State<MkFormScreen> {
   bool _removerRw = false;
   Map<String, String> _errors = {};
   String? _general;
-  bool _semIpsec = false;
+  String _acesso = 'ipsec'; // 'ipsec' | 'publico' (sem IPsec) | 'interna' (mesma rede da sede)
   bool _busy = false;
   bool _loaded = false;
 
@@ -43,7 +43,7 @@ class _MkFormScreenState extends State<MkFormScreen> {
           _nome.text = m.nome;
           _ipTunel.text = m.ipTunel;
           _ipPublico.text = m.ipPublico;
-          _semIpsec = m.semIpsec;
+          _acesso = m.interna ? 'interna' : m.semIpsec ? 'publico' : 'ipsec';
           if (m.semIpsec) _ipTunel.clear();
           _usuario.text = m.usuario;
           _temRw = m.temRw;
@@ -68,8 +68,7 @@ class _MkFormScreenState extends State<MkFormScreen> {
   Future<void> _save() async {
     if (_busy) return;
     final errors = <String, String>{
-      // sem IPsec o acesso é pelo IP público; com IPsec (ou MK interna) ele é opcional
-      for (final (k, c) in [('nome', _nome), if (!_semIpsec) ('ip_tunel', _ipTunel), if (_semIpsec) ('ip_publico', _ipPublico), ('usuario', _usuario)])
+      for (final (k, c) in [('nome', _nome), if (_acesso != 'publico') ('ip_tunel', _ipTunel), if (_acesso == 'publico') ('ip_publico', _ipPublico), ('usuario', _usuario)])
         if (c.text.trim().isEmpty) k: 'Obrigatório',
       if (!_edit && _senha.text.isEmpty) 'senha': 'Obrigatório',
     };
@@ -87,9 +86,10 @@ class _MkFormScreenState extends State<MkFormScreen> {
     });
     final input = MkInput(
       nome: _nome.text.trim(),
-      ipTunel: _semIpsec ? '' : _ipTunel.text.trim(),
-      semIpsec: _semIpsec,
-      ipPublico: _ipPublico.text.trim(),
+      ipTunel: _acesso == 'publico' ? '' : _ipTunel.text.trim(),
+      semIpsec: _acesso == 'publico',
+      interna: _acesso == 'interna',
+      ipPublico: _acesso == 'interna' ? '' : _ipPublico.text.trim(),
       usuario: _usuario.text.trim(),
       senha: _senha.text.isEmpty ? null : _senha.text,
       senhaRw: _senhaRw.text.isEmpty ? null : _senhaRw.text,
@@ -149,12 +149,34 @@ class _MkFormScreenState extends State<MkFormScreen> {
                   child: TradeCard(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       _field('nome', 'Condomínio', _nome),
-                      Row(children: [
-                        Checkbox(value: _semIpsec, onChanged: (v) => setState(() => _semIpsec = v ?? false)),
-                        const Expanded(child: Text('Sem IPsec (acesso pelo IP público)')),
-                      ]),
-                      if (!_semIpsec) _field('ip_tunel', 'IP no túnel', _ipTunel, hint: 'ou o IP interno, se a MK está na rede da sede'),
-                      _field('ip_publico', 'IP público', _ipPublico, hint: _semIpsec ? null : 'opcional, se a MK não tem IP fixo'),
+                      Text('Como o NodeBeat chega nesta MK?', style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
+                      SizedBox(height: t.space2),
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(value: 'ipsec', label: Text('Túnel IPsec')),
+                          ButtonSegment(value: 'publico', label: Text('IP público')),
+                          ButtonSegment(value: 'interna', label: Text('Rede da sede')),
+                        ],
+                        selected: {_acesso},
+                        onSelectionChanged: (s) => setState(() {
+                          _acesso = s.first;
+                          _errors = {};
+                        }),
+                      ),
+                      SizedBox(height: t.space2),
+                      Text(
+                        switch (_acesso) {
+                          'interna' => 'A MK está na mesma rede que a sede: sem IPsec e sem IP público, o acesso é pelo IP interno.',
+                          'publico' => 'A MK não tem IPsec: o acesso é pelo IP público fixo dela.',
+                          _ => 'A MK fala com a sede por um túnel IPsec.',
+                        },
+                        style: TradeType.bodySm.copyWith(color: t.fgSecondary),
+                      ),
+                      SizedBox(height: t.space4),
+                      if (_acesso == 'interna') _field('ip_tunel', 'IP interno da MK', _ipTunel, hint: 'ex.: 192.168.0.1'),
+                      if (_acesso == 'ipsec') _field('ip_tunel', 'IP no túnel', _ipTunel),
+                      if (_acesso != 'interna')
+                        _field('ip_publico', 'IP público', _ipPublico, hint: _acesso == 'ipsec' ? 'opcional' : null),
                       _field('usuario', 'Usuário da API', _usuario),
                       _field('senha', 'Senha da API', _senha, secret: true, hint: _edit ? 'deixe vazio para manter' : null),
                       _field('senha_rw', 'Senha de alterações (nodebeat-rw)', _senhaRw,

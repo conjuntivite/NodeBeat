@@ -125,6 +125,7 @@ class MkIn(BaseModel):
     ip_tunel: str = ""  # vazio quando sem_ipsec
     ip_publico: str = ""  # vazio = MK sem IP público (ex.: na rede da sede, acessada pelo IP interno)
     sem_ipsec: bool = False  # MK sem VPN: o NodeBeat acessa pelo IP público (guardado também como ip_tunel)
+    interna: bool = False  # MK na rede da sede: acesso pelo IP interno (em ip_tunel), sem IPsec nem IP público
     usuario: str = Field(min_length=1)
     senha: str = ""
     senha_rw: str = ""  # senha do usuário nodebeat-rw (alterações); vazio = não mexe
@@ -384,6 +385,10 @@ def create_app(db, r, settings) -> FastAPI:
     def _tunel_ok(body: MkIn) -> dict:
         """Campos a gravar; sem IPsec o IP de acesso (ip_tunel) é o público."""
         campos = body.model_dump(exclude={"senha", "senha_rw", "remover_rw"})
+        if body.interna:
+            if not body.ip_tunel or not ipaddress.IPv4Address(body.ip_tunel).is_private:
+                raise HTTPException(422, [{"loc": ["body", "ip_tunel"], "msg": "Use o IP interno (privado) da MK"}])
+            return campos | {"ip_publico": "", "sem_ipsec": False}
         if body.sem_ipsec:
             if not body.ip_publico:
                 raise HTTPException(422, [{"loc": ["body", "ip_publico"], "msg": "Campo obrigatório"}])
@@ -413,7 +418,7 @@ def create_app(db, r, settings) -> FastAPI:
     async def obter(id: str) -> dict:
         mk = await _achar(id)
         tem_rw = bool(mk.get("senha_rw_cifrada"))
-        mk = {k: v for k, v in mk.items() if k in ("id", "nome", "ip_tunel", "ip_publico", "usuario", "sem_ipsec",
+        mk = {k: v for k, v in mk.items() if k in ("id", "nome", "ip_tunel", "ip_publico", "usuario", "sem_ipsec", "interna",
                                                    "interfaces_vigiadas", "cert_sha256")}
         mk["tem_rw"] = tem_rw
         mk["estado"] = (await history.load_states(r)).get(id)
@@ -495,7 +500,7 @@ def create_app(db, r, settings) -> FastAPI:
     @mks.put("/mks/{id}/ipsec/peers/{peer_id}")
     async def trocar_peer(id: str, peer_id: str, body: PeerIn, user: dict = Depends(auth.current_user)):
         mk = await _achar(id)
-        if mk.get("sem_ipsec"):
+        if mk.get("sem_ipsec") or mk.get("interna"):
             raise HTTPException(409, "MK sem IPsec")
         senha = _senha_rw(mk)
         escreveu = []

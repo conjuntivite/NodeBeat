@@ -507,3 +507,20 @@ async def test_mk_interna_sem_ip_publico(client):
 async def test_sem_ipsec_exige_ip_publico(client):
     resp = await client.post("/api/mks", json={**MK, "ip_tunel": "", "ip_publico": "", "sem_ipsec": True})
     assert resp.status_code == 422 and "ip_publico" in resp.text
+
+
+async def test_mk_da_rede_da_sede(client):
+    # "Mesma rede da sede": acesso pelo IP interno, sem IPsec e sem IP público
+    id = await criar(client, interna=True, ip_tunel="192.168.60.250", ip_publico="8.8.4.4", sem_ipsec=True)
+    mk = (await client.get(f"/api/mks/{id}")).json()
+    assert mk["interna"] is True and mk["ip_tunel"] == "192.168.60.250"
+    assert mk["ip_publico"] == "" and mk["sem_ipsec"] is False  # descarta o que o modo não usa
+    resp = await client.put(f"/api/mks/{id}/ipsec/peers/*1", json={"endereco": "8.8.8.8"})
+    assert resp.status_code == 409
+
+
+async def test_mk_da_rede_da_sede_exige_ip_privado(client):
+    resp = await client.post("/api/mks", json={**MK, "interna": True, "ip_tunel": "8.8.8.8"})
+    assert resp.status_code == 422 and "ip_tunel" in resp.text
+    resp = await client.post("/api/mks", json={**MK, "interna": True, "ip_tunel": ""})
+    assert resp.status_code == 422 and "ip_tunel" in resp.text

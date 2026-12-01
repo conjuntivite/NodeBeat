@@ -289,7 +289,7 @@ const _modelo = r'''{
 :put ("RouterOS " . $ver . " | WAN " . $wanTxt)
 :put "Cadastro no NodeBeat:"
 :if ($semIpsec) do={
-  :put "  MK SEM IPSEC (sem VPN): marque 'Sem IPsec' no cadastro"
+  :put "  MK SEM IPSEC (sem VPN): escolha 'IP publico' (ou 'Rede da sede') no cadastro"
   :put "  IP do tunel:  (nao se aplica)"
 } else={
   :put ("  IP do tunel:  " . $ipTunel)

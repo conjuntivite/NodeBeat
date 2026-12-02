@@ -256,8 +256,10 @@ def _peers_ipsec(leitura: dict) -> list[str | None]:
     return out
 
 
-def _regras_drop_final(leitura: dict, wan: str) -> list[dict]:
-    c = _comentario("drop_final")
+def _regras_drop_final(leitura: dict, wan: str, chave: str) -> list[dict]:
+    c = _comentario(chave)
+    # 8291, 18291 e a atual: desfazer o winbox_porta depois do drop_final nao pode trancar o Winbox
+    winbox = ",".join(str(p) for p in dict.fromkeys((8291, PORTA_WINBOX_NOVA, porta_winbox(leitura))))
     ok = {"chain": "input", "action": "accept"}
     ipsec = []
     for src in _peers_ipsec(leitura):
@@ -268,7 +270,7 @@ def _regras_drop_final(leitura: dict, wan: str) -> list[dict]:
             {**ok, "in-interface": "!" + wan, "comment": c},
             *ipsec,
             {**ok, "ipsec-policy": "in,ipsec", "comment": c},  # trafego decifrado do tunel chega com in-interface=WAN
-            {**ok, "protocol": "tcp", "dst-port": str(porta_winbox(leitura)), "comment": c},  # Winbox de qualquer origem
+            {**ok, "protocol": "tcp", "dst-port": winbox, "comment": c},  # Winbox de qualquer origem
             {**ok, "protocol": "tcp", "dst-port": "8729", "src-address-list": "nodebeat-sede", "comment": c},
             {**ok, "protocol": "udp", "dst-port": "68", "in-interface": wan, "comment": c},
             {**ok, "protocol": "icmp", "comment": c},
@@ -304,7 +306,7 @@ def comandos(achado: dict, leitura: dict) -> list[tuple[str, dict]]:
     if tipo == "winbox_porta":  # abre a porta nova no topo antes de trocar: nenhuma regra existente fecha o Winbox
         topo = next((r[".id"] for r in leitura["filter"] if r.get("chain") == "input" and r.get(".id")), None)
         return [("/ip/firewall/filter/add", {"chain": "input", "action": "accept", "protocol": "tcp",
-                                             "dst-port": str(PORTA_WINBOX_NOVA), "comment": _comentario(tipo),
+                                             "dst-port": str(PORTA_WINBOX_NOVA), "comment": _comentario(achado["chave"]),
                                              **({"place-before": topo} if topo else {})}),
                 ("/ip/service/set", {"find": {"name": "winbox"}, "port": PORTA_WINBOX_NOVA})]
     if tipo in ("dns_aberto", "snmp", "drop_final"):
@@ -312,11 +314,11 @@ def comandos(achado: dict, leitura: dict) -> list[tuple[str, dict]]:
         if wan is None:
             raise ValueError(NOTA_2WAN)  # nunca adivinhar a WAN
         if tipo == "drop_final":
-            regras = _regras_drop_final(leitura, wan)
+            regras = _regras_drop_final(leitura, wan, achado["chave"])
         else:  # fora do tunel: o IPsec decifrado tambem chega com in-interface=WAN
             drop = {"chain": "input", "action": "drop", "in-interface": wan, "ipsec-policy": "in,none"}
             portas = [("udp", "53"), ("tcp", "53")] if tipo == "dns_aberto" else [("udp", "161")]
-            regras = [{**drop, "protocol": p, "dst-port": n, "comment": _comentario(tipo)} for p, n in portas]
+            regras = [{**drop, "protocol": p, "dst-port": n, "comment": _comentario(achado["chave"])} for p, n in portas]
         return [("/ip/firewall/filter/add", r) for r in regras]
     raise ValueError(f"Sem correção para {tipo}")
 
@@ -382,10 +384,10 @@ def armar_revert(api, chave: str) -> None:
     if not relogio.get("date") or not relogio.get("time"):
         raise ValueError("Não consegui ler o relógio da MK")
     data, hora = _mais_5min(str(relogio["date"]), str(relogio["time"]))  # start-time explicito: nao roda na criacao
-    script = [f'/ip firewall filter remove [find comment="{_comentario(chave)}"]']
+    script = []  # porta antes das regras: se o set falhar, o accept da porta nova continua
     if chave == "winbox_porta":
         script.append(f'/ip service set [find name="winbox"] port={porta_winbox({"services": list(api("/ip/service/print"))})}')
-    script.append(f'/system scheduler remove [find name="{nome}"]')
+    script += [f'/ip firewall filter remove [find comment="{_comentario(chave)}"]', f'/system scheduler remove [find name="{nome}"]']
     _grava(api, "/system/scheduler/add", **{"name": nome, "start-date": data, "start-time": hora, "interval": "5m",
                                             "policy": "read,write", "on-event": "; ".join(script)})
 
@@ -423,9 +425,9 @@ def desfazer(api, achado_chave: str, anterior: dict) -> None:
     elif tipo == "www":
         _executar(api, "/ip/service/set", {"find": {"name": "www"}, "address": anterior.get("address", "")})
     elif tipo in REDE:
-        _executar(api, "/ip/firewall/filter/remove", {"find": {"comment": _comentario(achado_chave)}})
-        if tipo == "winbox_porta":
+        if tipo == "winbox_porta":  # porta antes das regras, como no agendamento de desfazer
             _executar(api, "/ip/service/set", {"find": {"name": "winbox"}, "port": int(anterior["port"])})
+        _executar(api, "/ip/firewall/filter/remove", {"find": {"comment": _comentario(achado_chave)}})
     else:
         raise ValueError(f"{tipo} não tem desfazer")
 
@@ -436,7 +438,8 @@ def limpar(api, achados: list[dict], leitura: dict, conhecidos: list[dict], tent
     nosso = {(c["tipo"], c["alvo"]) for c in conhecidos}
     # o SSH sai sempre (porta de entrada do ataque, spec 5 passo 2); as demais exposicoes ficam de fora
     fila = sorted((a for a in achados if a["tipo"] in ORDEM_LIMPEZA and a["corrigivel"]
-                   and (a["gravidade"] == "invasao" or a["tipo"] == "ssh") and (a["tipo"], a.get("alvo") or "") not in nosso), key=lambda a: ORDEM_LIMPEZA.index(a["tipo"]))
+                   and (a["gravidade"] == "invasao" or a["tipo"] == "ssh") and (a["tipo"], a.get("alvo") or "") not in nosso),
+                  key=lambda a: ORDEM_LIMPEZA.index(a["tipo"]))
     feitos, falhas, anteriores = [], [], {}
     for a in fila:
         try:
@@ -445,5 +448,13 @@ def limpar(api, achados: list[dict], leitura: dict, conhecidos: list[dict], tent
         except Exception as e:  # uma falha nao interrompe o resto da limpeza
             falhas.append({"chave": a["chave"], "detalhe": str(e)})
     espera(5)
-    agora = {a["chave"] for a in diagnosticar(ler(api), conhecidos, tentativas_menos2, ip_publico)["achados"]}
-    return {"feitos": feitos, "voltaram": [c for c in feitos if c in agora], "falhas": falhas, "anteriores": anteriores}
+    voltaram = None  # None = nao deu para reler: a tela nao pode dizer "limpo"
+    try:
+        nova = ler(api)
+        if not nova["users"]:  # o nodebeat-rw sempre existe: lista vazia e leitura que falhou
+            raise ValueError("releitura sem usuários")
+        agora = {a["chave"] for a in diagnosticar(nova, conhecidos, tentativas_menos2, ip_publico)["achados"]}
+        voltaram = [c for c in feitos if c in agora]
+    except Exception as e:  # feitos/anteriores (unica copia para o desfazer) nao podem se perder
+        falhas.append({"chave": "releitura", "detalhe": str(e)})
+    return {"feitos": feitos, "voltaram": voltaram, "falhas": falhas, "anteriores": anteriores}

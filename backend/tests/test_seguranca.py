@@ -327,7 +327,7 @@ def test_drop_final_ordem_e_winbox_sempre_aberto():
         {**base, "protocol": "udp", "dst-port": "500,4500", "src-address": "203.0.113.1", "comment": DROP},
         {**base, "protocol": "ipsec-esp", "src-address": "203.0.113.1", "comment": DROP},
         {**base, "ipsec-policy": "in,ipsec", "comment": DROP},
-        {**base, "protocol": "tcp", "dst-port": "18291", "comment": DROP},
+        {**base, "protocol": "tcp", "dst-port": "8291,18291", "comment": DROP},
         {**base, "protocol": "tcp", "dst-port": "8729", "src-address-list": "nodebeat-sede", "comment": DROP},
         {**base, "protocol": "udp", "dst-port": "68", "in-interface": WAN, "comment": DROP},
         {**base, "protocol": "icmp", "comment": DROP},
@@ -428,8 +428,8 @@ def test_revert_winbox_volta_porta_e_se_remove():
     api = EscritaApi({"/ip/service/print": [{"name": "winbox", "port": 8291}]})
     seguranca.armar_revert(api, "winbox_porta")
     script = api.chamadas[0][1]["on-event"]
-    assert script == ('/ip firewall filter remove [find comment="nodebeat-sec:winbox_porta"]; '
-                      '/ip service set [find name="winbox"] port=8291; '
+    assert script == ('/ip service set [find name="winbox"] port=8291; '
+                      '/ip firewall filter remove [find comment="nodebeat-sec:winbox_porta"]; '
                       '/system scheduler remove [find name="nodebeat-sec-revert-winbox_porta"]')
     assert script.isascii()
 
@@ -470,7 +470,7 @@ def test_winbox_porta_abre_a_nova_porta_antes_de_trocar():
     api = EscritaApi({"/ip/firewall/filter/print": [{".id": "*9", "comment": "nodebeat-sec:winbox_porta"}],
                       "/ip/service/print": [{".id": "*1", "name": "winbox", "port": 18291}]})
     seguranca.desfazer(api, "winbox_porta", r["anterior"])
-    assert api.chamadas == [("/ip/firewall/filter/remove", {".id": "*9"}), ("/ip/service/set", {".id": "*1", "port": 8291})]
+    assert api.chamadas == [("/ip/service/set", {".id": "*1", "port": 8291}), ("/ip/firewall/filter/remove", {".id": "*9"})]
 
 
 def invadida():
@@ -574,3 +574,49 @@ def test_limpar_desliga_ssh_mesmo_como_exposicao():
     r = seguranca.limpar(api, d["achados"], l, [], 0, None, espera=lambda s: None)
     assert api.chamadas == [("/ip/service/set", {".id": "*1", "disabled": True})]  # outra exposicao fica de fora
     assert r["feitos"] == ["ssh"]
+
+
+def test_drop_final_winbox_cobre_porta_padrao_nova_e_atual():
+    for atual, esperado in ((8291, "8291,18291"), (18291, "8291,18291"), (2222, "8291,18291,2222")):
+        l = mk_wan()
+        l["services"] = [{"name": "winbox", "disabled": False, "address": "", "port": atual}]
+        regras = [kw for _, kw in seguranca.comandos({"tipo": "drop_final", "chave": "drop_final"}, l)]
+        assert regras[5]["dst-port"] == esperado, atual
+
+
+def test_desfazer_winbox_depois_do_drop_final_nao_tranca_winbox():
+    """winbox_porta (18291) -> drop_final -> desfaz winbox_porta (volta 8291): o drop_final ainda aceita a 8291."""
+    l = mk_wan()  # winbox ja em 18291, como depois do winbox_porta
+    regras = [kw for _, kw in seguranca.comandos({"tipo": "drop_final", "chave": "drop_final"}, l)]
+    api = EscritaApi({"/ip/firewall/filter/print": [{".id": "*9", "comment": "nodebeat-sec:winbox_porta"}],
+                      "/ip/service/print": [{".id": "*1", "name": "winbox", "port": 18291}]})
+    seguranca.desfazer(api, "winbox_porta", {"port": 8291})
+    porta = next(kw["port"] for c, kw in api.chamadas if c == "/ip/service/set")
+    drop = regras.index(next(r for r in regras if r["action"] == "drop"))
+    assert any(r["action"] == "accept" and r.get("protocol") == "tcp" and str(porta) in r["dst-port"].split(",")
+               and not r.get("src-address") and not r.get("src-address-list") for r in regras[:drop])
+
+
+def test_comentario_vem_da_chave_do_achado():
+    for tipo in ("drop_final", "dns_aberto", "snmp", "winbox_porta"):
+        for cmd, kw in seguranca.comandos({"tipo": tipo, "chave": tipo + "_x"}, mk_wan()):
+            if cmd.endswith("/add"):
+                assert kw["comment"] == f"nodebeat-sec:{tipo}_x", tipo
+
+
+def test_limpar_releitura_que_falha_nao_diz_limpo():
+    l = invadida()
+    achados_ = seguranca.diagnosticar(l, [], 0, None)["achados"]
+    for quebra in ("vazia", "excecao"):
+        api = EscritaApi({"/system/scheduler/print": l["scheduler"], "/user/print": l["users"]})
+
+        def espera(_s, api=api, quebra=quebra):  # a releitura comeca depois da espera
+            if quebra == "vazia":
+                api.respostas = {**api.respostas, "/user/print": []}  # ler() vira lista vazia quando o print falha
+            else:
+                api.falhas["/user/print"] = RuntimeError("caiu")  # erro que o ler() nao engole
+        r = seguranca.limpar(api, achados_, l, [], 0, None, espera=espera)
+        assert r["voltaram"] is None, quebra
+        assert r["feitos"] == ["agendamento:sched_log", "usuario:usr_x"]
+        assert set(r["anteriores"]) == {"agendamento:sched_log", "usuario:usr_x"}
+        assert r["falhas"] == [{"chave": "releitura", "detalhe": "releitura sem usuários" if quebra == "vazia" else "caiu"}]

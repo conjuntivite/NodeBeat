@@ -226,8 +226,10 @@ Segurança · verificado há 12 min                       [Verificar agora]
 
 ### 10. Registro e permissão
 
-Cada ação vira `_registrar_alteracao` com o usuário que clicou. Qualquer usuário logado pode agir (igual às
-alterações de peer e porta; decisão do builder, trocar para só admin é uma linha).
+Cada ação vira `_registrar_alteracao` com o usuário que clicou. **Só usuário admin do NodeBeat** pode escrever
+(limpar, corrigir, desfazer, bloquear, desbloquear, "É nosso", "Verificar agora"): as rotas de escrita usam
+`Depends(auth.admin_user)` (403 para os demais), e na tela os botões não aparecem para quem não é admin
+(decisão do usuário). Ver a tela e o diagnóstico vale para qualquer usuário logado.
 
 ## O que fica para o builder
 

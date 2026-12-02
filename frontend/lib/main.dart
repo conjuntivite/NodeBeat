@@ -11,6 +11,7 @@ import 'screens/mapa_ataques_tv.dart';
 import 'screens/mk_form.dart';
 import 'screens/painel_eventos.dart';
 import 'screens/preparar_mk.dart';
+import 'screens/seguranca.dart';
 import 'screens/switch_detail.dart';
 import 'screens/usuarios.dart';
 import 'sessao.dart';
@@ -45,6 +46,8 @@ class NodeBeatApp extends StatelessWidget {
       ['tv'] => MapaAtaquesTvScreen(api: api),
       ['faixas'] => FaixasScreen(api: api),
       ['ataques'] => AtaquesScreen(api: api),
+      ['seguranca'] => SegurancaScreen(api: api),
+      ['seguranca', final id] => SegurancaMkScreen(api: api, id: id),
       ['eventos'] => PainelEventosScreen(api: api),
       ['usuarios'] => UsuariosScreen(api: api),
       ['preparar-mk'] => PrepararMkScreen(api: api),

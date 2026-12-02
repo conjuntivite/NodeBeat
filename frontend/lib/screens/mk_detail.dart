@@ -15,6 +15,7 @@ import '../widgets/alteracoes.dart';
 import '../widgets/inventario.dart';
 import '../widgets/mapa.dart';
 import '../widgets/painel_portas.dart';
+import 'seguranca.dart';
 
 class MkDetailScreen extends StatefulWidget {
   const MkDetailScreen({super.key, required this.api, required this.id, this.chooseInterfaces = false});
@@ -245,6 +246,7 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
               ],
               PortasLiberadasCard(key: ValueKey('pl$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw),
               SizedBox(height: t.space4),
+              SegurancaResumoCard(key: ValueKey('s$_inv'), api: widget.api, id: widget.id), // espaço próprio: some sem leitura
               EventosCard(key: ValueKey('e$_inv'), api: widget.api, id: widget.id, ipTunel: mk.ipTunel, semIpsec: mk.semIpsec),
               SizedBox(height: t.space4),
               _history(t),

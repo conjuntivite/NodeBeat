@@ -412,6 +412,75 @@ class BloqueioResultado {
   final List<({String ip, String motivo})> recusados;
 }
 
+List<String> _textos(Object? l) => [for (final e in (l as List? ?? const [])) '$e'];
+
+class SegurancaResumo {
+  SegurancaResumo.fromJson(Map<String, dynamic> j)
+      : mkId = j['mk_id'],
+        nome = j['nome'],
+        estado = j['estado'] ?? 'desconhecido',
+        resumo = _textos(j['resumo']),
+        pendencias = _textos(j['pendencias']),
+        verificadoEm = j['verificado_em'],
+        erro = j['erro'];
+  final String mkId, nome, estado;
+  final List<String> resumo, pendencias;
+  final String? verificadoEm, erro;
+}
+
+class Achado {
+  Achado.fromJson(Map<String, dynamic> j)
+      : chave = j['chave'],
+        tipo = j['tipo'],
+        gravidade = j['gravidade'],
+        titulo = j['titulo'],
+        detalhe = j['detalhe'] ?? '',
+        alvo = j['alvo'] ?? '',
+        corrigivel = j['corrigivel'] == true,
+        nota = j['nota'],
+        comandos = _textos(j['comandos']);
+  final String chave, tipo, gravidade, titulo, detalhe, alvo;
+  final bool corrigivel;
+  final String? nota;
+  final List<String> comandos;
+}
+
+/// GET /mks/{id}/seguranca. Os atacantes (24 h) têm o formato do feed de ataques.
+class SegurancaMk {
+  SegurancaMk.fromJson(Map<String, dynamic> j)
+      : estado = j['estado'] ?? 'desconhecido',
+        achados = [for (final e in _lista(j['achados'])) Achado.fromJson(e)],
+        pendencias = _textos(j['pendencias']),
+        verificadoEm = j['verificado_em'],
+        erro = j['erro'],
+        rwPolicy = j['rw_policy'] == true,
+        bloqueados = _textos(j['bloqueados']),
+        corrigidas = [for (final e in _lista(j['corrigidas'])) '${e['chave']}'],
+        atacantes = [for (final e in _lista(j['atacantes'])) Ataque.fromJson(e)];
+  final String estado;
+  final List<Achado> achados;
+  final List<String> pendencias, bloqueados, corrigidas;
+  final String? verificadoEm, erro;
+  final bool rwPolicy;
+  final List<Ataque> atacantes;
+}
+
+class Limpeza {
+  Limpeza.fromJson(Map<String, dynamic> j)
+      : feitos = _textos(j['feitos']),
+        voltaram = j['voltaram'] == null ? null : _textos(j['voltaram']),
+        falhas = [for (final e in _lista(j['falhas'])) (chave: '${e['chave']}', detalhe: '${e['detalhe']}')],
+        bloqueados = _textos(j['bloqueados']),
+        recusados = [for (final e in _lista(j['recusados'])) (ip: '${e['ip']}', motivo: '${e['motivo']}')],
+        pedemConfirmacao = _textos(j['pedem_confirmacao']);
+  final List<String> feitos, bloqueados, pedemConfirmacao;
+
+  /// null: não deu para reler a MK depois de limpar (a tela não pode dizer que ficou limpa).
+  final List<String>? voltaram;
+  final List<({String chave, String detalhe})> falhas;
+  final List<({String ip, String motivo})> recusados;
+}
+
 class FeedAtaques {
   FeedAtaques.fromJson(Map<String, dynamic> j)
       : cursor = j['cursor'],
@@ -1056,6 +1125,29 @@ class ApiClient {
   /// 409 "já entrou pelo Winbox" só passa com [confirmarWinbox] (depois de o usuário confirmar).
   Future<BloqueioResultado> bloquear(String mkId, List<String> ips, {bool confirmarWinbox = false}) async =>
       BloqueioResultado.fromJson(await _send('POST', '/mks/$mkId/bloqueios', body: {'ips': ips, 'confirmar_winbox': confirmarWinbox}));
+
+  Future<List<SegurancaResumo>> listaSeguranca() async =>
+      [for (final j in await _send('GET', '/seguranca')) SegurancaResumo.fromJson(j)];
+
+  Future<SegurancaMk> seguranca(String id) async => SegurancaMk.fromJson(await _send('GET', '/mks/$id/seguranca'));
+
+  Future<List<SegurancaResumo>> verificarSeguranca({String? mkId}) async =>
+      [for (final j in await _send('POST', '/seguranca/verificar', body: {'mk_id': mkId})) SegurancaResumo.fromJson(j)];
+
+  Future<void> desbloquear(String id, String ip) => _send('DELETE', '/mks/$id/bloqueios/${Uri.encodeComponent(ip)}');
+
+  // a chave tem "|", ":" e "/": sempre codificada
+  /// Devolve o `revert` da rede de segurança: "desarmado", "pendente" ou null.
+  Future<String?> aplicarCorrecao(String id, String chave) async =>
+      (await _send('POST', '/mks/$id/correcoes/${Uri.encodeComponent(chave)}'))['revert'] as String?;
+
+  Future<void> desfazerCorrecao(String id, String chave) => _send('DELETE', '/mks/$id/correcoes/${Uri.encodeComponent(chave)}');
+
+  Future<Limpeza> limparInvasao(String id, List<String> chaves) async =>
+      Limpeza.fromJson(await _send('POST', '/mks/$id/limpar', body: {'chaves': chaves}));
+
+  Future<void> marcarNosso(String id, String tipo, String alvo, bool nosso) =>
+      _send('PUT', '/mks/$id/conhecidos', body: {'tipo': tipo, 'alvo': alvo, 'nosso': nosso});
 
   Future<void> esquecerIp(String id, String ip) => _send('DELETE', '/mks/$id/ips/$ip');
 

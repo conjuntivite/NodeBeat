@@ -256,3 +256,18 @@ def test_protegidos_e_motivo():
     assert seguranca.motivo_recusa("lixo", p) == "IP inválido"
     assert seguranca.bloqueados(leitura(address_lists=[{"list": "nodebeat-bloqueio", "address": "203.0.113.9"}])) == {"203.0.113.9"}
     assert seguranca.protegidos(leitura(), S, None) == {"203.0.113.1", "203.0.113.2"}
+
+
+def test_protegidos_faixa_malformada_e_sem_address():
+    class S:
+        ips_publicos_sede = []
+        ip_origem = None
+    l = leitura(address_lists=[{"list": "nodebeat-sede", "address": "203.0.113.1-203.0.113.9"},
+                               {"list": "nodebeat-sede", "address": "x/abc"}, {"list": "nodebeat-sede"},
+                               {"list": "nodebeat-sede", "address": None}, {"list": "nodebeat-bloqueio"}])
+    p = seguranca.protegidos(l, S, None)
+    assert "None" not in p and "" not in p
+    assert seguranca.motivo_recusa("203.0.113.5", p) == "IP protegido (sede/NodeBeat/MK)"
+    assert seguranca.motivo_recusa("203.0.113.10", p) is None
+    assert seguranca.motivo_recusa("198.51.100.5", p) is None
+    assert seguranca.bloqueados(l) == set()

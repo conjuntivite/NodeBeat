@@ -140,17 +140,30 @@ def diagnosticar(leitura: dict, conhecidos: list[dict], tentativas_menos2: int, 
 
 
 def bloqueados(leitura: dict) -> set[str]:
-    return {str(e.get("address")) for e in leitura["address_lists"] if e.get("list") == LISTA}
+    return {str(e["address"]) for e in leitura["address_lists"] if e.get("list") == LISTA and e.get("address")}
+
+
+def _expandir(entrada) -> list[str]:
+    """Entrada de address-list/address do usuario ("ip", "ip/prefixo" ou "a-b") em prefixos; invalida vira []."""
+    entrada = str(entrada or "").strip().removesuffix("/32")
+    try:
+        if "-" in entrada:
+            a, b = (ipaddress.ip_address(x.strip()) for x in entrada.split("-", 1))
+            return [str(n) for n in ipaddress.summarize_address_range(a, b)]
+        ipaddress.ip_network(entrada, strict=False)
+    except ValueError:  # malformada (RouterOS nao a aceitaria): nao da para saber o que cobre, ignora
+        return []
+    return [entrada]
 
 
 def protegidos(leitura: dict, settings, ip_publico: str | None) -> set[str]:
     """IPs/prefixos que o servidor recusa bloquear (sede, NodeBeat, IP da MK, lista nodebeat-sede, address do monitor)."""
-    out = {*settings.ips_publicos_sede, settings.ip_origem, ip_publico}
-    out |= {str(e.get("address")) for e in leitura["address_lists"] if e.get("list") == "nodebeat-sede"}
+    brutos = [*settings.ips_publicos_sede, settings.ip_origem, ip_publico]
+    brutos += [e.get("address") for e in leitura["address_lists"] if e.get("list") == "nodebeat-sede"]
     for u in leitura["users"]:
         if u.get("name") == "monitor":
-            out |= {a.strip().removesuffix("/32") for a in str(u.get("address") or "").split(",")}
-    return {x for x in out if x}
+            brutos += str(u.get("address") or "").split(",")
+    return {p for e in brutos for p in _expandir(e)}
 
 
 def motivo_recusa(ip: str, protegidos: set[str]) -> str | None:

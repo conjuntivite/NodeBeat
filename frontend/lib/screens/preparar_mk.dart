@@ -177,7 +177,7 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
         Text(titulo, style: TradeType.heading4.copyWith(color: t.fgPrimary)),
         SizedBox(height: t.space3),
         Text(
-            'Cria o usuário nodebeat-rw, que o NodeBeat usa para alterar dados da MK: liberar portas (port forward) e trocar o peer do IPsec. '
+            'Cria o usuário nodebeat-rw, que o NodeBeat usa para alterar dados da MK: liberar portas, trocar o peer do IPsec e remover usuários e chaves de invasores. '
             'O usuário monitor continua só leitura. Depois de colar, preencha a senha em Editar MK → Senha de alterações. '
             'Rodar de novo troca a senha.',
             style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),

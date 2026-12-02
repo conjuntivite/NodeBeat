@@ -563,3 +563,14 @@ def test_comandos_remocao_por_tipo():
     assert seguranca.comandos({"tipo": "ssh", "chave": "ssh"}, l) == [("/ip/service/set", {"find": {"name": "ssh"}, "disabled": True})]
     assert recusa(seguranca.comandos, {"tipo": "usuario", "chave": "usuario", "alvo": ""}, l)  # find vazio casaria todos
     assert recusa(seguranca.comandos, {"tipo": "chave_importada", "chave": "chave_importada"}, l)
+
+
+def test_limpar_desliga_ssh_mesmo_como_exposicao():
+    servicos = [{".id": "*1", "name": "ssh", "disabled": False, "address": ""}]
+    l = seguro(services=servicos, files=[{".id": "*2", "name": "config.rsc"}])
+    d = seguranca.diagnosticar(l, [], 0, None)
+    assert {a["chave"]: a["gravidade"] for a in d["achados"]} == {"ssh": "exposicao", "arquivo_export:config.rsc": "exposicao"}
+    api = EscritaApi({"/ip/service/print": servicos, "/file/print": l["files"]})
+    r = seguranca.limpar(api, d["achados"], l, [], 0, None, espera=lambda s: None)
+    assert api.chamadas == [("/ip/service/set", {".id": "*1", "disabled": True})]  # outra exposicao fica de fora
+    assert r["feitos"] == ["ssh"]

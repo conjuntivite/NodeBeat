@@ -434,8 +434,9 @@ def limpar(api, achados: list[dict], leitura: dict, conhecidos: list[dict], tent
            espera=time.sleep) -> dict:
     """"Limpar invasao": aplica na ORDEM_LIMPEZA, espera 5 s e rele para ver se a persistencia recriou algo."""
     nosso = {(c["tipo"], c["alvo"]) for c in conhecidos}
-    fila = sorted((a for a in achados if a["tipo"] in ORDEM_LIMPEZA and a["gravidade"] == "invasao" and a["corrigivel"]
-                   and (a["tipo"], a.get("alvo") or "") not in nosso), key=lambda a: ORDEM_LIMPEZA.index(a["tipo"]))
+    # o SSH sai sempre (porta de entrada do ataque, spec 5 passo 2); as demais exposicoes ficam de fora
+    fila = sorted((a for a in achados if a["tipo"] in ORDEM_LIMPEZA and a["corrigivel"]
+                   and (a["gravidade"] == "invasao" or a["tipo"] == "ssh") and (a["tipo"], a.get("alvo") or "") not in nosso), key=lambda a: ORDEM_LIMPEZA.index(a["tipo"]))
     feitos, falhas, anteriores = [], [], {}
     for a in fila:
         try:

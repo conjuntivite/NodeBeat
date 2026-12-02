@@ -11,6 +11,7 @@ import 'package:nodebeat/theme/theme.dart';
 import 'package:nodebeat/theme/tokens.g.dart';
 import 'package:nodebeat/widgets/barra_carregamento.dart';
 import 'package:nodebeat/widgets/mapa_ataques.dart';
+import 'package:nodebeat/widgets/painel_cards.dart' show DetalheAtencao;
 import 'package:nodebeat/widgets/common.dart' show TradeCard;
 
 import 'painel_api_test.dart' show painelJson;
@@ -213,12 +214,40 @@ void main() {
     expect(urls.last.queryParameters['mk'], 'b');
   });
 
-  testWidgets('tocar numa MK da faixa de atenção abre o detalhe', (t) async {
+  testWidgets('tocar numa MK da faixa de atenção mostra os eventos, os IPs e o que fazer; Abrir MK leva à MK', (t) async {
     await _show(t);
     await t.tap(find.byKey(const Key('atencao-a')));
     await t.pumpAndSettle();
+    final janela = find.byType(DetalheAtencao);
+    expect(janela, findsOneWidget);
+    for (final txt in ['user admin logged in from 203.0.113.9 via ssh', '203.0.113.9', '10.9.0.2', 'Login · Login de fora: admin de 203.0.113.9 via ssh']) {
+      expect(find.descendant(of: janela, matching: find.text(txt)), findsOneWidget, reason: txt);
+    }
+    expect(find.descendant(of: janela, matching: find.textContaining('Troque a senha do usuário.', findRichText: true)), findsOneWidget);
+    expect(find.text('detalhe da MK a'), findsNothing); // não pula mais direto para a MK
+    await t.tap(find.text('Abrir MK'));
+    await t.pumpAndSettle();
     expect(find.text('detalhe da MK a'), findsOneWidget);
   });
+
+  testWidgets('detalhe da atenção fecha no X', (t) async {
+    await _show(t);
+    await t.tap(find.byKey(const Key('atencao-a')));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byType(DetalheAtencao), matching: find.byTooltip('Fechar')));
+    await t.pumpAndSettle();
+    expect(find.byType(DetalheAtencao), findsNothing);
+  });
+
+  for (final b in Brightness.values) {
+    testWidgets('detalhe da atenção em 360 px sem overflow (${b.name})', (t) async {
+      await _show(t, largura: 360, b: b);
+      await t.tap(find.byKey(const Key('atencao-a')));
+      await t.pumpAndSettle();
+      expect(find.byType(DetalheAtencao), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
 
   testWidgets('sem eventos mostra Tudo certo e o aviso dos gráficos', (t) async {
     await _show(t, corpo: _zerado());

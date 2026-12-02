@@ -22,7 +22,8 @@ const _filtros = [
 ];
 
 /// Rótulo do selo de cada tipo (o id cru fica só na API).
-const _rotulos = {
+/// Nome de cada tipo de evento do syslog, para mostrar na tela.
+const rotulosEvento = {
   'login': 'Login',
   'login_falha': 'Falha de login',
   'logout': 'Logout',
@@ -218,7 +219,7 @@ class _EventosCardState extends State<EventosCard> with Carrega<EventosCard, Eve
             padding: EdgeInsets.symmetric(vertical: t.space1),
             child: Wrap(spacing: t.space3, runSpacing: t.space1, crossAxisAlignment: WrapCrossAlignment.center, children: [
               Text(formatEventoHora(e.recebidoEm), style: dataStyle(context, TradeType.dataSm)),
-              Selo(_rotulos[e.tipo] ?? e.tipo, _corSelo(t, e.tipo)),
+              Selo(rotulosEvento[e.tipo] ?? e.tipo, _corSelo(t, e.tipo)),
               Text(e.mensagem, style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),
             ]),
           ),

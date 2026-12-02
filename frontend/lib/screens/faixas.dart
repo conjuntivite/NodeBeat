@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/shell.dart';
 import '../widgets/inventario.dart';
@@ -94,7 +95,7 @@ class _FaixasScreenState extends State<FaixasScreen> {
       body: d == null
           ? Center(
               child: _error == null
-                  ? const CircularProgressIndicator()
+                  ? const BarraCarregamento()
                   : Text(_error!, style: TradeType.bodyMd.copyWith(color: t.negative)))
           : ListView(padding: margemPagina(context), children: [
               if (d.sobreposicoes.isNotEmpty) ...[_sobreposicoes(t, d), SizedBox(height: t.space4)],

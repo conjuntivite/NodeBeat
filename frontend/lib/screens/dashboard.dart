@@ -7,6 +7,7 @@ import '../audio/monitor_sound.dart';
 import '../sessao.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/contagem.dart';
 import '../widgets/heartbeat.dart';
@@ -349,7 +350,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     return d == null
             ? Center(
                 child: _error == null
-                    ? const CircularProgressIndicator()
+                    ? const BarraCarregamento()
                     : Text(
                         _error!,
                         style: TradeType.bodyMd.copyWith(color: t.negative),

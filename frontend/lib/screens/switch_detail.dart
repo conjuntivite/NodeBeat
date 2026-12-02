@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/eventos.dart';
 import '../widgets/painel_portas.dart';
@@ -165,7 +166,7 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
                 ),
             ],
       body: eq == null
-          ? Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!, style: TradeType.bodyMd.copyWith(color: t.negative)))
+          ? Center(child: _error == null ? const BarraCarregamento() : Text(_error!, style: TradeType.bodyMd.copyWith(color: t.negative)))
           : ListView(padding: margemPagina(context), children: [
               _indicadores(t, eq),
               SizedBox(height: t.space4),

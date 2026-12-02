@@ -10,6 +10,7 @@ import 'package:nodebeat/api/client.dart';
 import 'package:nodebeat/mk_script.dart';
 import 'package:nodebeat/theme/theme.dart';
 import 'package:nodebeat/theme/tokens.g.dart';
+import 'package:nodebeat/widgets/barra_carregamento.dart';
 import 'package:nodebeat/widgets/common.dart';
 import 'package:nodebeat/widgets/eventos.dart';
 
@@ -230,4 +231,31 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('barraDeCarregamentoAoFiltrar', (t) async {
+    var gate = Completer<void>();
+    final api = ApiClient(client: MockClient((req) async {
+      await gate.future;
+      return _json({'eventos': [_ev('2026-03-05T13:04:05+00:00', 'config', 'config changed')], 'syslog_ativo': true});
+    }));
+    final barra = find.descendant(of: find.byType(BarraCarregamento), matching: find.byType(LinearProgressIndicator));
+    await t.pumpWidget(MaterialApp(
+        theme: tradeTheme(Brightness.light),
+        home: Scaffold(body: SingleChildScrollView(child: EventosCard(api: api, id: 'x', ipTunel: '198.51.100.7')))));
+    await t.pump();
+    expect(barra, findsOneWidget);
+    gate.complete();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(barra, findsNothing);
+    gate = Completer<void>();
+    await t.tap(find.text('7 dias'));
+    await t.pump();
+    expect(barra, findsOneWidget);
+    expect(find.text('config changed'), findsOneWidget); // lista anterior segue visível
+    gate.complete();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(barra, findsNothing);
+  });
 }

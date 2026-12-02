@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:nodebeat/api/client.dart';
 import 'package:nodebeat/screens/painel_eventos.dart';
 import 'package:nodebeat/theme/theme.dart';
 import 'package:nodebeat/theme/tokens.g.dart';
+import 'package:nodebeat/widgets/barra_carregamento.dart';
 import 'package:nodebeat/widgets/mapa_ataques.dart';
 import 'package:nodebeat/widgets/common.dart' show TradeCard;
 
@@ -450,5 +452,51 @@ void popupAcesso() {
     await t.pumpAndSettle();
     expect(find.byType(MapaAtaques), findsNothing);
     expect(find.byTooltip('Abrir em tela cheia'), findsNothing);
+  });
+
+  testWidgets('barraDeCarregamentoNaAberturaENaTrocaDePeriodoEMk', (t) async {
+    t.view.physicalSize = const Size(1100, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    var gate = Completer<void>();
+    final api = ApiClient(
+      client: MockClient((req) async {
+        if (req.url.path == '/api/eventos/switches') return _json(_switches());
+        await gate.future; // painel das MKs só responde quando o teste libera
+        return _json(painelJson());
+      }),
+    );
+    final barra = find.descendant(of: find.byType(BarraCarregamento), matching: find.byType(LinearProgressIndicator));
+    await t.pumpWidget(MaterialApp(theme: tradeTheme(Brightness.light), home: PainelEventosScreen(api: api)));
+    await t.pump();
+    expect(find.byType(BarraCarregamento), findsOneWidget);
+    expect(find.text('0%'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    gate.complete();
+    await t.pump();
+    expect(find.text('100%'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 500));
+    expect(barra, findsNothing);
+
+    gate = Completer<void>();
+    await t.tap(find.text('7 dias'));
+    await t.pump(const Duration(seconds: 2));
+    expect(barra, findsOneWidget);
+    expect(find.text('Quem mais recebe eventos'), findsOneWidget); // dados anteriores seguem na tela
+    gate.complete();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(barra, findsNothing);
+
+    gate = Completer<void>();
+    await t.tap(find.byType(DropdownButton<String?>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Beta').last);
+    await t.pump();
+    expect(barra, findsOneWidget);
+    gate.complete();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(barra, findsNothing);
   });
 }

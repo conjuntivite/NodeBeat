@@ -5,6 +5,7 @@ import '../api/client.dart';
 import '../mk_script.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/shell.dart';
 
@@ -60,7 +61,7 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
       body: i == null
           ? Center(
               child: _error == null
-                  ? const CircularProgressIndicator()
+                  ? const BarraCarregamento()
                   : Text(_error!, style: TradeType.bodyMd.copyWith(color: t.negative)))
           : ListView(padding: margemPagina(context), children: [
               _novaMk(context, t, i),

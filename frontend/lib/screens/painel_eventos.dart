@@ -4,6 +4,7 @@ import '../api/client.dart';
 import '../ataques/aba.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/shell.dart';
 import '../widgets/eventos.dart' show formatEventoHora;
@@ -57,6 +58,7 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
   int _pedido = 0;
   EventosSwitches? _sw;
   String? _swErro;
+  bool _carregandoMks = false, _carregandoSw = false;
 
   @override
   void initState() {
@@ -76,6 +78,8 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
     } catch (e) {
       if (!mounted || meu != _pedido || sessionExpired(context, e)) return;
       setState(() => _swErro = errorText(e));
+    } finally {
+      if (mounted && meu == _pedido) setState(() => _carregandoSw = false);
     }
   }
 
@@ -86,9 +90,11 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
       _erro = null;
       _sw = null;
       _swErro = null;
+      _carregandoSw = true;
+      _carregandoMks = _periodo != '1h'; // só os switches têm 1h: não pede ao painel das MKs
     });
     _carregarSwitches(meu);
-    if (_periodo == '1h') return; // só os switches têm 1h: não pede ao painel das MKs
+    if (_periodo == '1h') return;
     try {
       final d = await widget.api.painelEventos(_periodo, mkId: _mk);
       if (!mounted || meu != _pedido) return;
@@ -99,6 +105,8 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
     } catch (e) {
       if (!mounted || meu != _pedido || sessionExpired(context, e)) return;
       setState(() => _erro = errorText(e));
+    } finally {
+      if (mounted && meu == _pedido) setState(() => _carregandoMks = false);
     }
   }
 
@@ -114,13 +122,16 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
           : 'O que as ${_mks.isEmpty ? '' : '${_mks.length} '}MKs registraram e o que merece sua atenção.',
       acoes: [_abas(), _pilulasPeriodo(t)],
       body: ListView(padding: margemPagina(context), children: [
+        // uma barra por aba: trocar de aba não reinicia a contagem da outra
+        if (_aba == 1)
+          BarraCarregamento(key: const ValueKey('sw'), ativo: _carregandoSw)
+        else
+          BarraCarregamento(key: const ValueKey('mks'), ativo: _carregandoMks),
         if (_aba == 1)
           _abaSwitches(t)
         else if (_erro != null)
           _falha(t)
-        else if (d == null)
-          const Center(child: CircularProgressIndicator())
-        else
+        else if (d != null)
           ..._conteudo(context, t, d),
       ]),
     );
@@ -140,7 +151,7 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
     final d = _sw;
     if (d != null) return PainelSwitches(dados: d, periodo: _periodo);
     if (_swErro != null) return TradeCard(child: Text(_swErro!, style: TradeType.bodyMd.copyWith(color: t.negative)));
-    return const Center(child: CircularProgressIndicator());
+    return const SizedBox.shrink(); // a barra de carregamento fica acima
   }
 
   Widget _pilulasPeriodo(TradeTokens t) {

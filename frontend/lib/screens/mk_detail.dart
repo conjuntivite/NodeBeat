@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/shell.dart';
 import '../widgets/heartbeat.dart';
@@ -216,7 +217,7 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
       body: mk == null
           ? Center(
               child: _error == null
-                  ? const CircularProgressIndicator()
+                  ? const BarraCarregamento()
                   : Text(_error!, style: TradeType.bodyMd.copyWith(color: t.negative)))
           : ListView(padding: margemPagina(context), children: [
               if (mk.estado != null && mk.estado!.portas.isNotEmpty) ...[

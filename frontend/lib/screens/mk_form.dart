@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/shell.dart';
 
@@ -139,7 +140,7 @@ class _MkFormScreenState extends State<MkFormScreen> {
       body: !_loaded
           ? Center(
               child: _general == null
-                  ? const CircularProgressIndicator()
+                  ? const BarraCarregamento()
                   : Text(_general!, style: TradeType.bodyMd.copyWith(color: t.negative)))
           : Center(
               child: SingleChildScrollView(

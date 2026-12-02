@@ -165,6 +165,7 @@ void bloqueioNoMapa() {
     await _abrirAtaques(t, '2026-12-01T10:00:00+00:00');
     expect(find.byType(MapaAtaques), findsOneWidget);
     expect(find.byKey(const Key('nav-ataques')), findsOneWidget);
+    expect(find.byTooltip('Abrir em tela cheia'), findsOneWidget);
   });
 
   testWidgets('faixa tem Bloquear para admin e não para não admin', (t) async {

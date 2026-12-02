@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
+import '../ataques/aba.dart';
 import '../sessao.dart';
 import '../widgets/bloqueio.dart';
 import '../widgets/mapa_ataques.dart';
@@ -16,6 +17,9 @@ class AtaquesScreen extends StatelessWidget {
         ativo: 'ataques',
         titulo: 'Ataques',
         subtitulo: 'Tentativas de acesso às MKs, ao vivo',
+        acoes: const [
+          IconButton(tooltip: 'Abrir em tela cheia', icon: Icon(Icons.open_in_new, size: 20), onPressed: abrirMapaEmNovaAba),
+        ],
         body: ValueListenableBuilder<Eu?>(
           valueListenable: usuarioAtual,
           builder: (_, eu, _) => MapaAtaques(

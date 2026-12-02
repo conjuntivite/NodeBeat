@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api/client.dart';
+import 'theme/destaques.dart';
 import 'theme/theme.dart';
 
 /// Quem está logado (null = ainda não carregado ou deslogado).
@@ -16,5 +17,6 @@ Future<void> carregarSessao(ApiClient api) async {
     final eu = await api.me();
     usuarioAtual.value = eu;
     themeMode.value = eu.tema == 'escuro' ? ThemeMode.dark : ThemeMode.light;
+    destaqueAtual.value = destaquePorId(eu.destaque);
   } catch (_) {}
 }

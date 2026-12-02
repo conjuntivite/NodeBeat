@@ -56,6 +56,20 @@ async def test_tema_salvo_volta_no_me(client):
     assert (await client.get("/api/auth/me")).json()["tema"] == "escuro"
 
 
+async def test_destaque_salvo_volta_no_me(client):
+    await entrar(client)
+    assert (await client.get("/api/auth/me")).json()["destaque"] is None  # nunca escolheu: a tela usa o grafite
+    assert (await client.put("/api/auth/destaque", json={"destaque": "ciano"})).status_code == 204
+    assert (await client.get("/api/auth/me")).json()["destaque"] == "ciano"
+
+
+async def test_destaque_fora_da_lista_422(client):
+    await entrar(client)
+    # rubi ficou de fora de propósito: vermelho se confunde com os alertas
+    for d in ("rubi", "pink", ""):
+        assert (await client.put("/api/auth/destaque", json={"destaque": d})).status_code == 422, d
+
+
 async def test_tema_invalido_422(client):
     await entrar(client)
     assert (await client.put("/api/auth/tema", json={"tema": "azul"})).status_code == 422

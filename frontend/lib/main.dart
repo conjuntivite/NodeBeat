@@ -13,6 +13,7 @@ import 'screens/preparar_mk.dart';
 import 'screens/switch_detail.dart';
 import 'screens/usuarios.dart';
 import 'sessao.dart';
+import 'theme/destaques.dart';
 import 'theme/theme.dart';
 
 /// Rola arrastando também com mouse e touchpad (TV com controle/air mouse); o padrão do Flutter web é só toque.
@@ -55,15 +56,16 @@ class NodeBeatApp extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
-        valueListenable: themeMode,
-        builder: (_, mode, _) => MaterialApp(
+  Widget build(BuildContext context) => ListenableBuilder(
+        // tema e cor de destaque refazem o ThemeData; quem usa tokensOf reconstrói junto
+        listenable: Listenable.merge([themeMode, destaqueAtual]),
+        builder: (_, _) => MaterialApp(
           title: 'NodeBeat',
           debugShowCheckedModeBanner: false,
           scrollBehavior: const RolagemComMouse(),
           theme: tradeTheme(Brightness.light),
           darkTheme: tradeTheme(Brightness.dark),
-          themeMode: mode,
+          themeMode: themeMode.value,
           initialRoute: '/login',
           onGenerateRoute: _route,
           // Recarregar em #/painel não deixa o /login por baixo; em #/mk/<id> o painel fica por

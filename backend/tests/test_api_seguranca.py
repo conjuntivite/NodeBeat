@@ -18,7 +18,7 @@ MSG_WINBOX = "Esse IP já entrou pelo Winbox com sucesso. É você?"
 WAN = "pppoe-out1"
 TUNEL, PUBLICO = "10.8.0.2", "198.51.100.20"
 MK = {"nome": "MK Norte", "ip_tunel": TUNEL, "ip_publico": PUBLICO, "usuario": "monitor", "senha": "segredo-mk"}
-RW_OK = {"name": "nodebeat-rw", "policy": "read,write,policy,api,!ftp"}
+RW_OK = {"name": "nodebeat-rw", "policy": "read,write,policy,api,ftp"}
 
 
 class MkFalsa:
@@ -264,6 +264,16 @@ async def test_correcao_chave_com_barra_e_dois_pontos(client, sessao):
         assert resp.status_code == 200, (chave, resp.text)
     assert mk.escritas() == ["/user/ssh-keys/remove", "/file/remove"]
     assert (await client.post(f"/api/mks/{id}/correcoes/{quote('usuario:ninguem', safe='')}")).status_code == 404
+
+
+async def test_correcao_arquivo_sem_ftp_409(client, sessao):
+    mk = sessao["mk"]
+    mk.menus["/file/print"] = [{".id": "*f", "name": "flash/auto-before-reset.backup"}]
+    mk.menus["/user/group/print"] = [{"name": "nodebeat-rw", "policy": "read,write,policy,api,!ftp"}]
+    id = await criar(client)
+    resp = await client.post(f"/api/mks/{id}/correcoes/{quote('arquivo_export:flash/auto-before-reset.backup', safe='')}")
+    assert resp.status_code == 409 and "policy=read,write,api,policy,ftp" in resp.json()["detail"]
+    assert mk.escritas() == []
 
 
 async def test_limpar_registra_e_bloqueia_quem_entrou(client, r, db, sessao):

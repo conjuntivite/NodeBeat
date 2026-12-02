@@ -159,7 +159,7 @@ $_natAlt
 ''';
 
 
-/// MK já cadastrada: cria o usuário nodebeat-rw (grupo com write e policy, para remover invasores), com que o NodeBeat altera dados da MK (port forward,
+/// MK já cadastrada: cria o usuário nodebeat-rw (grupo com write, policy e ftp: remover invasores e apagar arquivos), com que o NodeBeat altera dados da MK (port forward,
 /// peer do IPsec). Não mexe no usuário monitor, nem em serviço, certificado ou firewall. Rodar de novo troca a senha.
 String scriptLiberarAlteracoes({required String ipOrigem, required List<String> ipsSede, required String senha}) => '''{
 :if ([:len [/user find where name="monitor"]] = 0) do={
@@ -168,9 +168,9 @@ String scriptLiberarAlteracoes({required String ipOrigem, required List<String> 
 :local senha "$senha"
 ${_lista(ipOrigem, ipsSede)}
 :if ([:len [/user group find where name="nodebeat-rw"]] = 0) do={
-  /user group add name=nodebeat-rw policy=read,write,api,policy
+  /user group add name=nodebeat-rw policy=read,write,api,policy,ftp
 } else={
-  /user group set nodebeat-rw policy=read,write,api,policy
+  /user group set nodebeat-rw policy=read,write,api,policy,ftp
 }
 :local trocou false
 :if ([:len [/user find where name="nodebeat-rw"]] = 0) do={

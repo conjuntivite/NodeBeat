@@ -175,6 +175,13 @@ def test_rw_policy():
     assert rw("read,write,api,policy") is True
 
 
+def test_rw_ftp():
+    def ftp(pol):
+        return seguranca.diagnosticar(leitura(groups=[{"name": "nodebeat-rw", "policy": pol}]), [], 0, None)["rw_ftp"]
+    assert ftp("read,write,api,policy,!ftp") is False
+    assert ftp("read,write,api,policy,ftp") is True
+
+
 def test_porta_winbox():
     assert seguranca.porta_winbox(leitura()) == 8291
     assert seguranca.porta_winbox(leitura(services=[{"name": "winbox", "port": 18291}])) == 18291
@@ -397,6 +404,15 @@ def test_aplicar_rede_nao_escreve_se_nao_armar():
     except TrapError:
         pass
     assert [c for c, _ in api.chamadas] == ["/system/scheduler/add"]
+
+
+def test_armar_revert_device_mode_vira_recusa_clara():
+    api = EscritaApi(falhas={"/system/scheduler/add": TrapError("failure: not allowed by device-mode")})
+    try:
+        seguranca.armar_revert(api, "snmp")
+        assert False
+    except ValueError as e:
+        assert "device-mode" in str(e) and "scheduler=yes" in str(e)
 
 
 def test_armar_revert_v6_horario_e_script_exato():

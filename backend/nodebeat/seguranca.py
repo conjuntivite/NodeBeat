@@ -177,7 +177,8 @@ def diagnosticar(leitura: dict, conhecidos: list[dict], tentativas_menos2: int, 
     invadida = any(a["gravidade"] == "invasao" for a in achados)
     return {"estado": "invadida" if invadida else "exposta" if achados else "ok", "achados": achados,
             "pendencias": list(PENDENCIAS) if invadida else [],
-            "rw_policy": "policy" in _politicas(grupos.get(GRUPO_RW, {}))}
+            "rw_policy": "policy" in _politicas(grupos.get(GRUPO_RW, {})),
+            "rw_ftp": "ftp" in _politicas(grupos.get(GRUPO_RW, {}))}  # o RouterOS so apaga arquivo com a policy ftp
 
 
 def bloqueados(leitura: dict) -> set[str]:
@@ -429,8 +430,14 @@ def armar_revert(api, chave: str) -> None:
     if chave == "winbox_porta":
         script.append(f'/ip service set [find name="winbox"] port={porta_winbox({"services": list(api("/ip/service/print"))})}')
     script += [f'/ip firewall filter remove [find comment="{_comentario(chave)}"]', f'/system scheduler remove [find name="{nome}"]']
-    _grava(api, "/system/scheduler/add", **{"name": nome, "start-date": data, "start-time": hora, "interval": "5m",
-                                            "policy": "read,write", "on-event": "; ".join(script)})
+    try:
+        _grava(api, "/system/scheduler/add", **{"name": nome, "start-date": data, "start-time": hora, "interval": "5m",
+                                                "policy": "read,write", "on-event": "; ".join(script)})
+    except TrapError as e:
+        if "device-mode" not in str(e):
+            raise
+        raise ValueError("O device-mode da MK bloqueia o agendamento do desfazer automático; nada foi alterado. "
+                         "Para liberar: /system device-mode update scheduler=yes (pede confirmação física na MK)") from None
 
 
 def desarmar_revert(api, chave: str) -> None:

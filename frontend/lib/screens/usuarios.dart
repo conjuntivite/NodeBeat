@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/shell.dart';
 
@@ -123,7 +124,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       body: lista == null
           ? Center(
               child: _erro == null
-                  ? const CircularProgressIndicator()
+                  ? const BarraCarregamento()
                   : Text(_erro!, style: TradeType.bodyMd.copyWith(color: t.negative)))
           : ListView(padding: margemPagina(context), children: [
               if (_aviso != null) Aviso(_aviso!, cor: t.negative),

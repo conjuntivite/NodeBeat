@@ -329,7 +329,8 @@ async def test_detalhe_traz_comandos_aplicada_atacantes_bloqueados(client, db, s
     await client.post("/api/seguranca/verificar", json={"mk_id": None})
     seg = (await client.get(f"/api/mks/{id}/seguranca")).json()
     drop = next(a for a in seg["achados"] if a["chave"] == "drop_final")
-    assert drop["aplicada"] is False and drop["comandos"][0].startswith("/ip firewall filter add")
+    assert "aplicada" not in drop and drop["comandos"][0].startswith("/ip firewall filter add")
+    assert seg["corrigidas"] == []
     assert seg["bloqueados"] == ["198.51.100.9"]
     assert [(a["ip"], a["sucesso"]) for a in seg["atacantes"]] == [("198.51.100.7", True)]
 
@@ -396,3 +397,43 @@ async def test_limpar_nao_bloqueia_quem_entrou_pelo_winbox(client, db, sessao):
     assert j["bloqueados"] == ["198.51.100.7"] and j["pedem_confirmacao"] == ["198.51.100.8"]
     lista = sessao["mk"].menus["/ip/firewall/address-list/print"]
     assert [e["address"] for e in lista if e["list"] == seguranca.LISTA] == ["198.51.100.7"]
+
+
+async def test_usuario_recriado_volta_como_achado_sem_desfazer(client, db, sessao):
+    sessao["mk"].menus["/user/print"].append({".id": "*9", "name": "svc", "group": "full"})
+    sessao["mk"].fixos = {"svc"}  # a persistência recria o usuário
+    id = await criar(client)
+    assert (await client.post(f"/api/mks/{id}/correcoes/usuario:svc")).status_code == 200
+    assert await store.get_anterior(db, id, "usuario:svc") is None  # sem desfazer: nada guardado
+    seg = (await client.get(f"/api/mks/{id}/seguranca")).json()
+    svc = next(a for a in seg["achados"] if a["chave"] == "usuario:svc")
+    assert "aplicada" not in svc and seg["corrigidas"] == []
+
+
+async def test_servicos_corrigido_aparece_para_desfazer(client, sessao):
+    sessao["mk"].menus["/ip/service/print"].append({".id": "*t", "name": "telnet", "disabled": False, "address": ""})
+    id = await criar(client)
+    assert (await client.post(f"/api/mks/{id}/correcoes/servicos")).status_code == 200
+    seg = (await client.get(f"/api/mks/{id}/seguranca")).json()
+    assert "servicos" not in {a["chave"] for a in seg["achados"]}
+    assert seg["corrigidas"] == [{"chave": "servicos"}]
+    assert (await client.delete(f"/api/mks/{id}/correcoes/servicos")).status_code == 204
+    assert (await client.get(f"/api/mks/{id}/seguranca")).json()["corrigidas"] == []
+
+
+async def test_set_anterior_substitui_e_apaga(db):
+    chave = "arquivo_export:flash/bckp_$x.rsc"  # "." e "$" na chave
+    await store.set_anterior(db, "m1", chave, {"itens": [1]})
+    await store.set_anterior(db, "m1", chave, {"itens": [2]})
+    await store.set_anterior(db, "m1", "ssh", {"servicos": ["ssh"]})
+    assert await store.get_anteriores(db, "m1") == {chave: {"itens": [2]}, "ssh": {"servicos": ["ssh"]}}
+    await store.set_anterior(db, "m1", chave, None)
+    assert await store.get_anterior(db, "m1", chave) is None and await store.get_anterior(db, "m1", "ssh")
+
+
+async def test_winbox_antigo_ou_interno_nao_pede_confirmacao(client, db, sessao):
+    id = await criar(client)
+    await db.eventos.insert_many([login_ok(id, "198.51.100.7", dias=40),  # fora da janela de 30 dias
+                                  login_ok(id, "192.168.0.9")])  # login de dentro, não é externo
+    resp = await client.post(f"/api/mks/{id}/bloqueios", json={"ips": ["198.51.100.7"]})
+    assert resp.status_code == 200 and resp.json()["bloqueados"] == ["198.51.100.7"]

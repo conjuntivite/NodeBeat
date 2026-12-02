@@ -695,6 +695,12 @@ def create_app(db, r, settings) -> FastAPI:
         return (await store.get_conhecidos(db, id),
                 await store.contar_menos2(db, id, datetime.now(UTC) - timedelta(days=30)))
 
+    async def _logins_externos(id: str) -> list[dict]:
+        """campos dos logins de fora aceitos nos últimos 30 dias (o mesmo critério no bloqueio e no limpar)."""
+        ctx = painel.Ctx(settings.sede_redes, settings.ips_publicos_sede)
+        evs = await store.listar_eventos_periodo(db, datetime.now(UTC) - timedelta(days=30), id)
+        return [ev["campos"] for ev in evs if painel.categoria(ev, ctx) == ("acesso", "login_externo_ok")]
+
     @mks.get("/seguranca")
     async def lista_seguranca() -> list[dict]:
         out = []
@@ -722,7 +728,9 @@ def create_app(db, r, settings) -> FastAPI:
         s.setdefault("bloqueados", [])
         for a in s["achados"]:
             a.setdefault("comandos", [])
-            a["aplicada"] = await store.get_anterior(db, id, a["chave"]) is not None
+        # achado é sempre problema vivo; o que dá para desfazer é o corrigido que sumiu da leitura
+        vivos = {a["chave"] for a in s["achados"]}
+        s["corrigidas"] = [{"chave": c} for c in await store.get_anteriores(db, id) if c not in vivos]
         evs = await store.listar_eventos_periodo(db, datetime.now(UTC) - timedelta(hours=24), id)
         s["atacantes"], _ = ataques.agrupar(evs, {id: mk["nome"]},
                                             painel.Ctx(settings.sede_redes, settings.ips_publicos_sede))
@@ -732,7 +740,8 @@ def create_app(db, r, settings) -> FastAPI:
     async def bloquear_ips(id: str, body: BloqueioIn, user: dict = Depends(auth.admin_user)):
         mk = await _achar(id)
         _senha_rw(mk)
-        if not body.confirmar_winbox and await store.entrou_pelo_winbox(db, id, body.ips):
+        winbox = {c["ip"] for c in await _logins_externos(id) if c.get("via") == "winbox"}
+        if not body.confirmar_winbox and winbox & set(body.ips):
             return JSONResponse({"detalhe": _MSG_WINBOX}, status_code=409)
 
         def usar(api):
@@ -771,7 +780,8 @@ def create_app(db, r, settings) -> FastAPI:
                 raise HTTPException(409, _MSG_POLICY)
             return achado, seguranca.aplicar(api, achado, leitura)["anterior"]
         (achado, anterior), caminho = await _rw(mk, usar)
-        await store.set_anterior(db, id, chave, anterior)
+        if achado["tipo"] not in seguranca.SEM_DESFAZER:
+            await store.set_anterior(db, id, chave, anterior)
         revert = None
         if achado["tipo"] in seguranca.REDE:  # desarma por uma sessão nova, pelo mesmo caminho da correção
             try:
@@ -790,6 +800,8 @@ def create_app(db, r, settings) -> FastAPI:
     @mks.delete("/mks/{id}/correcoes/{chave:path}", status_code=204)
     async def desfazer_correcao(id: str, chave: str, user: dict = Depends(auth.admin_user)) -> Response:
         mk = await _achar(id)
+        if (tipo := chave.split(":", 1)[0]) in seguranca.SEM_DESFAZER:
+            raise HTTPException(409, f"{tipo} não tem desfazer")
         anterior = await store.get_anterior(db, id, chave)
         if anterior is None:
             raise HTTPException(409, "Nada a desfazer: essa correção não foi aplicada pelo NodeBeat")
@@ -808,10 +820,7 @@ def create_app(db, r, settings) -> FastAPI:
     async def limpar_invasao(id: str, body: LimparIn, user: dict = Depends(auth.admin_user)) -> dict:
         mk = await _achar(id)
         conhecidos, menos2 = await _contexto_seg(id)
-        ctx = painel.Ctx(settings.sede_redes, settings.ips_publicos_sede)
-        desde = datetime.now(UTC) - timedelta(days=30)
-        logins = [ev["campos"] for ev in await store.listar_eventos_periodo(db, desde, id)
-                  if painel.categoria(ev, ctx) == ("acesso", "login_externo_ok")]
+        logins = await _logins_externos(id)
         # quem entrou pelo Winbox pode ser o operador: nunca bloqueia calado, a tela pede confirmação
         winbox = list(dict.fromkeys(c["ip"] for c in logins if c.get("via") == "winbox"))
         entraram = [c["ip"] for c in logins if c["ip"] not in winbox]
@@ -833,7 +842,8 @@ def create_app(db, r, settings) -> FastAPI:
             return res
         res, _ = await _rw(mk, usar)
         for chave, anterior in res["anteriores"].items():
-            await store.set_anterior(db, id, chave, anterior)
+            if chave.split(":", 1)[0] not in seguranca.SEM_DESFAZER:
+                await store.set_anterior(db, id, chave, anterior)
         n, volta = len(res["feitos"]), res["voltaram"]
         texto = f"Limpeza de invasão: {n} {'item' if n == 1 else 'itens'}"
         if volta is None:

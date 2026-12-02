@@ -370,17 +370,17 @@ async def set_conhecido(db, mk_id: str, tipo: str, alvo: str | None, sim: bool) 
     await db.seguranca.update_one({"_id": mk_id}, {"$addToSet" if sim else "$pull": {"conhecidos": item}}, upsert=True)
 
 
-# anteriores em lista: a chave tem "." e "|" (arquivo, chave SSH), que não servem de nome de campo no Mongo
-async def get_anterior(db, mk_id: str, chave: str) -> dict | None:
+# anteriores: {hex(chave): anterior}; a chave tem "." e "$" possíveis, o hex vira nome de campo seguro e $set atômico
+async def get_anteriores(db, mk_id: str) -> dict[str, dict]:
     d = await db.seguranca.find_one({"_id": mk_id})
-    return next((a["anterior"] for a in (d or {}).get("anteriores", []) if a["chave"] == chave), None)
+    return {bytes.fromhex(k).decode(): v for k, v in (d or {}).get("anteriores", {}).items()}
+
+
+async def get_anterior(db, mk_id: str, chave: str) -> dict | None:
+    return (await get_anteriores(db, mk_id)).get(chave)
 
 
 async def set_anterior(db, mk_id: str, chave: str, anterior: dict | None) -> None:
-    await db.seguranca.update_one({"_id": mk_id}, {"$pull": {"anteriores": {"chave": chave}}}, upsert=True)
-    if anterior is not None:
-        await db.seguranca.update_one({"_id": mk_id}, {"$push": {"anteriores": {"chave": chave, "anterior": anterior}}})
-
-
-async def entrou_pelo_winbox(db, mk_id: str, ips: list[str]) -> bool:
-    return bool(await db.eventos.find_one({"mk_id": mk_id, "tipo": "login", "campos.via": "winbox", "campos.ip": {"$in": ips}}))
+    campo = "anteriores." + chave.encode().hex()
+    op = {"$unset": {campo: ""}} if anterior is None else {"$set": {campo: anterior}}
+    await db.seguranca.update_one({"_id": mk_id}, op, upsert=True)

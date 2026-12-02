@@ -222,6 +222,7 @@ _REMOVE = {"usuario": "/user", "chave_ssh": "/user/ssh-keys", "agendamento": "/s
 _GUARDA = {"agendamento": ("name", "start-date", "start-time", "interval", "policy", "on-event", "disabled", "comment"),
            "script": ("name", "policy", "dont-require-permissions", "source", "comment"),
            "dns_estatico": ("name", "address", "ttl", "disabled", "comment")}  # o que o desfazer recria
+SEM_DESFAZER = set(_REMOVE) - set(_GUARDA)  # usuario, chave_ssh, arquivo_export: removidos de vez
 _MESES = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
 

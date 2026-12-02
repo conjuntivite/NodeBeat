@@ -135,6 +135,12 @@ class MkIn(BaseModel):
     senha: str = ""
     senha_rw: str = ""  # senha do usuário nodebeat-rw (alterações); vazio = não mexe
     remover_rw: bool = False
+    provedor_manual: str = Field("", max_length=60)  # vazio = o da base de ASN pelo IP público
+
+    @field_validator("provedor_manual")
+    @classmethod
+    def _provedor(cls, v: str) -> str:
+        return v.strip()
 
     @field_validator("nome", "usuario")
     @classmethod
@@ -351,6 +357,9 @@ def create_app(db, r, settings) -> FastAPI:
             raise HTTPException(404, "MK não encontrada")
         return mk
 
+    def _provedor(mk: dict) -> str | None:
+        return mk.get("provedor_manual") or (geoip.provedor(mk["ip_publico"]) if mk.get("ip_publico") else None)
+
     async def _nome_livre(nome: str, ignorar: str | None = None) -> None:
         # ponytail: varre a coleção (dezenas de MKs); índice único com collation se crescer
         if any(m["nome"].casefold() == nome.casefold() and m["id"] != ignorar for m in await store.list_mks(db)):
@@ -377,7 +386,8 @@ def create_app(db, r, settings) -> FastAPI:
             linhas.append(({"id": mk["id"], "nome": mk["nome"], "status": s, "desde": (st or {}).get("desde"),
                             "cpu": (st or {}).get("cpu"), "mem": (st or {}).get("mem"),
                             "uptime": (st or {}).get("uptime"), "ifaces_ok": sum(ifaces.get(n) is True for n in vig),
-                            "ifaces_total": len(vig), "alertas": alertas, "versao": (st or {}).get("versao")},
+                            "ifaces_total": len(vig), "alertas": alertas, "versao": (st or {}).get("versao"),
+                            "provedor": _provedor(mk)},
                            s in FORA))
         linhas.sort(key=lambda x: (not x[1], not x[0]["alertas"], x[0]["nome"].casefold()))
         eng = await r.get("engine")
@@ -427,10 +437,11 @@ def create_app(db, r, settings) -> FastAPI:
     @mks.get("/mks/{id}")
     async def obter(id: str) -> dict:
         mk = await _achar(id)
-        tem_rw = bool(mk.get("senha_rw_cifrada"))
+        tem_rw, provedor = bool(mk.get("senha_rw_cifrada")), _provedor(mk)
         mk = {k: v for k, v in mk.items() if k in ("id", "nome", "ip_tunel", "ip_publico", "usuario", "sem_ipsec", "interna",
-                                                   "interfaces_vigiadas", "cert_sha256")}
-        mk["tem_rw"] = tem_rw
+                                                   "interfaces_vigiadas", "cert_sha256", "provedor_manual")}
+        mk["tem_rw"], mk["provedor"] = tem_rw, provedor
+        mk.setdefault("provedor_manual", "")
         mk["estado"] = (await history.load_states(r)).get(id)
         return mk
 
@@ -887,15 +898,25 @@ def create_app(db, r, settings) -> FastAPI:
             raise HTTPException(404, "Equipamento não encontrado")
         return eq
 
-    async def _linha(eq: dict, estado: dict | None, nomes: dict[str, str]) -> dict:
+    def _provedor_local(local: str, mks_: dict[str, dict]) -> str | None:
+        """O switch sai pela internet do local: a MK onde está ou os links da sede."""
+        if local != "sede":
+            return _provedor(mks_[local]) if local in mks_ else None
+        nomes = dict.fromkeys(filter(None, map(geoip.provedor, settings.ips_publicos_sede)))
+        return " / ".join(nomes) or None
+
+    async def _linha(eq: dict, estado: dict | None, mks_: dict[str, dict]) -> dict:
         portas = (estado or {}).get("portas") or {}
+        local = mks_.get(eq["local"])
         return {"id": eq["id"], "tipo": eq["tipo"], "nome": eq["nome"], "ip": eq["ip"], "local": eq["local"],
-                "local_nome": "Sede" if eq["local"] == "sede" else nomes.get(eq["local"], eq["local"]),
+                "local_nome": "Sede" if eq["local"] == "sede" else (local or {}).get("nome", eq["local"]),
+                # só os cadastrados: os achados na varredura da rede ficam sem provedor
+                "provedor": _provedor_local(eq["local"], mks_) if eq["origem"] == "manual" else None,
                 "origem": eq["origem"], "estado": estado, "portas_total": len(portas),
                 "portas_up": sum(p.get("up") is True for p in portas.values())}
 
-    async def _nomes_mks() -> dict[str, str]:
-        return {m["id"]: m["nome"] for m in await store.list_mks(db)}
+    async def _mks_por_id() -> dict[str, dict]:
+        return {m["id"]: m for m in await store.list_mks(db)}
 
     def _ip_ok(ip: str) -> str:
         try:
@@ -910,8 +931,8 @@ def create_app(db, r, settings) -> FastAPI:
 
     @mks.get("/equipamentos")
     async def listar_eqs(tipo: str | None = None) -> list[dict]:
-        estados, nomes = await history.load_eq_states(r), await _nomes_mks()
-        linhas = [await _linha(e, estados.get(e["id"]), nomes) for e in await store.listar_equipamentos(db, tipo)]
+        estados, mks_ = await history.load_eq_states(r), await _mks_por_id()
+        linhas = [await _linha(e, estados.get(e["id"]), mks_) for e in await store.listar_equipamentos(db, tipo)]
         linhas.sort(key=lambda x: (x["local"] != "sede", x["local_nome"].casefold(), x["nome"].casefold()))
         return linhas
 
@@ -942,7 +963,7 @@ def create_app(db, r, settings) -> FastAPI:
     async def obter_eq(id: str) -> dict:
         eq = await _eq(id)
         estado = (await history.load_eq_states(r)).get(id)
-        return await _linha(eq, estado, await _nomes_mks()) | {"uplinks": (estado or {}).get("uplinks") or {},
+        return await _linha(eq, estado, await _mks_por_id()) | {"uplinks": (estado or {}).get("uplinks") or {},
                                                                "unifi": await _unifi_eq(id, estado)}
 
     @mks.put("/equipamentos/{id}", status_code=204)

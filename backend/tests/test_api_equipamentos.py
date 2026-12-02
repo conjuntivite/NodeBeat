@@ -90,3 +90,21 @@ async def test_eventos_e_historico(client):
     assert (await client.get(f"/api/equipamentos/{id}/eventos")).json() == []
     assert (await client.get(f"/api/equipamentos/{id}/historico")).json() == []
     assert (await client.get(f"/api/equipamentos/{OUTRO}/eventos")).status_code == 404
+
+
+async def test_provedor_herdado_do_local(client, monkeypatch):
+    from nodebeat import geoip
+    monkeypatch.setattr(geoip, "provedor", {"8.8.4.4": "EXEMPLO NET", "1.1.1.1": "SEDE A", "9.9.9.9": "SEDE B"}.get)
+    monkeypatch.setattr(client._transport.app.state.settings, "ips_publicos_sede", ["1.1.1.1", "9.9.9.9", "1.1.1.1"])
+    na_mk = await _novo(client, local=await criar(client))
+    na_sede = await _novo(client, ip="10.0.0.6")
+    assert (await client.get(f"/api/equipamentos/{na_mk}")).json()["provedor"] == "EXEMPLO NET"
+    lista = {l["id"]: l["provedor"] for l in (await client.get("/api/equipamentos")).json()}
+    assert lista == {na_mk: "EXEMPLO NET", na_sede: "SEDE A / SEDE B"}
+
+
+async def test_descoberto_fica_sem_provedor(client, db, monkeypatch):
+    from nodebeat import geoip
+    monkeypatch.setattr(geoip, "provedor", {"8.8.4.4": "EXEMPLO NET"}.get)
+    id = await store.upsert_descoberto(db, "switch", await criar(client), "10.0.0.9", "achado")
+    assert (await client.get(f"/api/equipamentos/{id}")).json()["provedor"] is None

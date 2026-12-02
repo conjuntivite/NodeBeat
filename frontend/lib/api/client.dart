@@ -25,8 +25,12 @@ class MkRow {
         ifacesOk = j['ifaces_ok'],
         ifacesTotal = j['ifaces_total'],
         alertas = List<String>.from(j['alertas']),
-        versao = j['versao'];
+        versao = j['versao'],
+        provedor = j['provedor'];
   final String id, nome;
+
+  /// Provedor de internet: o digitado no cadastro ou o dono do IP público; null sem IP público.
+  final String? provedor;
 
   /// no_ar | offline | vpn_caiu | erro_acesso | reiniciando | aguardando
   final String status;
@@ -94,6 +98,7 @@ class Equipamento {
         local = j['local'],
         localNome = j['local_nome'],
         origem = j['origem'],
+        provedor = j['provedor'],
         estado = j['estado'] as Map<String, dynamic>?,
         portasTotal = j['portas_total'] ?? 0,
         portasUp = j['portas_up'] ?? 0,
@@ -102,7 +107,8 @@ class Equipamento {
         unifi = j['unifi'] is Map ? UnifiSwitch.fromJson(Map<String, dynamic>.from(j['unifi'])) : null;
   final String id, tipo, nome, ip;
   final UnifiSwitch? unifi;
-  final String? local, localNome, origem;
+  /// Provedor do local (MK ou sede); só nos cadastrados à mão.
+  final String? local, localNome, origem, provedor;
   final Map<String, dynamic>? estado;
   final int portasTotal, portasUp;
   final List<PortaVista> portas;
@@ -200,8 +206,11 @@ class MkDetail {
         interfacesVigiadas = List<String>.from(j['interfaces_vigiadas'] ?? []),
         certSha256 = j['cert_sha256'],
         temRw = j['tem_rw'] == true,
+        provedor = j['provedor'],
+        provedorManual = j['provedor_manual'] ?? '',
         estado = j['estado'] == null ? null : MkEstado.fromJson(j['estado']);
-  final String id, nome, ipTunel, ipPublico, usuario;
+  final String id, nome, ipTunel, ipPublico, usuario, provedorManual;
+  final String? provedor;
   final bool semIpsec, interna, temRw;
   final List<String> interfacesVigiadas;
   final String? certSha256;
@@ -209,8 +218,8 @@ class MkDetail {
 }
 
 class MkInput {
-  MkInput({required this.nome, required this.ipTunel, required this.ipPublico, required this.usuario, this.semIpsec = false, this.interna = false, this.senha, this.senhaRw, this.removerRw = false});
-  final String nome, ipTunel, ipPublico, usuario;
+  MkInput({required this.nome, required this.ipTunel, required this.ipPublico, required this.usuario, this.semIpsec = false, this.interna = false, this.senha, this.senhaRw, this.removerRw = false, this.provedorManual = ''});
+  final String nome, ipTunel, ipPublico, usuario, provedorManual;
   final bool semIpsec, interna, removerRw;
 
   /// null/vazio = manter a senha de alterações (nodebeat-rw).
@@ -220,6 +229,7 @@ class MkInput {
   final String? senha;
   Map<String, dynamic> toJson() => {
         'nome': nome, 'ip_tunel': ipTunel, 'ip_publico': ipPublico, 'usuario': usuario, 'sem_ipsec': semIpsec, 'interna': interna,
+        'provedor_manual': provedorManual,
         if (senha != null) 'senha': senha,
         if (senhaRw != null) 'senha_rw': senhaRw,
         if (removerRw) 'remover_rw': true,

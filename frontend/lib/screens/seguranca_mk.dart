@@ -61,9 +61,10 @@ class _SegurancaMkScreenState extends State<SegurancaMkScreen> {
     required Future<void> Function() acao,
     ({String texto, bool ruim})? Function()? depois,
   }) async {
-    if (!await confirmar(context, titulo: titulo, corpo: corpo, rotulo: rotulo, acao: acao) || !mounted) return;
-    setState(() => _aviso = depois?.call());
-    await _load();
+    final ok = await confirmar(context, titulo: titulo, corpo: corpo, rotulo: rotulo, acao: acao);
+    if (!mounted) return;
+    if (ok) setState(() => _aviso = depois?.call());
+    await _load(); // mesmo cancelado depois de um erro: a MK pode ter mudado em parte
   }
 
   Widget _texto(String s) => Text(s, style: TradeType.bodyMd.copyWith(color: tokensOf(context).fgPrimary));
@@ -119,12 +120,13 @@ class _SegurancaMkScreenState extends State<SegurancaMkScreen> {
   Future<void> _bloquear() async {
     if (await confirmarBloqueio(context, widget.api, mkId: widget.id, mkNome: _nome, ips: _selecionados.toList())) {
       _selecionados.clear();
-      await _load();
     }
+    await _load();
   }
 
   Future<void> _limpar(SegurancaMk s) async {
-    if (await abrirLimpeza(context, widget.api, mkId: widget.id, mkNome: _nome, seg: s)) await _load();
+    await abrirLimpeza(context, widget.api, mkId: widget.id, mkNome: _nome, seg: s);
+    await _load();
   }
 
   @override
@@ -216,7 +218,7 @@ class _SegurancaMkScreenState extends State<SegurancaMkScreen> {
 
   Widget _corrigidas(TradeTokens t, SegurancaMk s, bool admin) {
     // sem leitura confiável da MK, desfazer seria às cegas
-    final podeDesfazer = admin && s.estado != 'desconhecido' && !(s.erro != null && s.achados.isEmpty);
+    final podeDesfazer = admin && s.estado != 'desconhecido' && s.erro == null; // erro: achados velhos
     return TradeCard(
       titulo: 'Corrigidas pelo NodeBeat',
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

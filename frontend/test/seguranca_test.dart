@@ -175,6 +175,7 @@ void main() {
     expect(y[0] < y[1] && y[1] < y[2], true);
     expect(find.descendant(of: dialogo, matching: find.text('Sem drop final no input vindo da WAN')), findsNothing);
     expect(find.descendant(of: dialogo, matching: find.text('/cmd usuario:usr_x')), findsOneWidget);
+    expect(find.descendant(of: dialogo, matching: find.text(msgBloqueioLimpeza)), findsOneWidget); // o bloqueio que vai junto
     await _toque(t, find.descendant(of: dialogo, matching: find.text('SSH aberto para a internet')));
     await _toque(t, find.descendant(of: dialogo, matching: find.text('Chave SSH desconhecida: admin|i49-builtin-test|2048')));
     await _toque(t, _noDialogo('Limpar'));
@@ -269,6 +270,48 @@ void main() {
     await _detalhe(t, s);
     expect(find.text('Desfazer'), findsNothing);
     expect(find.textContaining('API sem resposta'), findsOneWidget);
+  });
+
+  testWidgets('Desfazer some quando a última leitura falhou, mesmo com achados velhos', (t) async {
+    final s = _Srv(_seg(corrigidas: ['dns_aberto'], erro: 'API sem resposta (timeout)'));
+    await _detalhe(t, s);
+    expect(find.text('Sem drop final no input vindo da WAN'), findsOneWidget); // achados da leitura anterior
+    expect(find.text('dns_aberto'), findsOneWidget);
+    expect(find.text('Desfazer'), findsNothing);
+  });
+
+  testWidgets('limpar sem nada feito diz Nada foi feito', (t) async {
+    final s = _Srv(_seg())
+      ..responder = (r) => _res({'feitos': [], 'voltaram': [], 'falhas': [], 'bloqueados': [], 'recusados': [], 'pedem_confirmacao': []});
+    await _detalhe(t, s);
+    await _toque(t, find.text('Limpar invasão (prévia)'));
+    await _toque(t, _noDialogo('Limpar'));
+    expect(find.text('Nada foi feito.'), findsOneWidget);
+    expect(find.text('Nada voltou na releitura.'), findsNothing);
+  });
+
+  testWidgets('fechar um diálogo de escrita depois de erro recarrega a tela', (t) async {
+    final s = _Srv(_seg())..responder = (r) => _res({'detalhe': 'A conexão caiu no meio da alteração'}, 502);
+    await _detalhe(t, s);
+    int leituras() => s.reqs.where((r) => r.method == 'GET' && r.url.path == '/api/mks/m1/seguranca').length;
+    final antes = leituras();
+    await _toque(t, _botao('Sem drop final no input vindo da WAN', 'Corrigir'));
+    await _toque(t, _noDialogo('Corrigir'));
+    s.seg = _seg(achados: [_achado('ssh', 'SSH aberto para a internet', gravidade: 'exposicao')]); // aplicou em parte
+    await _toque(t, _noDialogo('Cancelar'));
+    expect(leituras(), antes + 1);
+    expect(find.text('Sem drop final no input vindo da WAN'), findsNothing);
+  });
+
+  testWidgets('confirmarBloqueio não fecha com clique fora', (t) async {
+    final s = _Srv(_seg());
+    await _detalhe(t, s);
+    await _toque(t, find.byKey(const ValueKey('atacante-198.51.100.7')));
+    await _toque(t, find.text('Bloquear selecionados'));
+    await t.tapAt(const Offset(5, 5));
+    await t.pump();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(s.escritas, isEmpty);
   });
 
   testWidgets('erro detalhe do servidor aparece no diálogo', (t) async {

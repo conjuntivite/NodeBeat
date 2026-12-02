@@ -15,6 +15,7 @@ Future<bool> confirmarBloqueio(
 }) async {
   final ok = await showDialog<bool>(
     context: context,
+    barrierDismissible: false, // fechar no meio do envio esconderia o resultado
     builder: (_) => _Bloqueio(api: api, mkId: mkId, mkNome: mkNome, ips: ips),
   );
   return ok == true;
@@ -70,7 +71,9 @@ class _BloqueioState extends State<_Bloqueio> {
     final fechar = r == null
         ? null
         : TextButton(onPressed: () => Navigator.of(context).pop(r.bloqueados.isNotEmpty), child: const Text('Fechar'));
-    return AlertDialog(
+    return PopScope(
+      canPop: !_enviando,
+      child: AlertDialog(
       title: Text(_winbox ? 'Sou eu?' : 'Bloquear em ${widget.mkNome}?'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
@@ -109,6 +112,7 @@ class _BloqueioState extends State<_Bloqueio> {
           FilledButton(onPressed: _enviando ? null : _enviar, child: const Text('Bloquear')),
         ],
       ],
+    ),
     );
   }
 }

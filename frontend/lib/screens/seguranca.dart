@@ -12,6 +12,9 @@ import '../widgets/shell.dart';
 export 'seguranca_mk.dart';
 
 const msgPolicy = "Rode de novo o script 'permitir alterações' nesta MK"; // o 409 da Task 6
+// o POST /limpar bloqueia junto quem entrou de fora (api.py, _logins_externos)
+const msgBloqueioLimpeza = 'Também bloqueia na MK os IPs que entraram com sucesso nos últimos 30 dias, '
+    'menos os do Winbox, que o NodeBeat pergunta um por um.';
 const _ordemLimpeza = ['agendamento', 'script', 'ssh', 'usuario', 'chave_ssh', 'arquivo_export', 'dns_estatico'];
 
 /// Pílula do estado: Invadida em negative, Exposta em warning, OK em positive.
@@ -110,14 +113,13 @@ class _ConfirmacaoState extends State<_Confirmacao> {
 }
 
 /// "Limpar invasão": prévia (itens na ORDEM_LIMPEZA, marcados e desmarcáveis, com os comandos),
-/// envio só dos marcados e o resultado. Devolve true se chegou a limpar (a tela recarrega).
-Future<bool> abrirLimpeza(BuildContext context, ApiClient api, {required String mkId, required String mkNome, required SegurancaMk seg}) async =>
-    await showDialog<bool>(
+/// envio só dos marcados e o resultado. Quem abre recarrega ao fechar, dê certo ou não.
+Future<void> abrirLimpeza(BuildContext context, ApiClient api, {required String mkId, required String mkNome, required SegurancaMk seg}) =>
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _Limpeza(api: api, mkId: mkId, mkNome: mkNome, seg: seg),
-    ) ==
-    true;
+    );
 
 class _Limpeza extends StatefulWidget {
   const _Limpeza({required this.api, required this.mkId, required this.mkNome, required this.seg});
@@ -151,7 +153,7 @@ class _LimpezaState extends State<_Limpeza> {
     } catch (e) {
       if (!mounted) return;
       if (e is ApiError && e.status == 401) {
-        Navigator.of(context).pop(false);
+        Navigator.of(context).pop();
         sessionExpired(context, e);
         return;
       }
@@ -181,9 +183,9 @@ class _LimpezaState extends State<_Limpeza> {
           ),
         ),
         actions: r != null
-            ? [TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Fechar'))]
+            ? [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Fechar'))]
             : [
-                TextButton(onPressed: _enviando ? null : () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
+                TextButton(onPressed: _enviando ? null : () => Navigator.of(context).pop(), child: const Text('Cancelar')),
                 FilledButton(onPressed: _enviando || _marcadas.isEmpty ? null : _limpar, child: const Text('Limpar')),
               ],
       ),
@@ -195,6 +197,10 @@ class _LimpezaState extends State<_Limpeza> {
         if (_itens.isNotEmpty)
           Text('Nesta ordem, o NodeBeat roda na MK os comandos dos itens marcados. Depois espera 5 s e relê a MK.',
               style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
+        Padding(
+          padding: EdgeInsets.only(top: t.space2),
+          child: Text(msgBloqueioLimpeza, style: TradeType.bodySm.copyWith(color: t.warning)),
+        ),
         for (final a in _itens)
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
@@ -228,6 +234,7 @@ class _LimpezaState extends State<_Limpeza> {
         for (final c in voltaram) Text('${_titulo(c)}: a invasão voltou', style: ruim),
         if (voltaram.isEmpty && r.feitos.isNotEmpty)
           Text('Nada voltou na releitura.', style: texto.copyWith(color: t.positive)),
+        if (voltaram.isEmpty && r.feitos.isEmpty && r.falhas.isEmpty) Text('Nada foi feito.', style: texto),
       ],
       for (final f in r.falhas)
         if (f.chave != 'releitura') Text('Falhou ${_titulo(f.chave)}: ${f.detalhe}', style: ruim),
@@ -293,7 +300,8 @@ class _SegurancaScreenState extends State<SegurancaScreen> with Carrega<Seguranc
     try {
       final seg = await widget.api.seguranca(m.mkId);
       if (!mounted) return;
-      if (await abrirLimpeza(context, widget.api, mkId: m.mkId, mkNome: m.nome, seg: seg)) carregar();
+      await abrirLimpeza(context, widget.api, mkId: m.mkId, mkNome: m.nome, seg: seg);
+      carregar();
     } catch (e) {
       if (mounted && !sessionExpired(context, e)) setState(() => _aviso = errorText(e));
     }

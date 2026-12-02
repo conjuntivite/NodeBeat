@@ -149,9 +149,9 @@ def _expandir(entrada) -> list[str]:
     try:
         if "-" in entrada:
             a, b = (ipaddress.ip_address(x.strip()) for x in entrada.split("-", 1))
-            return [str(n) for n in ipaddress.summarize_address_range(a, b)]
+            return [str(n) for n in ipaddress.summarize_address_range(*sorted((a, b)))]  # faixa invertida: troca as pontas
         ipaddress.ip_network(entrada, strict=False)
-    except ValueError:  # malformada (RouterOS nao a aceitaria): nao da para saber o que cobre, ignora
+    except (ValueError, TypeError):  # malformada (ou faixa v4-v6 misturada) (RouterOS nao a aceitaria): nao da para saber o que cobre, ignora
         return []
     return [entrada]
 

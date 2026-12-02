@@ -271,3 +271,12 @@ def test_protegidos_faixa_malformada_e_sem_address():
     assert seguranca.motivo_recusa("203.0.113.10", p) is None
     assert seguranca.motivo_recusa("198.51.100.5", p) is None
     assert seguranca.bloqueados(l) == set()
+
+
+def test_protegidos_faixa_mista_e_invertida():
+    class S:
+        ips_publicos_sede = ["203.0.113.1-2001:db8::1", "203.0.113.9-203.0.113.1"]
+        ip_origem = None
+    p = seguranca.protegidos(leitura(), S, None)
+    assert seguranca.motivo_recusa("203.0.113.5", p) == "IP protegido (sede/NodeBeat/MK)"
+    assert seguranca.motivo_recusa("203.0.113.10", p) is None

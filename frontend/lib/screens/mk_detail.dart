@@ -310,6 +310,7 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
           else
             metric('Acesso', 'IP público (sem IPsec)'),
           if (!mk.interna) metric('IP público', mk.ipPublico, copiavel: true),
+          if (mk.provedor != null) metric('Provedor', mk.provedor!),
           metric('Usuário', mk.usuario),
         ]),
         SizedBox(height: t.space6),

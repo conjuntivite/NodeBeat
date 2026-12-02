@@ -526,3 +526,32 @@ async def test_mk_da_rede_da_sede_exige_ip_privado(client):
     assert resp.status_code == 422 and "ip_tunel" in resp.text
     resp = await client.post("/api/mks", json={**MK, "interna": True, "ip_tunel": ""})
     assert resp.status_code == 422 and "ip_tunel" in resp.text
+
+
+@pytest.fixture
+def provedores(monkeypatch):
+    from nodebeat import geoip
+    monkeypatch.setattr(geoip, "provedor", {"8.8.4.4": "EXEMPLO NET TELECOM"}.get)
+
+
+async def test_provedor_pelo_ip_publico(client, provedores):
+    id = await criar(client)
+    body = (await client.get(f"/api/mks/{id}")).json()
+    assert (body["provedor"], body["provedor_manual"]) == ("EXEMPLO NET TELECOM", "")
+    assert (await client.get("/api/status")).json()["mks"][0]["provedor"] == "EXEMPLO NET TELECOM"
+
+
+async def test_provedor_manual_vence_o_automatico(client, provedores):
+    id = await criar(client, provedor_manual="  Exemplonet ")
+    body = (await client.get(f"/api/mks/{id}")).json()
+    assert (body["provedor"], body["provedor_manual"]) == ("Exemplonet", "Exemplonet")
+    assert (await client.get("/api/status")).json()["mks"][0]["provedor"] == "Exemplonet"
+
+
+async def test_provedor_sem_ip_publico_e_nulo(client, provedores):
+    id = await criar(client, ip_publico="")
+    assert (await client.get(f"/api/mks/{id}")).json()["provedor"] is None
+
+
+async def test_provedor_manual_longo_rejeitado(client):
+    assert (await client.post("/api/mks", json={**MK, "provedor_manual": "x" * 61})).status_code == 422

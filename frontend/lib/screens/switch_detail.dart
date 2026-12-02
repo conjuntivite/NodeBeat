@@ -145,6 +145,7 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
           : [
               eq.ip,
               eq.localNome ?? 'Sem local',
+              if (eq.provedor != null) 'Internet ${eq.provedor}',
               if (eq.estado?['detalhe'] != null) '${eq.estado!['detalhe']}',
               if (eq.unifi?.firmware != null) 'Firmware ${eq.unifi!.firmware}${eq.unifi!.atualizacao ? ' · atualização disponível' : ''}',
             ].join(' · '),

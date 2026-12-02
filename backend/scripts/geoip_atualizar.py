@@ -2,6 +2,7 @@
 
 Fontes:
 - Faixas: DB-IP "IP to Country Lite" (CC-BY 4.0, https://db-ip.com) — so IPv4.
+- Provedores: DB-IP "IP to ASN Lite" (CC-BY 4.0) — so faixas IPv4 do Brasil (onde ficam as MKs).
 - Centroides: albertyw/avenews average-latitude-longitude-countries.csv (derivado do Google DSPL countries.csv).
 - Nomes pt-BR: Unicode CLDR (cldr-json, localenames pt).
 Uso: python scripts/geoip_atualizar.py [AAAA-MM]
@@ -12,12 +13,14 @@ import io
 import ipaddress
 import json
 import sys
+from bisect import bisect_right
 import urllib.request
 from datetime import date
 from pathlib import Path
 
 DADOS = Path(__file__).resolve().parent.parent / "nodebeat" / "dados"
 DBIP = "https://download.db-ip.com/free/dbip-country-lite-{}.csv.gz"
+DBIP_ASN = "https://download.db-ip.com/free/dbip-asn-lite-{}.csv.gz"
 CENTROIDES = "https://raw.githubusercontent.com/albertyw/avenews/master/old/data/average-latitude-longitude-countries.csv"
 CLDR = "https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/pt/territories.json"
 
@@ -35,12 +38,29 @@ def baixar(url: str) -> bytes:
         return r.read()
 
 
-def faixas(mes: str) -> bytes:
+def faixas(mes: str, url: str = DBIP) -> bytes:
     try:
-        return baixar(DBIP.format(mes))
+        return baixar(url.format(mes))
     except Exception:  # mês ainda não publicado: tenta o anterior
         a, m = map(int, mes.split("-"))
-        return baixar(DBIP.format(f"{a - (m == 1)}-{(m - 2) % 12 + 1:02d}"))
+        return baixar(url.format(f"{a - (m == 1)}-{(m - 2) % 12 + 1:02d}"))
+
+
+def provedores(mes: str, paises: list[tuple[int, int, str]]) -> None:
+    """geoip-asn.csv.gz: inicio, fim, nome do dono — so faixas cujo inicio cai no Brasil."""
+    inicios = [l[0] for l in paises]
+    saida = []
+    for ini, fim, _asn, nome in csv.reader(io.StringIO(gzip.decompress(faixas(mes, DBIP_ASN)).decode())):
+        if ":" in ini:
+            continue
+        n = int(ipaddress.ip_address(ini))
+        i = bisect_right(inicios, n) - 1
+        if i >= 0 and n <= paises[i][1] and paises[i][2] == "BR":
+            saida.append((n, int(ipaddress.ip_address(fim)), nome))
+    saida.sort()
+    with gzip.open(DADOS / "geoip-asn.csv.gz", "wt", newline="", encoding="utf-8", compresslevel=9) as f:
+        csv.writer(f).writerows(saida)
+    print(len(saida), "faixas de provedor (BR)")
 
 
 def main() -> None:
@@ -55,6 +75,7 @@ def main() -> None:
     DADOS.mkdir(parents=True, exist_ok=True)
     with gzip.open(DADOS / "geoip-pais.csv.gz", "wt", newline="", compresslevel=9) as f:
         csv.writer(f).writerows(linhas)
+    provedores(mes, linhas)
 
     nomes = json.loads(baixar(CLDR))["main"]["pt"]["localeDisplayNames"]["territories"]
     cent = {r[0]: (r[2], r[3]) for r in csv.reader(io.StringIO(baixar(CENTROIDES).decode()))

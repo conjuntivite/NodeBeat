@@ -123,9 +123,9 @@ Limites e cuidados:
 - A tela considera "leitura do switch antiga" após 30 min (limite fixo na tela, não acompanha `NODEBEAT_SWITCH_S`). Em "Sem resposta SNMP", a hora mostrada é a da última leitura boa.
 - O mapa se atualiza sozinho a cada 30 s.
 
-## Mapa de ataques (base de países)
+## Bases de IP (país e provedor)
 
-O mapa de ataques localiza o país de cada IP com a base offline DB-IP "IP to Country Lite", guardada no repositório em `backend/nodebeat/dados/` (`geoip-pais.csv.gz` e `paises.csv`). A DB-IP publica uma versão nova por mês; atualize uma vez por mês:
+O mapa de ataques localiza o país de cada IP com a base offline DB-IP "IP to Country Lite". O provedor de internet das MKs (e dos switches cadastrados, pelo local) vem da DB-IP "IP to ASN Lite", só com as faixas do Brasil; quando o nome registrado não é o comercial, preencha **Provedor de internet** no cadastro da MK. As duas ficam no repositório em `backend/nodebeat/dados/` (`geoip-pais.csv.gz`, `paises.csv` e `geoip-asn.csv.gz`). A DB-IP publica uma versão nova por mês; atualize uma vez por mês:
 
 1. Em `backend/`, rode `python scripts/geoip_atualizar.py` (opcional: `AAAA-MM` para um mês específico).
 2. Commite os arquivos alterados em `backend/nodebeat/dados/*`.

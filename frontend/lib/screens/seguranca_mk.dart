@@ -25,6 +25,7 @@ class SegurancaMkScreen extends StatefulWidget {
 class _SegurancaMkScreenState extends State<SegurancaMkScreen> {
   SegurancaMk? _seg;
   String _nome = 'MK';
+  String _ip = ''; // IP público, para o aviso do Winbox
   String? _erro;
   ({String texto, bool ruim})? _aviso; // resultado da última ação
   final _selecionados = <String>{};
@@ -33,7 +34,12 @@ class _SegurancaMkScreenState extends State<SegurancaMkScreen> {
   void initState() {
     super.initState();
     widget.api.mk(widget.id).then((m) {
-      if (mounted) setState(() => _nome = m.nome);
+      if (mounted) {
+        setState(() {
+          _nome = m.nome;
+          _ip = m.ipPublico;
+        });
+      }
     }, onError: (_) {}); // só o nome: a tela funciona sem ele
     _load();
   }
@@ -79,7 +85,14 @@ class _SegurancaMkScreenState extends State<SegurancaMkScreen> {
     String? revert;
     _acao(
       titulo: 'Corrigir: ${a.titulo}',
-      corpo: [_rodaNaMk(a.comandos)],
+      corpo: [
+        if (a.tipo == 'winbox_porta') ...[
+          Text('Atenção: muda a porta do Winbox para 18291. Depois disso, use ${_ip.isEmpty ? 'o IP da MK' : _ip}:18291 no Winbox.',
+              style: TradeType.bodyMd.copyWith(color: tokensOf(context).negative, fontWeight: FontWeight.w600)),
+          SizedBox(height: tokensOf(context).space3),
+        ],
+        _rodaNaMk(a.comandos),
+      ],
       rotulo: 'Corrigir',
       acao: () async => revert = await widget.api.aplicarCorrecao(widget.id, a.chave),
       depois: () => revert == 'pendente' ? (texto: _avisoPendente, ruim: false) : null,

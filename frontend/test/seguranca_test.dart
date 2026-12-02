@@ -234,6 +234,20 @@ void main() {
     expect(find.text('Web (www) aberto para a internet'), findsNothing);
   });
 
+  testWidgets('corrigir winbox_porta mostra aviso forte com o IP e a porta nova', (t) async {
+    const aviso = 'Atenção: muda a porta do Winbox para 18291. Depois disso, use 198.51.100.20:18291 no Winbox.';
+    final s = _Srv(_seg(achados: [
+      _achado('winbox_porta', 'Opcional: Winbox na porta padrão 8291', gravidade: 'exposicao'),
+      _achado('drop_final', 'Sem drop final no input vindo da WAN', gravidade: 'exposicao'),
+    ]));
+    await _detalhe(t, s);
+    await _toque(t, _botao('Sem drop final no input vindo da WAN', 'Corrigir'));
+    expect(find.text(aviso), findsNothing);
+    await _toque(t, find.text('Cancelar'));
+    await _toque(t, _botao('Opcional: Winbox na porta padrão 8291', 'Corrigir'));
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(aviso)), findsOneWidget);
+  });
+
   testWidgets('correção com rede pendente mostra o aviso de 5 min', (t) async {
     final s = _Srv(_seg())..responder = (r) => _res({'ok': true, 'revert': 'pendente'});
     await _detalhe(t, s);

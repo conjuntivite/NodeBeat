@@ -280,3 +280,286 @@ def test_protegidos_faixa_mista_e_invertida():
     p = seguranca.protegidos(leitura(), S, None)
     assert seguranca.motivo_recusa("203.0.113.5", p) == "IP protegido (sede/NodeBeat/MK)"
     assert seguranca.motivo_recusa("203.0.113.10", p) is None
+
+
+# --- Task 4: correcoes, limpeza de invasao e rede de seguranca ---
+
+WAN = "pppoe-out1"
+DROP = "nodebeat-sec:drop_final"
+RELOGIO_V6 = {"time": "10:00:00", "date": "dec/02/2026"}
+
+
+class EscritaApi(GravaApi):
+    """Grava add/remove/set; prints vem de `respostas` (estaticos) e comandos em `falhas` levantam."""
+
+    def __init__(self, respostas=None, falhas=None):
+        super().__init__({"/system/clock/print": [RELOGIO_V6], **(respostas or {})})
+        self.falhas = falhas or {}
+
+    def __call__(self, cmd, **kw):
+        if cmd.endswith("/set"):
+            self.chamadas.append((cmd, kw))
+        return super().__call__(cmd, **kw)
+
+
+def mk_wan(**kw) -> dict:
+    return leitura(routes=[rota(gw=WAN)], interfaces=[{"name": WAN}],
+                   services=[{"name": "winbox", "disabled": False, "address": "", "port": 18291}],
+                   ipsec_peers=[{"name": "sede", "address": "203.0.113.1/32"}], **kw)
+
+
+def recusa(f, *args):
+    try:
+        f(*args)
+    except ValueError:
+        return True
+    return False
+
+
+def test_drop_final_ordem_e_winbox_sempre_aberto():
+    pares = seguranca.comandos({"tipo": "drop_final", "chave": "drop_final"}, mk_wan())
+    assert {c for c, _ in pares} == {"/ip/firewall/filter/add"}
+    regras = [kw for _, kw in pares]
+    base = {"chain": "input", "action": "accept"}
+    assert regras == [
+        {**base, "connection-state": "established,related", "comment": DROP},
+        {**base, "in-interface": "!" + WAN, "comment": DROP},
+        {**base, "protocol": "udp", "dst-port": "500,4500", "src-address": "203.0.113.1", "comment": DROP},
+        {**base, "protocol": "ipsec-esp", "src-address": "203.0.113.1", "comment": DROP},
+        {**base, "ipsec-policy": "in,ipsec", "comment": DROP},
+        {**base, "protocol": "tcp", "dst-port": "18291", "comment": DROP},
+        {**base, "protocol": "tcp", "dst-port": "8729", "src-address-list": "nodebeat-sede", "comment": DROP},
+        {**base, "protocol": "udp", "dst-port": "68", "in-interface": WAN, "comment": DROP},
+        {**base, "protocol": "icmp", "comment": DROP},
+        {"chain": "input", "action": "drop", "in-interface": WAN, "comment": DROP}]
+    # o unico drop e o ultimo, e o Winbox e aceito antes dele de qualquer origem
+    assert [r["action"] for r in regras].count("drop") == 1
+    assert not any(k.startswith("src") for k in regras[5])
+    assert "place-before" not in str(regras)  # no fim do input
+
+
+def test_drop_final_peer_por_dominio_aceita_ike_de_qualquer_origem():
+    l = mk_wan()
+    l["ipsec_peers"] = [{"name": "sede", "address": "vpn.example.com"}, {"name": "off", "address": "198.51.100.1", "disabled": True}]
+    regras = [kw for _, kw in seguranca.comandos({"tipo": "drop_final", "chave": "drop_final"}, l)]
+    ike = [r for r in regras if r.get("dst-port") == "500,4500" or r.get("protocol") == "ipsec-esp"]
+    assert len(ike) == 2 and not any("src-address" in r for r in ike)  # nunca corta o tunel por nao saber o IP do peer
+
+
+def test_drop_final_comandos_v6_compativeis():
+    for tipo in ("drop_final", "dns_aberto", "snmp", "winbox_porta"):
+        for _, kw in seguranca.comandos({"tipo": tipo, "chave": tipo}, mk_wan()):
+            assert "untracked" not in str(kw), tipo
+
+
+def test_rede_sem_wan_unica_recusa():
+    l = leitura(routes=[rota("198.51.100.1"), rota("203.0.113.1")])
+    for tipo in ("drop_final", "dns_aberto", "snmp"):
+        assert recusa(seguranca.comandos, {"tipo": tipo, "chave": tipo}, l), tipo
+
+
+def test_dns_e_snmp_dropam_so_na_wan_fora_do_tunel():
+    dns = [kw for _, kw in seguranca.comandos({"tipo": "dns_aberto", "chave": "dns_aberto"}, mk_wan())]
+    snmp = [kw for _, kw in seguranca.comandos({"tipo": "snmp", "chave": "snmp"}, mk_wan())]
+    regra = {"chain": "input", "action": "drop", "in-interface": WAN, "ipsec-policy": "in,none"}
+    assert dns == [{**regra, "protocol": "udp", "dst-port": "53", "comment": "nodebeat-sec:dns_aberto"},
+                   {**regra, "protocol": "tcp", "dst-port": "53", "comment": "nodebeat-sec:dns_aberto"}]
+    assert snmp == [{**regra, "protocol": "udp", "dst-port": "161", "comment": "nodebeat-sec:snmp"}]
+
+
+def test_como_texto():
+    assert seguranca.como_texto([("/user/remove", {"find": {"name": "svc"}})]) == ['/user remove [find name="svc"]']
+    assert seguranca.como_texto([("/ip/firewall/filter/add", {"chain": "input", "action": "drop", "in-interface": WAN,
+                                                               "comment": DROP})]) == [
+        "/ip firewall filter add chain=input action=drop in-interface=pppoe-out1 comment=nodebeat-sec:drop_final"]
+    assert seguranca.como_texto([("/ip/service/set", {"find": {"name": "ssh"}, "disabled": True})]) == [
+        '/ip service set [find name="ssh"] disabled=yes']
+    assert seguranca.como_texto([("/user/remove", {"find": {"name": 'a"$b'}})]) == ['/user remove [find name="a\\"\\$b"]']
+    assert seguranca.como_texto([("/user/remove", {"find": {"name": 'a"'}})]) == ['/user remove [find name="a\\""]']
+
+
+def test_aplicar_rede_arma_antes():
+    api = EscritaApi()
+    r = seguranca.aplicar(api, {"tipo": "drop_final", "chave": "drop_final", "corrigivel": True}, mk_wan())
+    cmds = [c for c, _ in api.chamadas]
+    assert cmds[0] == "/system/scheduler/add"
+    assert cmds[1:] == ["/ip/firewall/filter/add"] * 10
+    assert "/system/scheduler/remove" not in cmds  # quem desarma e a API, depois de confirmar que a MK responde
+    assert r == {"anterior": {}}
+
+
+def test_aplicar_rede_nao_escreve_se_nao_armar():
+    api = EscritaApi(falhas={"/system/scheduler/add": TrapError("sem permissao")})
+    try:
+        seguranca.aplicar(api, {"tipo": "drop_final", "chave": "drop_final", "corrigivel": True}, mk_wan())
+        assert False
+    except TrapError:
+        pass
+    assert [c for c, _ in api.chamadas] == ["/system/scheduler/add"]
+
+
+def test_armar_revert_v6_horario_e_script_exato():
+    api = EscritaApi()
+    seguranca.armar_revert(api, "drop_final")
+    assert api.chamadas == [("/system/scheduler/add", {
+        "name": "nodebeat-sec-revert-drop_final", "start-date": "dec/02/2026", "start-time": "10:05:00",
+        "interval": "5m", "policy": "read,write",
+        "on-event": '/ip firewall filter remove [find comment="nodebeat-sec:drop_final"]; '
+                    '/system scheduler remove [find name="nodebeat-sec-revert-drop_final"]'})]
+
+
+def test_armar_revert_v7_e_virada_de_dia_mes_ano():
+    for relogio, data, hora in (({"time": "10:00:00", "date": "2026-12-02"}, "2026-12-02", "10:05:00"),
+                                ({"time": "23:58:30", "date": "2026-12-31"}, "2027-01-01", "00:03:30"),
+                                ({"time": "23:58:30", "date": "dec/31/2026"}, "jan/01/2027", "00:03:30"),
+                                ({"time": "23:57:00", "date": "feb/28/2027"}, "mar/01/2027", "00:02:00")):
+        api = EscritaApi({"/system/clock/print": [relogio]})
+        seguranca.armar_revert(api, "snmp")
+        kw = api.chamadas[0][1]
+        assert (kw["start-date"], kw["start-time"]) == (data, hora), relogio
+
+
+def test_armar_revert_sem_relogio_recusa():
+    api = EscritaApi({"/system/clock/print": [{}]})
+    assert recusa(seguranca.armar_revert, api, "snmp") and api.chamadas == []
+
+
+def test_revert_winbox_volta_porta_e_se_remove():
+    api = EscritaApi({"/ip/service/print": [{"name": "winbox", "port": 8291}]})
+    seguranca.armar_revert(api, "winbox_porta")
+    script = api.chamadas[0][1]["on-event"]
+    assert script == ('/ip firewall filter remove [find comment="nodebeat-sec:winbox_porta"]; '
+                      '/ip service set [find name="winbox"] port=8291; '
+                      '/system scheduler remove [find name="nodebeat-sec-revert-winbox_porta"]')
+    assert script.isascii()
+
+
+def test_revert_chave_insegura_sanitizada():
+    api = EscritaApi()
+    seguranca.armar_revert(api, 'x"\\$[y] zé')
+    kw = api.chamadas[0][1]
+    assert kw["name"] == "nodebeat-sec-revert-x____y__z_"
+    script = kw["on-event"]
+    assert script.isascii() and '"nodebeat-sec:x____y__z_"' in script
+    resto = script.replace('"nodebeat-sec:x____y__z_"', "").replace('"nodebeat-sec-revert-x____y__z_"', "")
+    assert not set(resto) & set('"$\\')
+
+
+def test_armar_revert_recusa_se_ja_pendente():
+    api = EscritaApi({"/system/scheduler/print": [{".id": "*7", "name": "nodebeat-sec-revert-snmp"}]})
+    assert recusa(seguranca.armar_revert, api, "snmp") and api.chamadas == []
+
+
+def test_desarmar_revert():
+    api = EscritaApi({"/system/scheduler/print": [{".id": "*7", "name": "nodebeat-sec-revert-snmp"},
+                                                  {".id": "*8", "name": "outro"}]})
+    seguranca.desarmar_revert(api, "snmp")
+    assert api.chamadas == [("/system/scheduler/remove", {".id": "*7"})]
+
+
+def test_winbox_porta_abre_a_nova_porta_antes_de_trocar():
+    l = mk_wan(filter=[{".id": "*2", "chain": "input"}])
+    l["services"] = [{".id": "*1", "name": "winbox", "disabled": False, "address": "", "port": 8291}]
+    api = EscritaApi({"/ip/service/print": l["services"]})
+    r = seguranca.aplicar(api, {"tipo": "winbox_porta", "chave": "winbox_porta", "corrigivel": True}, l)
+    assert [c for c, _ in api.chamadas] == ["/system/scheduler/add", "/ip/firewall/filter/add", "/ip/service/set"]
+    assert api.chamadas[1][1] == {"chain": "input", "action": "accept", "protocol": "tcp", "dst-port": "18291",
+                                  "comment": "nodebeat-sec:winbox_porta", "place-before": "*2"}
+    assert api.chamadas[2][1] == {".id": "*1", "port": 18291}
+    assert r == {"anterior": {"port": 8291}}
+    api = EscritaApi({"/ip/firewall/filter/print": [{".id": "*9", "comment": "nodebeat-sec:winbox_porta"}],
+                      "/ip/service/print": [{".id": "*1", "name": "winbox", "port": 18291}]})
+    seguranca.desfazer(api, "winbox_porta", r["anterior"])
+    assert api.chamadas == [("/ip/firewall/filter/remove", {".id": "*9"}), ("/ip/service/set", {".id": "*1", "port": 8291})]
+
+
+def invadida():
+    return leitura(scheduler=[{".id": "*3", "name": "sched_log", "on-event": "/user add name=usr_x group=full", "interval": "1s"}],
+                   users=[{".id": "*5", "name": "usr_x", "group": "full"}, {".id": "*1", "name": "admin", "group": "full"}])
+
+
+def test_limpar_ordem_e_releitura_detecta_volta():
+    l = invadida()
+    api = EscritaApi({"/system/scheduler/print": l["scheduler"], "/user/print": l["users"]})
+    esperas = []
+    d = seguranca.diagnosticar(l, [], 0, None)
+    r = seguranca.limpar(api, d["achados"], l, [], 0, None, espera=esperas.append)
+    cmds = [c for c, _ in api.chamadas]
+    assert cmds == ["/system/scheduler/remove", "/user/remove"]
+    assert api.chamadas[1][1] == {".id": "*5"}
+    assert esperas == [5]
+    assert r["feitos"] == ["agendamento:sched_log", "usuario:usr_x"]
+    assert "usuario:usr_x" in r["voltaram"] and r["falhas"] == []
+
+
+def test_limpar_pula_conhecidos_e_nunca_remove_protegidos():
+    nomes = ("admin", "monitor", "nodebeat-rw", "SystemISP", "svc")
+    usuarios = [{".id": f"*{i}", "name": n, "group": "full"} for i, n in enumerate(nomes)]
+    l = leitura(users=usuarios)
+    api = EscritaApi({"/user/print": usuarios})
+    forjados = [{"chave": f"usuario:{n}", "tipo": "usuario", "alvo": n, "gravidade": "invasao", "corrigivel": True} for n in nomes]
+    r = seguranca.limpar(api, forjados, l, [{"tipo": "usuario", "alvo": "SystemISP"}], 0, None, espera=lambda s: None)
+    assert api.chamadas == [("/user/remove", {".id": "*4"})]
+    assert r["feitos"] == ["usuario:svc"]
+    assert {f["chave"] for f in r["falhas"]} == {"usuario:admin", "usuario:monitor", "usuario:nodebeat-rw"}
+
+
+def test_limpar_falha_nao_interrompe():
+    l = invadida()
+    api = EscritaApi({"/system/scheduler/print": l["scheduler"], "/user/print": l["users"]},
+                     falhas={"/system/scheduler/remove": TrapError("sem permissao")})
+    r = seguranca.limpar(api, seguranca.diagnosticar(l, [], 0, None)["achados"], l, [], 0, None, espera=lambda s: None)
+    assert [c for c, _ in api.chamadas] == ["/system/scheduler/remove", "/user/remove"]
+    assert r["falhas"] == [{"chave": "agendamento:sched_log", "detalhe": "sem permissao"}]
+    assert r["feitos"] == ["usuario:usr_x"]
+
+
+def test_agendamento_removido_desfaz_recria():
+    l = invadida()
+    api = EscritaApi({"/system/scheduler/print": l["scheduler"]})
+    a = {"tipo": "agendamento", "chave": "agendamento:sched_log", "alvo": "sched_log", "corrigivel": True}
+    r = seguranca.aplicar(api, a, l)
+    assert r == {"anterior": {"itens": [{"name": "sched_log", "on-event": "/user add name=usr_x group=full", "interval": "1s"}]}}
+    api = EscritaApi()
+    seguranca.desfazer(api, "agendamento:sched_log", r["anterior"])
+    assert api.chamadas == [("/system/scheduler/add", {"name": "sched_log", "on-event": "/user add name=usr_x group=full",
+                                                       "interval": "1s"})]
+
+
+def test_servicos_guarda_anterior_e_desfaz():
+    servicos = [{".id": f"*{i}", "name": n, "disabled": d, "address": ad} for i, (n, d, ad) in enumerate(
+        (("telnet", False, ""), ("ftp", True, ""), ("api", False, "203.0.113.0/24"), ("www", False, ""), ("ssh", False, "")))]
+    l = leitura(services=servicos)
+    api = EscritaApi({"/ip/service/print": servicos})
+    r = seguranca.aplicar(api, {"tipo": "servicos", "chave": "servicos", "corrigivel": True}, l)
+    assert api.chamadas == [("/ip/service/set", {".id": "*0", "disabled": True})]
+    assert r == {"anterior": {"servicos": ["telnet"]}}
+    api = EscritaApi({"/ip/service/print": servicos})
+    seguranca.desfazer(api, "servicos", r["anterior"])
+    assert api.chamadas == [("/ip/service/set", {".id": "*0", "disabled": False})]
+
+
+def test_www_restringe_ao_monitor():
+    l = leitura(users=[{"name": "monitor", "address": "203.0.113.10/32"}], services=[{"name": "www", "disabled": False}])
+    assert seguranca.comandos({"tipo": "www", "chave": "www"}, l) == [
+        ("/ip/service/set", {"find": {"name": "www"}, "address": "203.0.113.10/32"})]
+    assert recusa(seguranca.comandos, {"tipo": "www", "chave": "www"}, leitura())
+
+
+def test_desfazer_usuario_recusa():
+    for chave in ("usuario:svc", "chave_ssh:admin|x|2048", "arquivo_export:bckp_x.rsc", "chave_importada"):
+        api = EscritaApi()
+        assert recusa(seguranca.desfazer, api, chave, {}), chave
+        assert api.chamadas == []
+
+
+def test_comandos_remocao_por_tipo():
+    l = leitura(ssh_keys=[{"user": "admin", "key-owner": "i49", "bits": 2048}],
+                dns_static=[{"name": "x.exemplo", "address": "203.0.113.7"}, {"name": "x.exemplo", "address": "192.168.1.5"}])
+    assert seguranca.comandos({"tipo": "chave_ssh", "chave": "chave_ssh:admin|i49|2048", "alvo": "admin|i49|2048"}, l) == [
+        ("/user/ssh-keys/remove", {"find": {"user": "admin", "key-owner": "i49", "bits": 2048}})]
+    assert seguranca.comandos({"tipo": "dns_estatico", "chave": "dns_estatico:x.exemplo", "alvo": "x.exemplo"}, l) == [
+        ("/ip/dns/static/remove", {"find": {"name": "x.exemplo", "address": "203.0.113.7"}})]
+    assert seguranca.comandos({"tipo": "ssh", "chave": "ssh"}, l) == [("/ip/service/set", {"find": {"name": "ssh"}, "disabled": True})]
+    assert recusa(seguranca.comandos, {"tipo": "usuario", "chave": "usuario", "alvo": ""}, l)  # find vazio casaria todos
+    assert recusa(seguranca.comandos, {"tipo": "chave_importada", "chave": "chave_importada"}, l)

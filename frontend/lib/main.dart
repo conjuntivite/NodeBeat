@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import 'api/client.dart';
+import 'screens/ataques.dart';
 import 'screens/login.dart';
 import 'screens/dashboard.dart';
 import 'screens/faixas.dart';
@@ -43,6 +44,7 @@ class NodeBeatApp extends StatelessWidget {
       ['painel'] => DashboardScreen(api: api),
       ['tv'] => MapaAtaquesTvScreen(api: api),
       ['faixas'] => FaixasScreen(api: api),
+      ['ataques'] => AtaquesScreen(api: api),
       ['eventos'] => PainelEventosScreen(api: api),
       ['usuarios'] => UsuariosScreen(api: api),
       ['preparar-mk'] => PrepararMkScreen(api: api),

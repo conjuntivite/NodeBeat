@@ -1,13 +1,17 @@
 import 'dart:convert';
 import 'dart:math';
-import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:nodebeat/api/client.dart';
 import 'package:nodebeat/ataques/fila.dart';
 import 'package:nodebeat/ataques/geo.dart';
+import 'package:nodebeat/screens/ataques.dart';
+import 'package:nodebeat/sessao.dart';
+import 'package:nodebeat/theme/theme.dart';
+import 'package:nodebeat/widgets/mapa_ataques.dart';
 
 Ataque _a({double? lat = 10, double? lon = 20, int n = 1}) => Ataque(
       ip: '203.0.113.9', lat: lat, lon: lon, mkNome: 'mk', via: 'ssh', n: n, sucesso: false,
@@ -109,5 +113,155 @@ void main() {
     expect(urls[1].query, '');
     expect(r.cursor, 'x');
     expect(r.descartados, 2);
+  });
+
+  bloqueioNoMapa();
+}
+
+http.Response _res(Object o, [int code = 200]) =>
+    http.Response(jsonEncode(o), code, headers: {'content-type': 'application/json; charset=utf-8'});
+
+// `quando` único por teste: o "ciente" é global e sobreviveria entre os testes.
+Map<String, dynamic> _feedAtaque(String quando) => {
+      'ip': '198.51.100.7', 'pais': 'CN', 'pais_nome': 'China', 'lat': 35.0, 'lon': 105.0, 'mk_id': 'm1',
+      'mk_nome': 'MK Feed', 'via': 'ssh', 'n': 1, 'sucesso': true, 'quando': quando, 'usuario': 'admin',
+    };
+
+Future<List<http.Request>> _abrirAtaques(
+  WidgetTester t,
+  String quando, {
+  bool admin = true,
+  http.Response? Function(http.Request)? bloqueio,
+}) async {
+  t.view.physicalSize = const Size(1400, 1000);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  usuarioAtual.value = Eu.fromJson({'usuario': 'u', 'admin': admin});
+  final posts = <http.Request>[];
+  final api = ApiClient(
+    client: MockClient((req) async {
+      if (req.url.path == '/api/eventos/ataques') {
+        return _res({'cursor': 'c', 'ataques': [_feedAtaque(quando)], 'descartados': 0});
+      }
+      if (req.method == 'POST' && req.url.path == '/api/mks/m1/bloqueios') {
+        posts.add(req);
+        return bloqueio?.call(req) ?? _res({'bloqueados': ['198.51.100.7'], 'recusados': []});
+      }
+      return http.Response('', 404);
+    }),
+  );
+  await t.pumpWidget(MaterialApp(theme: tradeTheme(Brightness.light), home: AtaquesScreen(api: api)));
+  await t.pump();
+  await t.pump();
+  return posts;
+}
+
+Finder _noDialogo(String texto) => find.descendant(of: find.byType(AlertDialog), matching: find.text(texto));
+
+void bloqueioNoMapa() {
+  setUp(() => usuarioAtual.value = null);
+
+  testWidgets('aba Ataques abre o mapa', (t) async {
+    await _abrirAtaques(t, '2026-12-01T10:00:00+00:00');
+    expect(find.byType(MapaAtaques), findsOneWidget);
+    expect(find.byKey(const Key('nav-ataques')), findsOneWidget);
+  });
+
+  testWidgets('faixa tem Bloquear para admin e não para não admin', (t) async {
+    await _abrirAtaques(t, '2026-12-01T10:01:00+00:00');
+    expect(find.text('Bloquear'), findsOneWidget);
+    expect(find.text('Ciente'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await _abrirAtaques(t, '2026-12-01T10:01:30+00:00', admin: false);
+    expect(find.textContaining('Login de fora aceito'), findsOneWidget);
+    expect(find.text('Bloquear'), findsNothing);
+  });
+
+  testWidgets('TV continua como está: sem Bloquear e o toque na lista não abre nada', (t) async {
+    t.view.physicalSize = const Size(1400, 1000);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final api = ApiClient(
+      client: MockClient((req) async => req.url.path == '/api/tv/ataques'
+          ? _res({'cursor': 'c', 'ataques': [{..._feedAtaque('2026-12-01T10:02:00+00:00')}..remove('usuario')..remove('mk_id')], 'descartados': 0})
+          : http.Response('', 404)),
+    );
+    await t.pumpWidget(MaterialApp(theme: tradeTheme(Brightness.dark), home: Scaffold(body: MapaAtaques(api: api, tv: true))));
+    await t.pump();
+    await t.pump();
+    expect(find.text('Bloquear'), findsNothing);
+    await t.tap(find.text('198.51.100.7'));
+    await t.pump();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('tocar num ataque da lista ao vivo abre a confirmação de bloqueio', (t) async {
+    await _abrirAtaques(t, '2026-12-01T10:03:00+00:00');
+    await t.tap(find.text('198.51.100.7').last);
+    await t.pump();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.textContaining('MK Feed'), findsWidgets);
+    expect(find.text('/ip firewall address-list add list=nodebeat-bloqueio address=198.51.100.7'), findsOneWidget);
+  });
+
+  testWidgets('Bloquear confirma, envia o POST e marca ciente', (t) async {
+    final posts = await _abrirAtaques(t, '2026-12-01T10:04:00+00:00');
+    await t.tap(find.text('Bloquear'));
+    await t.pump();
+    expect(posts, isEmpty); // um toque só não bloqueia
+    await t.tap(_noDialogo('Bloquear'));
+    await t.pump();
+    await t.pump();
+    expect(posts, hasLength(1));
+    expect(jsonDecode(posts.single.body), {'ips': ['198.51.100.7'], 'confirmar_winbox': false});
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.textContaining('Login de fora aceito'), findsNothing);
+  });
+
+  testWidgets('409 do Winbox pede a caixa e reenvia com confirmar_winbox true', (t) async {
+    final posts = await _abrirAtaques(t, '2026-12-01T10:05:00+00:00', bloqueio: (r) =>
+        jsonDecode(r.body)['confirmar_winbox'] == true
+            ? _res({'bloqueados': ['198.51.100.7'], 'recusados': []})
+            : _res({'detalhe': 'Esse IP já entrou pelo Winbox com sucesso. É você?'}, 409));
+    await t.tap(find.text('Bloquear'));
+    await t.pump();
+    await t.tap(_noDialogo('Bloquear'));
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining('Esse IP já entrou pelo Winbox'), findsOneWidget);
+    expect(find.text('Sou eu'), findsOneWidget);
+    await t.tap(find.text('Não, bloquear mesmo assim'));
+    await t.pump();
+    await t.pump();
+    expect(posts, hasLength(2));
+    expect(jsonDecode(posts.last.body)['confirmar_winbox'], true);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('erro do servidor aparece no diálogo e não marca ciente', (t) async {
+    await _abrirAtaques(t, '2026-12-01T10:06:00+00:00',
+        bloqueio: (_) => _res({'detalhe': 'MK sem usuário nodebeat-rw'}, 409));
+    await t.tap(find.text('Bloquear'));
+    await t.pump();
+    await t.tap(_noDialogo('Bloquear'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('MK sem usuário nodebeat-rw'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await t.tap(_noDialogo('Cancelar'));
+    await t.pump();
+    expect(find.textContaining('Login de fora aceito'), findsOneWidget);
+  });
+
+  testWidgets('IP recusado é mostrado', (t) async {
+    await _abrirAtaques(t, '2026-12-01T10:07:00+00:00',
+        bloqueio: (_) => _res({'bloqueados': [], 'recusados': [{'ip': '198.51.100.7', 'motivo': 'IP interno'}]}));
+    await t.tap(find.text('Bloquear'));
+    await t.pump();
+    await t.tap(_noDialogo('Bloquear'));
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining('IP interno'), findsOneWidget);
+    expect(find.textContaining('Login de fora aceito'), findsOneWidget); // nada bloqueado: continua
   });
 }

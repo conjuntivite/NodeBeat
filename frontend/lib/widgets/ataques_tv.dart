@@ -17,9 +17,10 @@ Color corVia(PaletaMapa p, String via) {
 
 /// Lista ao vivo embaixo do mapa da TV: as tentativas mais recentes, a mais nova no topo.
 class ListaAoVivo extends StatelessWidget {
-  const ListaAoVivo({super.key, required this.recentes, required this.paleta});
+  const ListaAoVivo({super.key, required this.recentes, required this.paleta, this.aoTocar});
   final List<Ataque> recentes;
   final PaletaMapa paleta;
+  final void Function(Ataque)? aoTocar; // admin: toque abre o bloqueio
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +78,8 @@ class ListaAoVivo extends StatelessWidget {
         if (recentes.isEmpty)
           Text('Aguardando tentativas', style: TradeType.bodySm.copyWith(color: t.fgMuted))
         else
-          for (final a in recentes) linha(a),
+          for (final a in recentes)
+            aoTocar == null ? linha(a) : InkWell(onTap: () => aoTocar!(a), child: linha(a)),
       ]),
     );
   }

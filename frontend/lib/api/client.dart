@@ -381,7 +381,7 @@ class Ataque {
   Ataque({
     required this.ip, this.pais, this.paisNome, this.lat, this.lon,
     required this.mkNome, required this.via, required this.n, required this.sucesso,
-    required this.quando, this.usuario,
+    required this.quando, this.usuario, this.mkId,
   });
   Ataque.fromJson(Map<String, dynamic> j)
       : ip = j['ip'],
@@ -394,13 +394,22 @@ class Ataque {
         n = (j['n'] as num).toInt(),
         sucesso = j['sucesso'] == true,
         quando = DateTime.parse(j['quando']),
-        usuario = j['usuario'];
+        usuario = j['usuario'],
+        mkId = j['mk_id']; // ausente na TV pública
   final String ip, mkNome, via;
-  final String? pais, paisNome, usuario;
+  final String? pais, paisNome, usuario, mkId;
   final double? lat, lon;
   final int n;
   final bool sucesso;
   final DateTime quando;
+}
+
+class BloqueioResultado {
+  BloqueioResultado.fromJson(Map<String, dynamic> j)
+      : bloqueados = List<String>.from(j['bloqueados'] ?? const []),
+        recusados = [for (final e in _lista(j['recusados'])) (ip: '${e['ip']}', motivo: '${e['motivo']}')];
+  final List<String> bloqueados;
+  final List<({String ip, String motivo})> recusados;
 }
 
 class FeedAtaques {
@@ -1043,6 +1052,10 @@ class ApiClient {
 
   Future<EventosSwitches> eventosSwitches(String periodo) async =>
       EventosSwitches.fromJson(await _send('GET', '/eventos/switches?periodo=${Uri.encodeQueryComponent(periodo)}'));
+
+  /// 409 "já entrou pelo Winbox" só passa com [confirmarWinbox] (depois de o usuário confirmar).
+  Future<BloqueioResultado> bloquear(String mkId, List<String> ips, {bool confirmarWinbox = false}) async =>
+      BloqueioResultado.fromJson(await _send('POST', '/mks/$mkId/bloqueios', body: {'ips': ips, 'confirmar_winbox': confirmarWinbox}));
 
   Future<void> esquecerIp(String id, String ip) => _send('DELETE', '/mks/$id/ips/$ip');
 

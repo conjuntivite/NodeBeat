@@ -23,7 +23,7 @@ final Future<List<List<Offset>>> _terra = rootBundle.load('assets/ataques/terra.
         [for (final c in p as List) Offset((c[0] as num).toDouble(), (c[1] as num).toDouble())],
     ]);
 
-typedef _Aviso = ({String mk, String? usuario, String ip, String via, String quando, String? pais});
+typedef _Aviso = ({String? mkId, String mk, String? usuario, String ip, String via, String quando, String? pais});
 
 // "Ciente" vale para a aba inteira: sobrevive a fechar e reabrir o mapa.
 final _cientes = <String>{};
@@ -44,6 +44,7 @@ class MapaAtaques extends StatefulWidget {
     this.intervaloRodape = const Duration(seconds: 60),
     this.visivel = abaVisivel,
     this.paleta,
+    this.aoBloquear,
   });
   final ApiClient api;
   final bool tv;
@@ -51,6 +52,8 @@ class MapaAtaques extends StatefulWidget {
   final Duration intervalo, intervaloRodape;
   final bool Function() visivel; // aba oculta: não consulta
   final PaletaMapa? paleta; // nula: cinza no claro, ardósia no escuro
+  /// Bloqueia [ip] na MK; devolve true se bloqueou. Nulo (TV, não admin): sem botão nem toque.
+  final Future<bool> Function(String mkId, String mkNome, String ip)? aoBloquear;
 
   @override
   State<MapaAtaques> createState() => MapaAtaquesState();
@@ -163,7 +166,7 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
       final limite = DateTime.now().toUtc().subtract(const Duration(hours: 24));
       _avisosFeed.removeWhere((_, a) => DateTime.parse(a.quando).isBefore(limite));
       for (final a in r.ataques.where((a) => a.sucesso)) {
-        final v = (mk: a.mkNome, usuario: a.usuario, ip: a.ip, via: a.via, quando: a.quando.toUtc().toIso8601String(), pais: a.paisNome);
+        final v = (mkId: a.mkId, mk: a.mkNome, usuario: a.usuario, ip: a.ip, via: a.via, quando: a.quando.toUtc().toIso8601String(), pais: a.paisNome);
         _avisosFeed[_chave(v)] = v;
       }
       setState(() => _ultimoOk = _decorrido);
@@ -186,7 +189,7 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
         _acesso = b;
         _avisosPainel = [
           for (final l in b?.loginsExternos ?? const <Map<String, dynamic>>[])
-            (mk: '${l['nome']}', usuario: l['usuario'], ip: '${l['ip']}', via: '${l['via']}', quando: _utc(l['quando']), pais: l['pais_nome']),
+            (mkId: l['mk_id'] as String?, mk: '${l['nome']}', usuario: l['usuario'], ip: '${l['ip']}', via: '${l['via']}', quando: _utc(l['quando']), pais: l['pais_nome']),
         ];
       });
     } catch (e) {
@@ -264,6 +267,12 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
         ConstrainedBox(
           constraints: BoxConstraints(maxHeight: alturaTotal * 0.4),
           child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: ListaAoVivo(recentes: _recentes, paleta: paleta)),
+        )
+      else if (widget.aoBloquear != null)
+        // admin: a lista também aparece fora da TV, para tocar num ataque e bloquear o IP
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: alturaTotal * 0.4),
+          child: SingleChildScrollView(child: ListaAoVivo(recentes: _recentes, paleta: paleta, aoTocar: _bloquearAtaque)),
         ),
     ]);
     final centro = LayoutBuilder(builder: (_, c) => centroDe(c.maxHeight));
@@ -297,9 +306,26 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
               style: TradeType.bodyMd.copyWith(color: t.negative, fontWeight: FontWeight.w500),
             ),
           ),
+          if (widget.aoBloquear != null && a.mkId != null)
+            TextButton(
+              onPressed: () async {
+                if (await widget.aoBloquear!(a.mkId!, a.mk, a.ip) && mounted) setState(() => _cientes.add(chave));
+              },
+              child: const Text('Bloquear'),
+            ),
           TextButton(onPressed: () => setState(() => _cientes.add(chave)), child: const Text('Ciente')),
         ]),
       );
+
+  // Toque na lista: bloqueado, o login aceito desse IP nessa MK vira ciente.
+  Future<void> _bloquearAtaque(Ataque a) async {
+    if (a.mkId == null || !await widget.aoBloquear!(a.mkId!, a.mkNome, a.ip) || !mounted) return;
+    setState(() {
+      for (final v in [..._avisosPainel, ..._avisosFeed.values].where((v) => v.mkId == a.mkId && v.ip == a.ip)) {
+        _cientes.add(_chave(v));
+      }
+    });
+  }
 
   Widget _resumo(TradeTokens t, int n, Iterable<String> chaves) => Container(
         margin: EdgeInsets.fromLTRB(t.space4, t.space2, t.space4, 0),

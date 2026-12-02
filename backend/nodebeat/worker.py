@@ -335,6 +335,12 @@ async def verificar_mk(db, r, settings: Settings, mk: dict, now: datetime, ler=s
         diag = seguranca.diagnosticar(
             leitura, await store.get_conhecidos(db, mk["id"]),
             await store.contar_menos2(db, mk["id"], now - timedelta(days=30)), mk.get("ip_publico"))
+        diag["bloqueados"] = sorted(seguranca.bloqueados(leitura))
+        for a in diag["achados"]:  # a tela mostra os comandos antes de aplicar
+            try:
+                a["comandos"] = seguranca.como_texto(seguranca.comandos(a, leitura))
+            except ValueError:  # sem correção automática (duas WANs, só informativo...)
+                a["comandos"] = []
     except Exception as e:
         erro = ("Senha cifrada inválida" if isinstance(e, ValueError) else
                 e.detalhe if isinstance(e, routeros.RouterOsError) else SEM_LEITURA)

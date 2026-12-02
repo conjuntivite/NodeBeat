@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
+import logging
 import re
 import time
 from contextlib import asynccontextmanager
@@ -18,11 +19,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, geoip, history, inventario, mapa, painel, routeros, store, switch_painel, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, geoip, history, inventario, mapa, painel, routeros, seguranca, store, switch_painel, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
 T = TypeVar("T")
+log = logging.getLogger(__name__)
 
 
 _na_mk = routeros.na_mk  # o worker usa o mesmo caminho (túnel -> IP público -> porta alternativa)
@@ -175,6 +177,51 @@ class RotuloPortaIn(BaseModel):
     rotulo: str | None = Field(None, max_length=40)
 
 
+class VerificarIn(BaseModel):
+    mk_id: str | None = None
+
+
+class BloqueioIn(BaseModel):
+    ips: list[str] = Field(min_length=1, max_length=500)
+    confirmar_winbox: bool = False
+
+
+class LimparIn(BaseModel):
+    chaves: list[str]
+
+
+class ConhecidoIn(BaseModel):
+    tipo: str = Field(min_length=1)
+    alvo: str | None = None
+    nosso: bool
+
+
+_espera = time.sleep  # o limpar espera 5 s antes de reler (trocado nos testes)
+_MSG_POLICY = "Rode de novo o script 'permitir alterações' nesta MK"
+_MSG_WINBOX = "Esse IP já entrou pelo Winbox com sucesso. É você?"
+_ORDEM_SEG = {"invadida": 0, "exposta": 1, "desconhecido": 2, "ok": 3}
+
+
+class _Falha502(Exception):
+    """Falha da MK numa escrita de segurança: vira 502 {"detalhe"} (texto já seguro para mostrar)."""
+
+
+def _motivo(ip: str, protegidos: set[str]) -> str | None:
+    try:
+        v4 = ipaddress.ip_address(ip).version == 4
+    except ValueError:
+        v4 = False
+    return seguranca.motivo_recusa(ip, protegidos) if v4 else "IP inválido"  # a address-list é IPv4
+
+
+def _bloquear(api, protegidos: set[str], ips: list[str], comentario: str) -> tuple[list[str], list[str], list[dict]]:
+    """Filtra pelos protegidos ANTES de bloquear (seguranca.bloquear não confere); (aceitos, novos, recusados)."""
+    ips = list(dict.fromkeys(ips))
+    recusados = [{"ip": ip, "motivo": m} for ip in ips if (m := _motivo(ip, protegidos))]
+    ok = [ip for ip in ips if not _motivo(ip, protegidos)]
+    return ok, (seguranca.bloquear(api, ok, comentario) if ok else []), recusados
+
+
 class VigiadasIn(BaseModel):
     interfaces: list[str]
 
@@ -226,6 +273,10 @@ async def _vida(app: FastAPI):
 def create_app(db, r, settings) -> FastAPI:
     app = FastAPI(lifespan=_vida)
     app.state.db, app.state.r, app.state.settings = db, r, settings
+
+    @app.exception_handler(_Falha502)
+    async def _falha502(request: Request, exc: _Falha502) -> JSONResponse:
+        return JSONResponse({"detalhe": exc.args[0]}, status_code=502)
 
     @app.exception_handler(RequestValidationError)
     async def _invalida(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -604,6 +655,203 @@ def create_app(db, r, settings) -> FastAPI:
             raise HTTPException(404, "Liberação não encontrada na MK")
         await _registrar_alteracao(mk, f"Porta liberada ({descricao}) removida, por {user['usuario']}"
                                    + (" pelo IP público" if via == "publico" else ""))
+        return Response(status_code=204)
+
+    # --- Segurança: leitura para todo logado; toda escrita só admin, com o nodebeat-rw ---
+
+    async def _seg_atualizar(mk: dict) -> None:
+        try:
+            await worker.verificar_mk(db, r, settings, mk, datetime.now(UTC))
+        except Exception as e:  # a escrita já deu certo; o seg: se acerta na próxima vigilância
+            log.warning("mk %s: segurança: %s", mk["id"], type(e).__name__)
+
+    async def _rw(mk: dict, usar: Callable) -> tuple:
+        """usar(api) numa sessão nodebeat-rw; devolve (resultado, caminho) com o host/porta que funcionou."""
+        senha, caminho, entrou = _senha_rw(mk), {}, []
+
+        def usar_uma_vez(api):
+            entrou.append(1)
+            return usar(api)
+
+        def chamar(host, **kw):
+            if entrou:  # caiu no meio da escrita: refazer por outro caminho perderia os anteriores
+                raise routeros.RouterOsError("A conexão caiu no meio da alteração; confira a MK antes de repetir")
+            caminho.update(host=host, kw=kw)
+            return routeros.sessao(host, USUARIO_RW, senha, mk.get("cert_sha256"), usar_uma_vez, **kw)
+        try:
+            res, _ = await _na_mk(mk, chamar)
+        except HTTPException:
+            raise
+        except ValueError as e:  # recusa do seguranca (duas WANs, revert pendente, sem desfazer): texto próprio
+            raise HTTPException(409, str(e))
+        except routeros.RouterOsError as e:
+            raise _Falha502(e.detalhe)
+        except Exception as e:  # nunca ecoar str(e): pode conter segredo
+            log.warning("mk %s: escrita de segurança: %s", mk["id"], type(e).__name__)
+            raise _Falha502("Resposta inesperada da API")
+        return res, caminho
+
+    async def _contexto_seg(id: str) -> tuple[list[dict], int]:
+        return (await store.get_conhecidos(db, id),
+                await store.contar_menos2(db, id, datetime.now(UTC) - timedelta(days=30)))
+
+    @mks.get("/seguranca")
+    async def lista_seguranca() -> list[dict]:
+        out = []
+        for mk in await store.list_mks(db):
+            s = await history.ler_seguranca(r, mk["id"]) or {}
+            out.append({"mk_id": mk["id"], "nome": mk["nome"], "estado": s.get("estado", "desconhecido"),
+                        "resumo": [a["titulo"] for a in s.get("achados", [])], "pendencias": s.get("pendencias", []),
+                        "verificado_em": s.get("verificado_em"), "erro": s.get("erro")})
+        out.sort(key=lambda x: (_ORDEM_SEG.get(x["estado"], 2), x["nome"].casefold()))
+        return out
+
+    @mks.post("/seguranca/verificar")
+    async def verificar_seguranca(body: VerificarIn, _: dict = Depends(auth.admin_user)) -> list[dict]:
+        if body.mk_id:
+            await worker.verificar_mk(db, r, settings, await _achar(body.mk_id), datetime.now(UTC))
+        else:
+            await worker.run_seguranca(db, r, settings, datetime.now(UTC))
+        return await lista_seguranca()
+
+    @mks.get("/mks/{id}/seguranca")
+    async def seguranca_mk(id: str) -> dict:
+        mk = await _achar(id)
+        s = await history.ler_seguranca(r, id) or {"estado": "desconhecido", "achados": [], "pendencias": [],
+                                                   "verificado_em": None, "erro": None}
+        s.setdefault("bloqueados", [])
+        for a in s["achados"]:
+            a.setdefault("comandos", [])
+            a["aplicada"] = await store.get_anterior(db, id, a["chave"]) is not None
+        evs = await store.listar_eventos_periodo(db, datetime.now(UTC) - timedelta(hours=24), id)
+        s["atacantes"], _ = ataques.agrupar(evs, {id: mk["nome"]},
+                                            painel.Ctx(settings.sede_redes, settings.ips_publicos_sede))
+        return s
+
+    @mks.post("/mks/{id}/bloqueios")
+    async def bloquear_ips(id: str, body: BloqueioIn, user: dict = Depends(auth.admin_user)):
+        mk = await _achar(id)
+        _senha_rw(mk)
+        if not body.confirmar_winbox and await store.entrou_pelo_winbox(db, id, body.ips):
+            return JSONResponse({"detalhe": _MSG_WINBOX}, status_code=409)
+
+        def usar(api):
+            prot = seguranca.protegidos(seguranca.ler(api), settings, mk.get("ip_publico"))
+            return _bloquear(api, prot, body.ips, f"NodeBeat ({user['usuario']})")
+        (ok, novos, recusados), _ = await _rw(mk, usar)
+        if novos:
+            await _registrar_alteracao(mk, f"Bloqueado {', '.join(novos)}, por {user['usuario']}")
+        await _seg_atualizar(mk)
+        return {"bloqueados": ok, "recusados": recusados}
+
+    @mks.delete("/mks/{id}/bloqueios/{ip}", status_code=204)
+    async def desbloquear_ip(id: str, ip: str, user: dict = Depends(auth.admin_user)) -> Response:
+        mk = await _achar(id)
+        achou, _ = await _rw(mk, lambda api: seguranca.desbloquear(api, ip))
+        if not achou:
+            raise HTTPException(404, "IP não está bloqueado nesta MK")
+        await _registrar_alteracao(mk, f"Desbloqueado {ip}, por {user['usuario']}")
+        await _seg_atualizar(mk)
+        return Response(status_code=204)
+
+    @mks.post("/mks/{id}/correcoes/{chave:path}")  # :path: o alvo de arquivo tem "/"
+    async def aplicar_correcao(id: str, chave: str, user: dict = Depends(auth.admin_user)) -> dict:
+        mk = await _achar(id)
+        conhecidos, menos2 = await _contexto_seg(id)
+
+        def usar(api):
+            leitura = seguranca.ler(api)
+            diag = seguranca.diagnosticar(leitura, conhecidos, menos2, mk.get("ip_publico"))
+            achado = next((a for a in diag["achados"] if a["chave"] == chave), None)
+            if achado is None:
+                raise HTTPException(404, "Achado não encontrado na MK")
+            if not achado["corrigivel"]:
+                raise HTTPException(409, achado["nota"] or "Esse achado não tem correção automática")
+            if achado["tipo"] in ("usuario", "chave_ssh") and not diag["rw_policy"]:
+                raise HTTPException(409, _MSG_POLICY)
+            return achado, seguranca.aplicar(api, achado, leitura)["anterior"]
+        (achado, anterior), caminho = await _rw(mk, usar)
+        await store.set_anterior(db, id, chave, anterior)
+        revert = None
+        if achado["tipo"] in seguranca.REDE:  # desarma por uma sessão nova, pelo mesmo caminho da correção
+            try:
+                await asyncio.to_thread(routeros.sessao, caminho["host"], USUARIO_RW, _senha_rw(mk), mk.get("cert_sha256"),
+                                        lambda api: seguranca.desarmar_revert(api, chave), **caminho["kw"])
+                revert = "desarmado"
+            except Exception as e:  # não voltou a falar com a MK: ela desfaz sozinha em 5 min
+                log.warning("mk %s: desarmar revert: %s", id, type(e).__name__)
+                revert = "pendente"
+        feito = (f"Removido usuário {achado['alvo']}" if achado["tipo"] == "usuario"
+                 else f"Correção {chave} aplicada") + f", por {user['usuario']}"
+        await _registrar_alteracao(mk, feito + (" (desfaz sozinha em 5 min)" if revert == "pendente" else ""))
+        await _seg_atualizar(mk)
+        return {"ok": True, "revert": revert}
+
+    @mks.delete("/mks/{id}/correcoes/{chave:path}", status_code=204)
+    async def desfazer_correcao(id: str, chave: str, user: dict = Depends(auth.admin_user)) -> Response:
+        mk = await _achar(id)
+        anterior = await store.get_anterior(db, id, chave)
+        if anterior is None:
+            raise HTTPException(409, "Nada a desfazer: essa correção não foi aplicada pelo NodeBeat")
+
+        def usar(api):
+            seguranca.desfazer(api, chave, anterior)
+            if chave.split(":", 1)[0] in seguranca.REDE:  # senão o revert armado recusa um novo aplicar por 5 min
+                seguranca.desarmar_revert(api, chave)
+        await _rw(mk, usar)
+        await store.set_anterior(db, id, chave, None)
+        await _registrar_alteracao(mk, f"Correção {chave} desfeita, por {user['usuario']}")
+        await _seg_atualizar(mk)
+        return Response(status_code=204)
+
+    @mks.post("/mks/{id}/limpar")
+    async def limpar_invasao(id: str, body: LimparIn, user: dict = Depends(auth.admin_user)) -> dict:
+        mk = await _achar(id)
+        conhecidos, menos2 = await _contexto_seg(id)
+        ctx = painel.Ctx(settings.sede_redes, settings.ips_publicos_sede)
+        desde = datetime.now(UTC) - timedelta(days=30)
+        entraram = [ev["campos"]["ip"] for ev in await store.listar_eventos_periodo(db, desde, id)
+                    if painel.categoria(ev, ctx) == ("acesso", "login_externo_ok")]
+        marcadas = set(body.chaves)
+
+        def usar(api):
+            leitura = seguranca.ler(api)
+            diag = seguranca.diagnosticar(leitura, conhecidos, menos2, mk.get("ip_publico"))
+            res = seguranca.limpar(api, [a for a in diag["achados"] if a["chave"] in marcadas], leitura, conhecidos,
+                                   menos2, mk.get("ip_publico"), espera=_espera)
+            res["bloqueados"], res["recusados"] = [], []
+            try:  # uma falha aqui não pode perder os anteriores do que já foi limpo
+                prot = seguranca.protegidos(leitura, settings, mk.get("ip_publico"))
+                _, res["bloqueados"], res["recusados"] = _bloquear(api, prot, entraram, f"NodeBeat ({user['usuario']})")
+            except Exception as e:
+                log.warning("mk %s: bloqueio na limpeza: %s", id, type(e).__name__)
+                res["falhas"].append({"chave": "bloqueio", "detalhe": "Não consegui bloquear os IPs que entraram"})
+            return res
+        res, _ = await _rw(mk, usar)
+        for chave, anterior in res["anteriores"].items():
+            await store.set_anterior(db, id, chave, anterior)
+        n, volta = len(res["feitos"]), res["voltaram"]
+        texto = f"Limpeza de invasão: {n} {'item' if n == 1 else 'itens'}"
+        if volta is None:
+            texto += ", não foi possível reler"
+        elif volta:
+            texto += f", {len(volta)} {'voltou' if len(volta) == 1 else 'voltaram'} ({', '.join(volta)})"
+        if falhas := [f for f in res["falhas"] if f["chave"] != "releitura"]:  # a releitura já foi dita acima
+            texto += f", {len(falhas)} falha(s)"
+        await _registrar_alteracao(mk, texto + f", por {user['usuario']}")
+        if res["bloqueados"]:
+            await _registrar_alteracao(mk, f"Bloqueado {', '.join(res['bloqueados'])}, por {user['usuario']}")
+        await _seg_atualizar(mk)
+        return res
+
+    @mks.put("/mks/{id}/conhecidos", status_code=204)
+    async def marcar_conhecido(id: str, body: ConhecidoIn, user: dict = Depends(auth.admin_user)) -> Response:
+        mk = await _achar(id)
+        await store.set_conhecido(db, id, body.tipo, body.alvo, body.nosso)
+        item = f"{body.tipo} {body.alvo}" if body.alvo else body.tipo
+        await _registrar_alteracao(mk, f"{'Marcado' if body.nosso else 'Desmarcado'} como nosso: {item}, "
+                                       f"por {user['usuario']}")
+        await _seg_atualizar(mk)
         return Response(status_code=204)
 
     @mks.put("/mks/{id}/interfaces-vigiadas", status_code=204)

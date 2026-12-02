@@ -7,7 +7,7 @@ from nodebeat.painel import Ctx
 CTX = Ctx(["10.1.0.0/16"], ["198.51.100.7"])
 NOMES = {"a": "MK A", "b": "MK B"}
 T0 = datetime(2026, 11, 25, 12, tzinfo=UTC)
-CHAVES = {"ip", "pais", "pais_nome", "lat", "lon", "mk_nome", "via", "n", "sucesso", "quando", "usuario"}
+CHAVES = {"ip", "pais", "pais_nome", "lat", "lon", "mk_id", "mk_nome", "via", "n", "sucesso", "quando", "usuario"}
 
 
 def pais_de(ip):

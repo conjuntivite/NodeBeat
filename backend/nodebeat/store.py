@@ -363,3 +363,24 @@ async def contar_menos2(db, mk_id: str, desde: datetime) -> int:
     """Tentativas de login do usuário "-2" (sinal de SSH atacado) desde `desde`."""
     return await db.eventos.count_documents(
         {"mk_id": mk_id, "tipo": "login_falha", "campos.usuario": "-2", "recebido_em": {"$gte": desde}})
+
+
+async def set_conhecido(db, mk_id: str, tipo: str, alvo: str | None, sim: bool) -> None:
+    item = {"tipo": tipo, "alvo": alvo or ""}  # o diagnóstico compara (tipo, alvo or "")
+    await db.seguranca.update_one({"_id": mk_id}, {"$addToSet" if sim else "$pull": {"conhecidos": item}}, upsert=True)
+
+
+# anteriores em lista: a chave tem "." e "|" (arquivo, chave SSH), que não servem de nome de campo no Mongo
+async def get_anterior(db, mk_id: str, chave: str) -> dict | None:
+    d = await db.seguranca.find_one({"_id": mk_id})
+    return next((a["anterior"] for a in (d or {}).get("anteriores", []) if a["chave"] == chave), None)
+
+
+async def set_anterior(db, mk_id: str, chave: str, anterior: dict | None) -> None:
+    await db.seguranca.update_one({"_id": mk_id}, {"$pull": {"anteriores": {"chave": chave}}}, upsert=True)
+    if anterior is not None:
+        await db.seguranca.update_one({"_id": mk_id}, {"$push": {"anteriores": {"chave": chave, "anterior": anterior}}})
+
+
+async def entrou_pelo_winbox(db, mk_id: str, ips: list[str]) -> bool:
+    return bool(await db.eventos.find_one({"mk_id": mk_id, "tipo": "login", "campos.via": "winbox", "campos.ip": {"$in": ips}}))

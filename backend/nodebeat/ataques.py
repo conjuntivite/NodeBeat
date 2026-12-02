@@ -30,7 +30,7 @@ def agrupar(eventos: list[dict], nomes: dict[str, str], ctx: painel.Ctx, pais_de
     for g in todos[:max_grupos][::-1]:
         p = pais_de(g["ip"])
         a = {"ip": g["ip"], "pais": p and p.cc, "pais_nome": p and p.nome, "lat": p and p.lat, "lon": p and p.lon,
-             "mk_nome": nomes[g["mk_id"]], "via": g["via"], "n": g["n"], "sucesso": g["sucesso"],
+             "mk_id": g["mk_id"], "mk_nome": nomes[g["mk_id"]], "via": g["via"], "n": g["n"], "sucesso": g["sucesso"],
              "quando": g["t"].isoformat()}
         if g["sucesso"]:
             a["usuario"] = g["usuario"]

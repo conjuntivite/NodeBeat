@@ -385,3 +385,14 @@ async def test_queda_no_meio_da_escrita_nao_refaz_por_outro_caminho(client, sess
     resp = await client.post(f"/api/mks/{id}/bloqueios", json={"ips": ["198.51.100.7"]})
     assert resp.status_code == 502 and "caiu no meio da alteração" in resp.json()["detalhe"]
     assert chamadas == [TUNEL]
+
+
+async def test_limpar_nao_bloqueia_quem_entrou_pelo_winbox(client, db, sessao):
+    sessao["mk"].menus["/user/print"].append({".id": "*6", "name": "svc", "group": "full"})
+    id = await criar(client)
+    await db.eventos.insert_many([login_ok(id, "198.51.100.7", via="ssh"), login_ok(id, "198.51.100.8", via="winbox"),
+                                  login_ok(id, "203.0.113.1", via="winbox")])  # o da sede: protegido, nem pede
+    j = (await client.post(f"/api/mks/{id}/limpar", json={"chaves": ["usuario:svc"]})).json()
+    assert j["bloqueados"] == ["198.51.100.7"] and j["pedem_confirmacao"] == ["198.51.100.8"]
+    lista = sessao["mk"].menus["/ip/firewall/address-list/print"]
+    assert [e["address"] for e in lista if e["list"] == seguranca.LISTA] == ["198.51.100.7"]

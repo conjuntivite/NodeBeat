@@ -810,8 +810,11 @@ def create_app(db, r, settings) -> FastAPI:
         conhecidos, menos2 = await _contexto_seg(id)
         ctx = painel.Ctx(settings.sede_redes, settings.ips_publicos_sede)
         desde = datetime.now(UTC) - timedelta(days=30)
-        entraram = [ev["campos"]["ip"] for ev in await store.listar_eventos_periodo(db, desde, id)
-                    if painel.categoria(ev, ctx) == ("acesso", "login_externo_ok")]
+        logins = [ev["campos"] for ev in await store.listar_eventos_periodo(db, desde, id)
+                  if painel.categoria(ev, ctx) == ("acesso", "login_externo_ok")]
+        # quem entrou pelo Winbox pode ser o operador: nunca bloqueia calado, a tela pede confirmação
+        winbox = list(dict.fromkeys(c["ip"] for c in logins if c.get("via") == "winbox"))
+        entraram = [c["ip"] for c in logins if c["ip"] not in winbox]
         marcadas = set(body.chaves)
 
         def usar(api):
@@ -819,9 +822,10 @@ def create_app(db, r, settings) -> FastAPI:
             diag = seguranca.diagnosticar(leitura, conhecidos, menos2, mk.get("ip_publico"))
             res = seguranca.limpar(api, [a for a in diag["achados"] if a["chave"] in marcadas], leitura, conhecidos,
                                    menos2, mk.get("ip_publico"), espera=_espera)
-            res["bloqueados"], res["recusados"] = [], []
+            res["bloqueados"], res["recusados"], res["pedem_confirmacao"] = [], [], winbox
             try:  # uma falha aqui não pode perder os anteriores do que já foi limpo
                 prot = seguranca.protegidos(leitura, settings, mk.get("ip_publico"))
+                res["pedem_confirmacao"] = [ip for ip in winbox if not _motivo(ip, prot)]
                 _, res["bloqueados"], res["recusados"] = _bloquear(api, prot, entraram, f"NodeBeat ({user['usuario']})")
             except Exception as e:
                 log.warning("mk %s: bloqueio na limpeza: %s", id, type(e).__name__)

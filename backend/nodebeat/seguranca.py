@@ -77,7 +77,7 @@ def diagnosticar(leitura: dict, conhecidos: list[dict], tentativas_menos2: int, 
     achados: list[dict] = []
 
     def add(tipo, gravidade, titulo, detalhe="", alvo=None, **kw):
-        if (tipo, alvo) not in nosso:
+        if (tipo, alvo or "") not in nosso:
             achados.append(_achado(tipo, gravidade, titulo, detalhe, alvo, **kw))
 
     grupos = {g.get("name"): g for g in leitura["groups"]}
@@ -109,7 +109,8 @@ def diagnosticar(leitura: dict, conhecidos: list[dict], tentativas_menos2: int, 
         if _publico(d.get("address")):
             add("dns_estatico", "invasao", f"DNS estático com IP público: {d.get('name')}", str(d.get("address")), str(d.get("name")))
     if any("key imported" in str(r.get("message", "")).lower() for r in leitura["log_chaves"]):
-        add("chave_importada", "invasao", "Chave SSH importada (log)", "Corrija removendo a chave SSH e desligando o SSH")
+        add("chave_importada", "invasao", "Chave SSH importada (log)", "Corrija removendo a chave SSH e desligando o SSH",
+            corrigivel=False)  # so informativo: a correcao e chave_ssh + ssh
 
     abertos = {s.get("name"): s for s in leitura["services"] if not s.get("disabled") and not s.get("address")}
     if "ssh" in abertos:

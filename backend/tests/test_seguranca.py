@@ -99,7 +99,20 @@ def test_chave_ssh_e_invasao_com_alvo():
 
 def test_chave_importada_do_log():
     l = leitura(log_chaves=[{"message": "public key imported"}])
-    assert achados(l)["chave_importada"]["gravidade"] == "invasao"
+    a = achados(l)["chave_importada"]
+    assert a["gravidade"] == "invasao" and a["corrigivel"] is False
+
+
+def test_nosso_suprime_achado_sem_objeto():
+    l = seguro(services=[{"name": "winbox", "disabled": False, "address": "", "port": 8291}])
+    assert "winbox_porta" in achados(l)
+    assert "winbox_porta" not in achados(l, [{"tipo": "winbox_porta", "alvo": ""}])
+
+
+def test_booleanos_chegam_como_bool_do_librouteros():  # o parser do librouteros converte yes/true/no/false em bool
+    l = leitura(services=[{"name": "ssh", "disabled": True, "address": ""}], interfaces=[{"name": "ether1"}],
+                routes=[rota(gw="ether1"), {**rota(gw="ether1"), "active": False}])
+    assert "ssh" not in achados(l) and seguranca.wan_unica(l) == "ether1"
 
 
 def test_ssh_aberto_com_menos2_e_invasao():

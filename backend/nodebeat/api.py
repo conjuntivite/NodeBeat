@@ -25,25 +25,7 @@ USUARIO_RW = "nodebeat-rw"
 T = TypeVar("T")
 
 
-async def _na_mk(mk: dict, chamar: Callable[..., T], publico_primeiro: bool = False) -> tuple[T, str]:
-    """Tenta túnel, IP público e porta alternativa; só SemConexao pula para o próximo caminho."""
-    passos = [("tunel", mk["ip_tunel"], {})]
-    if mk.get("ip_publico"):
-        passos += [("publico", mk["ip_publico"], {}), ("publico", mk["ip_publico"], {"porta": routeros.PORTA_API_ALT})]
-    if publico_primeiro:
-        passos.sort(key=lambda p: p[0] != "publico")
-    erros: dict[str, str] = {}
-    for rotulo, host, kw in passos:
-        try:
-            return await asyncio.to_thread(chamar, host, **kw), rotulo
-        except routeros.SemConexao as e:
-            erros[rotulo] = e.detalhe
-        except routeros.RouterOsError as e:
-            erros[rotulo] = e.detalhe
-            break
-    nomes = {"tunel": "Túnel", "publico": "IP público"}
-    raise routeros.RouterOsError(
-        ". ".join(f"{nomes[k]}: {v}" for k, v in erros.items()) if len(erros) > 1 else next(iter(erros.values())))
+_na_mk = routeros.na_mk  # o worker usa o mesmo caminho (túnel -> IP público -> porta alternativa)
 _MSG_SEM_RW = ("Para alterar esta MK pelo NodeBeat, aplique o script 'permitir alterações' da página "
                "Preparar MK e preencha a senha no cadastro.")
 

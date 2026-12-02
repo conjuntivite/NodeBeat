@@ -15,10 +15,10 @@ from motor.motor_asyncio import AsyncIOMotorClient
 
 from . import crypto, history, inventario, mapa, probes
 from . import portas as portas_mod
-from . import routeros, snmp, store, switches, unifi, webhook
+from . import routeros, seguranca, snmp, store, switches, unifi, webhook
 from .classify import classify
 from .config import Settings, load_settings
-from .rules import AlertEngine, EqObs, EqRef, MkRef, MkState
+from .rules import AlertEngine, EqObs, EqRef, Event, MkRef, MkState
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ async def _emit(r, evs) -> None:
         await history.record(r, ev)
         # o webhook abre ticket no sistema de chamados; o retorno fica só no histórico.
         # Erro de acesso (MK responde ping, API não) não abre ticket: só painel/histórico.
-        if WEBHOOK_ATIVO and ev.evento == "queda" and ev.tipo != MkState.ERRO_ACESSO.value:
+        if WEBHOOK_ATIVO and (ev.evento == "seguranca" or (ev.evento == "queda" and ev.tipo != MkState.ERRO_ACESSO.value)):
             await webhook.enqueue(r, ev.to_payload())
 
 
@@ -321,6 +321,54 @@ async def sincronizar_descobertos(db, r, engine: AlertEngine | None) -> None:
                 engine.forget_eq(eq["id"])
 
 
+SEM_LEITURA = "Resposta inesperada da API"
+
+
+async def verificar_mk(db, r, settings: Settings, mk: dict, now: datetime, ler=seguranca.ler) -> dict:
+    """Lê a segurança da MK (só leitura, usuário monitor), grava seg:<id> e alerta só a invasão nova."""
+    # nunca logar args/str da exceção: podem conter a senha
+    antes = await history.ler_seguranca(r, mk["id"]) or {}
+    try:
+        senha = crypto.decrypt(mk["senha_cifrada"], settings.secret_key)
+        leitura, _ = await routeros.na_mk(mk, lambda host, **kw: routeros.sessao(
+            host, mk["usuario"], senha, mk.get("cert_sha256"), ler, **kw))
+        diag = seguranca.diagnosticar(
+            leitura, await store.get_conhecidos(db, mk["id"]),
+            await store.contar_menos2(db, mk["id"], now - timedelta(days=30)), mk.get("ip_publico"))
+    except Exception as e:
+        erro = ("Senha cifrada inválida" if isinstance(e, ValueError) else
+                e.detalhe if isinstance(e, routeros.RouterOsError) else SEM_LEITURA)
+        if erro == SEM_LEITURA:
+            log.warning("mk %s: segurança: %s", mk["id"], type(e).__name__)
+        # sem leitura: mantém os achados anteriores (não realerta quando voltar)
+        res = {"verificado_em": None, "estado": "desconhecido", "achados": [], **antes, "erro": erro}
+    else:
+        res = {"verificado_em": now.isoformat(), "erro": None, **diag}
+        vistas = {a["chave"] for a in antes.get("achados", []) if a["gravidade"] == "invasao"}
+        await _emit(r, [Event("seguranca", a["tipo"], MkRef(mk["id"], mk["nome"]), f"{mk['nome']}: {a['titulo']}",
+                              now, None, None)
+                        for a in diag["achados"] if a["gravidade"] == "invasao" and a["chave"] not in vistas])
+    await r.set(f"seg:{mk['id']}", json.dumps(res, ensure_ascii=False))
+    return res
+
+
+async def run_seguranca(db, r, settings: Settings, now: datetime, *, ler=seguranca.ler) -> None:
+    """Verifica a segurança de todas as MKs, 4 por vez; nunca levanta."""
+    try:
+        sem = asyncio.Semaphore(4)
+
+        async def um(mk):
+            async with sem:
+                try:
+                    await verificar_mk(db, r, settings, mk, now, ler)
+                except Exception as e:
+                    log.warning("mk %s: segurança: %s", mk.get("id"), type(e).__name__)
+
+        await asyncio.gather(*(um(mk) for mk in await store.list_mks(db)))
+    except Exception as e:
+        log.warning("segurança falhou: %s", type(e).__name__)
+
+
 SEM_SNMP_EQ = "Responde ping, mas não o SNMP"
 SEM_PING_EQ = "Sem resposta ao ping"
 
@@ -523,6 +571,7 @@ async def main() -> None:
         sw_task, ultimo_sw = None, None
         eq_task, ultimo_eq = None, None
         un_task, ultimo_un = None, None
+        seg_task, ultimo_seg = None, None
         # ponytail: o controlador UniFi usa certificado autoassinado interno; verify=False só neste cliente
         un_client = httpx.AsyncClient(verify=False, timeout=15) if s.unifi_url and s.unifi_api_key else None
         if un_client:
@@ -580,6 +629,13 @@ async def main() -> None:
                     ultimo_un = loop.time()
             except Exception as e:
                 log.warning("agendamento do UniFi falhou: %s", type(e).__name__)
+            try:  # idem a segurança das MKs (só leitura)
+                if (not engine.frozen and (seg_task is None or seg_task.done())
+                        and (ultimo_seg is None or loop.time() - ultimo_seg >= s.seguranca_s)):
+                    seg_task = asyncio.create_task(run_seguranca(db, r, s, datetime.now(UTC)))
+                    ultimo_seg = loop.time()
+            except Exception as e:
+                log.warning("agendamento da segurança falhou: %s", type(e).__name__)
             await asyncio.sleep(max(0, s.interval_s - (loop.time() - t0)))
 
 

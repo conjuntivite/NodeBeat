@@ -352,3 +352,14 @@ async def upsert_descoberto(db, tipo: str, mk_id: str, ip: str, nome: str) -> st
     await db.equipamentos.update_one(
         filtro, {"$setOnInsert": {"nome": nome, "criado_em": datetime.now(UTC)}}, upsert=True)
     return str((await db.equipamentos.find_one(filtro))["_id"])
+
+
+async def get_conhecidos(db, mk_id: str) -> list[dict]:
+    d = await db.seguranca.find_one({"_id": mk_id})
+    return (d or {}).get("conhecidos", [])
+
+
+async def contar_menos2(db, mk_id: str, desde: datetime) -> int:
+    """Tentativas de login do usuário "-2" (sinal de SSH atacado) desde `desde`."""
+    return await db.eventos.count_documents(
+        {"mk_id": mk_id, "tipo": "login_falha", "campos.usuario": "-2", "recebido_em": {"$gte": desde}})

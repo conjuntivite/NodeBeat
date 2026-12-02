@@ -67,3 +67,8 @@ async def load_eq_states(r) -> dict[str, dict]:
 
 async def delete_eq(r, eq_id: str) -> None:
     await r.delete(f"hist:eq:{eq_id}", f"state:eq:{eq_id}")
+
+
+async def ler_seguranca(r, mk_id: str) -> dict | None:
+    v = await r.get(f"seg:{mk_id}")
+    return json.loads(v) if v else None

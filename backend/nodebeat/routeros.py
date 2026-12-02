@@ -1,9 +1,12 @@
 """Cliente RouterOS (API-SSL, somente leitura) com certificado fixado por SHA-256."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import ssl
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TypeVar
 
 import librouteros
 from librouteros.exceptions import LibRouterosError, TrapError
@@ -22,6 +25,9 @@ class RouterOsError(Exception):
     def __init__(self, detalhe: str):
         super().__init__(detalhe)
         self.detalhe = detalhe
+
+
+T = TypeVar("T")
 
 
 class SemConexao(RouterOsError):
@@ -178,3 +184,24 @@ def sessao(host: str, user: str, password: str, pinned_sha256: str | None, usar,
                 raise RouterOsError("Usuário nodebeat-rw sem permissão de escrita") from None
             raise
     return _com_api(host, user, password, pinned_sha256, timeout, _usar, porta)
+
+
+async def na_mk(mk: dict, chamar: Callable[..., T], publico_primeiro: bool = False) -> tuple[T, str]:
+    """Tenta túnel, IP público e porta alternativa; só SemConexao pula para o próximo caminho."""
+    passos = [("tunel", mk["ip_tunel"], {})]
+    if mk.get("ip_publico"):
+        passos += [("publico", mk["ip_publico"], {}), ("publico", mk["ip_publico"], {"porta": PORTA_API_ALT})]
+    if publico_primeiro:
+        passos.sort(key=lambda p: p[0] != "publico")
+    erros: dict[str, str] = {}
+    for rotulo, host, kw in passos:
+        try:
+            return await asyncio.to_thread(chamar, host, **kw), rotulo
+        except SemConexao as e:
+            erros[rotulo] = e.detalhe
+        except RouterOsError as e:
+            erros[rotulo] = e.detalhe
+            break
+    nomes = {"tunel": "Túnel", "publico": "IP público"}
+    raise RouterOsError(
+        ". ".join(f"{nomes[k]}: {v}" for k, v in erros.items()) if len(erros) > 1 else next(iter(erros.values())))

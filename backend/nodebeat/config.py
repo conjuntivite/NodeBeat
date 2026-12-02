@@ -27,6 +27,7 @@ class Settings:
     unifi_url: str | None = None  # controlador UniFi Network (opcional)
     unifi_api_key: str | None = None  # segredo: nunca logar
     ip_lan_sede: str | None = None  # IP/máscara do NodeBeat na rede da sede: o Preparar MK libera esse IP nas MKs dela
+    seguranca_s: int = 3600  # intervalo da leitura de segurança das MKs (somente leitura)
 
 
 def _req(nome: str) -> str:
@@ -95,4 +96,4 @@ def load_settings() -> Settings:
         or ["public"], _dias("NODEBEAT_SWITCH_S", 600),
         (os.environ.get("NODEBEAT_UNIFI_URL") or "").strip() or None,
         (os.environ.get("NODEBEAT_UNIFI_API_KEY") or "").strip() or None,
-        _iface_opcional("NODEBEAT_IP_LAN_SEDE"))
+        _iface_opcional("NODEBEAT_IP_LAN_SEDE"), seguranca_s=_dias("NODEBEAT_SEGURANCA_S", 3600))

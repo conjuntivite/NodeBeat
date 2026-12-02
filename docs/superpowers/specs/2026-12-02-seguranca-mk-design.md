@@ -1,189 +1,237 @@
-# Segurança das MKs pelo NodeBeat: bloquear atacantes e aplicar correções básicas
+# Segurança das MKs pelo NodeBeat: detectar invasão, limpar e bloquear com poucos cliques
 
-Data: 2026-12-02. Status: rascunho para aprovação.
+Data: 2026-12-02 (revisão 2, depois da varredura da frota em 2026-12-02). Status: rascunho para aprovação.
 
 ## Intenção
 
-Numa madrugada, uma MK de cliente teve ~1.100 tentativas de senha (SSH, FTP, Winbox) e dois logins `admin` aceitos
-por SSH vindos do exterior. Causa raiz: firewall de entrada desativado e serviços (telnet, ftp, ssh, api 8728, www,
-winbox) abertos para a internet. A leitura de todas as MKs mostrou que isso é a regra, não a exceção: quase todas sem
-drop final na entrada, com serviços abertos e DNS respondendo para a internet.
+Uma MK de cliente teve logins `admin` por SSH vindos do exterior. A investigação mostrou que não era um caso isolado
+nem recente: **várias MKs da frota estão comprometidas há semanas ou meses**, com persistência deixada pelo invasor:
 
-O NodeBeat já **vê** os ataques (syslog → painel de eventos e mapa). Este projeto faz ele **agir**, sempre por clique
-do operador:
+- usuários `full` desconhecidos (`svc`, `usr_<aleatório>`, `mtk_<hex>`, `MikroTikTest`, nomes aleatórios);
+- chaves SSH no `admin` ou num usuário do invasor (ex.: `key-owner=i49-builtin-test`, comentário "ops key upload");
+- agendamento `sched_log` com `interval=1s` que recria o usuário do invasor e roda `export file=bckp_<x>` (a
+  configuração inteira, com a chave do IPsec da sede e senhas de PPPoE/Wi-Fi, fica num arquivo pronto para levar);
+- script `logrotate` que cria o usuário `zkadmin`;
+- entrada DNS estática apontando um domínio de atualização de software para um IP do invasor;
+- uma falha no SSH: depois de uma tentativa com o usuário `-2`, a chave aparece "importada" **sem login nenhum**, e o
+  invasor entra pela chave. Trocar a senha não resolve; remover a chave não resolve (ela volta). Fechar o SSH resolve.
 
-1. **Bloquear** IPs atacantes na MK atacada.
-2. **Diagnosticar e corrigir** a exposição básica de cada MK, uma correção por vez, com prévia e desfazer.
-3. Tirar o mapa de ataques de dentro de Eventos → Acessos e dar a ele uma aba própria, onde o aviso de invasão ganha o
-   botão **Bloquear**.
+O NodeBeat já lê as MKs e recebe o syslog. Este projeto faz ele **vigiar** a segurança de cada MK sozinho (só
+leitura) e **corrigir com poucos cliques** o que encontrar. A escrita é sempre do operador.
 
 ## Objetivos
 
-- Na faixa "Login de fora aceito" (nova aba Ataques): botão **Bloquear** ao lado de **Ciente**.
-- No detalhe da MK, seção **Segurança**: IPs atacando (24 h) com seleção e "Bloquear selecionados"; lista de
-  bloqueados com "Desbloquear"; **correções recomendadas** com "Ver comandos", "Aplicar" e "Desfazer".
-- Toda ação registrada (quem, quando, o quê), como as alterações de peer e porta.
-- Rede de segurança: regra de firewall aplicada se desfaz sozinha em 5 min se o NodeBeat perder a MK depois de aplicar.
+1. **Tela "Segurança"** (item próprio na barra lateral): todas as MKs, ordenadas por gravidade (invadida → exposta →
+   OK), com o que foi achado, "Limpar invasão" (sequência inteira, com prévia) e correção item a item.
+2. **Vigilância periódica pelo worker** (só leitura, a cada 1 h): diagnóstico guardado e **alerta** (painel e webhook)
+   quando aparece algo novo: usuário, chave, agendamento, script, arquivo de export, entrada DNS, chave importada no log.
+3. **Bloquear IPs** atacantes na MK atacada: pela tela Segurança, pela faixa "Login de fora aceito" e **clicando num
+   ataque do mapa** (linha ou lista ao vivo).
+4. **Correções básicas** de exposição (serviços abertos, DNS aberto, SNMP público, sem drop final), com prévia e
+   desfazer, e a **rede de segurança** de 5 min nas regras de firewall.
+5. **Aba "Ataques"**: o mapa sai de Eventos → Acessos e ganha aba própria. `/tv` não muda.
+6. **"É nosso"**: o operador marca um usuário, chave, agendamento ou script como legítimo naquela MK, e ele deixa de
+   ser apontado.
+7. Toda ação registrada (quem clicou, o quê, resultado).
 
 ## Não objetivos
 
-- Bloqueio ou correção **automáticos** (decisão do usuário: sempre o operador clica).
+- Corrigir ou bloquear **sozinho** (decisão do usuário). O worker só lê e avisa.
 - Bloquear o IP em todas as MKs (decisão do usuário: só na MK atacada).
-- Restringir o Winbox a uma lista de IPs (descartado: o operador acessa de casa, IP dinâmico, ou por VPN).
-- Trocar senha, remover usuário ou chave SSH: o `nodebeat-rw` não tem `policy` (e não deve ter). Esses itens aparecem
-  como "faça você no terminal", com o comando pronto.
-- Atualizar o RouterOS.
-- A tela `/tv`: continua exatamente como está (sem botão Bloquear).
+- Restringir o Winbox a uma lista de IPs (o operador entra de casa com IP dinâmico ou por VPN).
+- Trocar a senha do `admin`, trocar a chave do IPsec, atualizar ou reinstalar o RouterOS: aparecem como **pendência
+  com orientação**, não como botão.
+- Encerrar sessões ativas do invasor (o RouterOS não oferece isso pela API de forma confiável).
+- `/tv` e `/api/tv/*`: sem mudança de comportamento nem de campos.
 - Firewall (SonicWall etc.): só MKs.
 
 ## Anti-objetivos (seria falha mesmo funcionando)
 
-- **O operador perder o acesso pelo Winbox de fora.** Nenhuma correção pode fechar o Winbox para qualquer origem.
-- O NodeBeat perder a MK (túnel IPsec ou api-ssl) por causa de uma correção, sem voltar sozinho.
-- Bloquear IP da sede, do NodeBeat ou o próprio IP público da MK.
-- Alterar ou apagar regra, serviço ou entrada que o NodeBeat não criou (exceto o que a correção diz explicitamente,
-  como desligar telnet, e com desfazer).
-- Qualquer ação sem clique do operador.
-- Commitar IPs, nomes de clientes ou domínio reais (repositório público): testes e docs com IPs de documentação.
+- **O operador perder o Winbox de fora.** Nenhuma correção fecha o Winbox para qualquer origem.
+- O NodeBeat perder a MK (túnel IPsec ou api-ssl) por causa de uma correção sem voltar sozinho.
+- Remover o `admin`, o `monitor` ou o `nodebeat-rw`, ou um item marcado "É nosso".
+- Bloquear IP da sede, do NodeBeat ou o IP público da própria MK.
+- Qualquer escrita na MK sem clique do operador.
+- "Limpar invasão" dizer "limpo" quando a persistência voltou (o `sched_log` recria o usuário a cada 1 s).
+- Commitar IPs, nomes de clientes ou domínio reais (repositório público).
 
 ## Restrições do que existe hoje
 
-- Escrita na MK: usuário `nodebeat-rw` (`read,write,api`), `routeros.sessao` + `api._na_mk` (túnel → IP público →
-  porta alternativa), registro por `_registrar_alteracao`. Ver `2026-11-26-alteracoes-mk-design.md`.
-- Leitura: usuário `monitor` (`read,api,reboot`).
-- Ataques: eventos `login_falha`/`login` do syslog com `campos.ip`, `campos.usuario`, `campos.via`;
-  `painel.categoria` já separa `falha_externa` e `login_externo_ok`; `ataques.agrupar` agrupa por IP/MK/via.
-- Mapa: widget `MapaAtaques` (usado em Eventos → Acessos e em `/tv` com `tv: true`); a faixa de aviso e o "Ciente"
-  vivem nele.
-- WAN: `alteracoes.wan()` acha a interface pelo IP público ou pela rota default.
-- MKs v6 (6.47+) e v7 (até 7.24) convivem; comandos têm de funcionar nas duas.
-- Os IPs "nossos" já estão nas MKs: lista `nodebeat-sede` e o `address` do usuário `monitor`/api-ssl.
+- Leitura: usuário `monitor` (`read,api,reboot`). Escrita: `nodebeat-rw`, via `routeros.sessao` + `api._na_mk`
+  (túnel → IP público → porta alternativa), registro por `_registrar_alteracao`.
+- **O `nodebeat-rw` hoje tem `read,write,api`** e não remove usuários nem chaves (exige `policy`).
+- Script "permitir alterações" da Preparar MK (`frontend/lib/mk_script.dart`, `scriptLiberarAlteracoes`) cria o grupo
+  e o usuário `nodebeat-rw`, aceito só do NodeBeat e dos IPs públicos da sede.
+- Worker: lê cada MK a cada minuto (`worker.run_cycle`), já emite eventos (`history.record`) e webhook.
+- Ataques: eventos `login_falha`/`login` do syslog (`campos.ip/usuario/via`); `painel.categoria` separa
+  `falha_externa` e `login_externo_ok`; `ataques.agrupar` alimenta o mapa.
+- O syslog não traz "public key imported" (tópico `ssh` não é enviado) e falha quando o túnel cai: por isso a
+  vigilância lê a MK (inclusive `/log`), não só o syslog.
+- MKs v6 (6.47+) e v7 (até 7.24) convivem.
 
 ## Abordagens consideradas
 
-- **A) Sugerir e aplicar por clique, Winbox sempre aberto (escolhida pelo usuário).** O NodeBeat lê, diagnostica,
-  mostra os comandos; o operador aplica item a item. Winbox nunca é restringido; a proteção dele vem de senha forte
-  e de bloquear quem insiste. Contra: o Winbox segue exposto.
-- B) A + Winbox restrito a uma lista com botão "liberar meu IP". Mais seguro, mas o operador fica de fora se o
-  NodeBeat cair ou o IP de casa mudar. Descartada.
-- C) Bloqueio automático na própria MK (regras clássicas de força bruta do RouterOS). É automático, contra a decisão
-  do usuário. Descartada.
+Credencial de escrita:
+- **`nodebeat-rw` ganha `policy` (escolhida pelo usuário).** O NodeBeat remove usuários e chaves por clique. Exige
+  rodar uma vez, como admin, o script "permitir alterações" atualizado em cada MK. Risco aceito: a senha do
+  `nodebeat-rw` passa a controlar a MK inteira (já controlava quase tudo com `write`); o usuário só aceita login do
+  NodeBeat e da sede.
+- Sem `policy`, gerando script por MK para colar como admin. Descartada: muitos passos manuais.
+
+Detecção:
+- A) Sob demanda, ao abrir a tela. Descartada: os backdoors ficaram meses sem ninguém abrir nada.
+- **B) Worker lê de hora em hora (só leitura) e alerta o que é novo; correção por clique (escolhida pelo usuário).**
+- C) Só pelo syslog. Descartada: a importação da chave não chega ao syslog e o túnel cai.
+
+Bloqueio/correções (da revisão 1, mantidas): sugerir e aplicar por clique com Winbox sempre aberto; descartados o
+Winbox restrito a lista e o bloqueio automático na própria MK.
 
 ## Design
 
-### 1. Aba Ataques (frontend)
+### 1. Credencial: `nodebeat-rw` com `policy`
 
-- Item novo na barra lateral, **"Ataques"** (depois de "Eventos"), rota `/ataques`: `MapaAtaques(api)` ocupando a
-  tela, com as faixas de aviso por cima, como hoje dentro do diálogo.
-- Eventos → card Acessos: o diálogo volta a ser o de detalhe comum (sem mapa, sem botão "tela cheia").
-- `/tv`: inalterado.
-- Faixa "Login de fora aceito": botões **[Bloquear] [Ciente]**. Na TV (`tv: true`) só Ciente, como hoje.
-  "Bloquear" abre a confirmação do item 3 para (MK do aviso, IP do aviso). Bloqueado com sucesso → a faixa vira ciente.
-  O aviso precisa trazer o `mk_id` (hoje traz `mk_nome`): o endpoint do feed passa a incluí-lo (a TV pública não).
+- `scriptLiberarAlteracoes` passa a usar `policy=read,write,api,policy` no grupo `nodebeat-rw` (criar e `set`).
+  O cartão da Preparar MK explica: "permite ao NodeBeat remover usuários e chaves de invasores".
+- O NodeBeat detecta se o grupo tem `policy` (lendo `/user/group`): sem ela, os botões de usuário/chave ficam
+  desabilitados com "Rode de novo o script 'permitir alterações' nesta MK".
 
-### 2. Seção Segurança no detalhe da MK
+### 2. Leitura de segurança (`seguranca.ler`)
 
-Carrega sob demanda (botão "Verificar segurança" ou ao abrir a seção), porque lê a MK pela API.
+Do `monitor`: `/user`, `/user/group`, `/user/ssh-keys`, `/user/active`, `/system/scheduler`, `/system/script`,
+`/file`, `/ip/service`, `/ip/firewall/filter`, `/ip/firewall/address-list`, `/ip/dns`, `/ip/dns/static`,
+`/snmp/community`, `/ip/route`, `/ip/address`, `/interface`, `/ip/ipsec/peer`, `/system/resource`, e as linhas de
+`/log` com `key imported` ou `publickey accepted`. Comando que falhar vira lista vazia (não derruba a leitura).
 
-```
-IPs atacando (24 h)           tentativas  usuários        entrou?
-[x] 203.0.113.7  ID           318         admin, 1234…    não
-[x] 198.51.100.9 HK           1           admin           SIM (ssh)
-                                          [Bloquear selecionados]
-Bloqueados (56)  · busca ·                [Desbloquear]
+### 3. Diagnóstico (funções puras)
 
-Correções recomendadas
-• Telnet, FTP e API 8728 abertos            [Ver comandos] [Aplicar]
-• DNS respondendo para a internet           [Ver comandos] [Aplicar]
-• Sem drop final na entrada                 [Ver comandos] [Aplicar]
-• Entrada DNS estática suspeita: x.y.z      [Remover]
-• Chave SSH no admin — faça no terminal     [Ver comando]
-Aplicadas pelo NodeBeat: … [Desfazer]
-```
+Cada achado: `{chave, tipo, gravidade: "invasao"|"exposicao", titulo, detalhe, alvo, corrigivel: bool, nota}`.
+`alvo` identifica o objeto na MK (nome do usuário, `.id` da chave, nome do agendamento…). Itens marcados "É nosso"
+não viram achado.
 
-- "IPs atacando" = eventos `falha_externa` + `login_externo_ok` da MK nas últimas 24 h, agrupados por IP, com país,
-  tentativas, usuários testados, se algum login foi aceito (e por qual via). Já bloqueados aparecem marcados.
-- Desbloquear remove o IP da `nodebeat-bloqueio`.
+| Tipo | Detecta | Gravidade |
+|---|---|---|
+| `usuario` | usuário fora de {`admin`, `monitor`, `nodebeat-rw`} e não marcado | invasão se grupo com `write` ou `full`; senão exposição |
+| `chave_ssh` | qualquer chave em `/user/ssh-keys` não marcada | invasão |
+| `agendamento` | agendamento não marcado; `on-event` com `user add`, `ssh-keys`, `export`, `fetch`, `/file` | invasão se casar o padrão; senão exposição ("revisar") |
+| `script` | script não marcado; mesmo padrão no `source` | idem |
+| `arquivo_export` | arquivo `bckp_*`, `*.rsc` ou `*.backup` | invasão para `bckp_*`; exposição para os outros |
+| `dns_estatico` | entrada com endereço público | invasão |
+| `chave_importada` | linha de log `public key imported` | invasão (só informativo; a correção é `chave_ssh` + `ssh`) |
+| `ssh` | serviço ssh ligado sem `address` | invasão se houver tentativa do usuário `-2` nos eventos; senão exposição |
+| `servicos` | telnet, ftp, api (8728) ligados sem `address` | exposição |
+| `www` | www ligado sem `address` | exposição |
+| `dns_aberto` | `allow-remote-requests=yes` | exposição |
+| `snmp` | community com `addresses` vazio, `::/0` ou `0.0.0.0/0` | exposição |
+| `drop_final` | nenhuma regra input ativa de drop geral vinda da WAN | exposição |
+| `winbox_porta` (opcional) | Winbox na 8291 | exposição, com título "Opcional:" |
 
-### 3. Bloquear (backend + confirmação)
+Estado da MK: **invadida** se houver qualquer achado de invasão; **exposta** se só exposição; **OK** se nada.
+Em MK com mais de uma rota default ativa, `drop_final`, `dns_aberto` e `snmp` ficam `corrigivel=false` com nota
+"faça manualmente (duas WANs)".
 
-- `POST /api/mks/{id}/bloqueios {ips: [...]}`; `DELETE /api/mks/{id}/bloqueios/{ip}`; listagem dentro do
-  `GET /api/mks/{id}/seguranca`.
-- Na MK: `address-list` `nodebeat-bloqueio` (comentário com data e quem bloqueou) + uma regra
-  `chain=input src-address-list=nodebeat-bloqueio action=drop comment=nodebeat-bloqueio` **no topo** do input
-  (criada na primeira vez; se já existir, não duplica). Idempotente: IP já na lista é ignorado.
-- **Travas (servidor, não só tela):** recusa IP não público, IP da sede (`NODEBEAT_IPS_PUBLICOS_SEDE`),
-  `NODEBEAT_IP_ORIGEM`, IPs da lista `nodebeat-sede` e do `address` do usuário `monitor` na MK, e o IP público da
-  própria MK. Recusados voltam na resposta com o motivo.
-- **Aviso (não trava):** se o IP teve login aceito **pelo Winbox** nos últimos 30 dias, a confirmação diz
-  "Esse IP já entrou pelo Winbox com sucesso. É você?" e exige marcar uma caixa para seguir.
-- Confirmação mostra MK, IPs e os comandos exatos.
-- A regra de bloqueio só derruba os IPs da lista, por isso não usa a rede de segurança.
+**Pendências sem botão** (sempre listadas numa MK invadida): trocar a senha do `admin` pelo Winbox; trocar a chave do
+IPsec com a sede (a configuração pode ter sido exportada); atualizar o RouterOS (ou reinstalar, se a invasão for
+antiga).
 
 ### 4. Correções
 
-Cada correção é um item com: `chave`, detecção (função pura sobre o que foi lido da MK), comandos de aplicar,
-comandos de desfazer, e se usa a rede de segurança. Tudo que o NodeBeat cria leva comentário `nodebeat-sec:<chave>`;
-o estado anterior do que ele altera (ex.: serviço que estava ligado) fica guardado no banco por MK, para o desfazer.
+Cada correção tem prévia (comandos em texto), aplicar, desfazer (quando faz sentido) e registro.
 
-| Chave | Detecta | Aplicar | Rede de segurança |
-|---|---|---|---|
-| `servicos` | telnet, ftp, api (8728) ligados sem `address` | `disabled=yes` nos que estiverem abertos (o operador vê quais) | não (não afeta api-ssl nem Winbox) |
-| `ssh_www` | ssh ou www abertos sem `address` | restringir `address` à lista do `monitor` (sede + NodeBeat) | não |
-| `dns_aberto` | `allow-remote-requests=yes` | regras input drop udp/tcp 53 com `in-interface=<WAN>` | sim |
-| `snmp` | community com `addresses` vazio ou `::/0`/`0.0.0.0/0` | regra input drop udp 161 com `in-interface=<WAN>` | sim |
-| `drop_final` | nenhuma regra input ativa de drop geral vinda da WAN | ver abaixo | sim |
-| `dns_estatico` | entrada `/ip dns static` cujo endereço é IP público (não privado): ninguém aponta nome local para fora de propósito | remover a entrada (guardando nome/endereço para desfazer) | não |
-| `ssh_keys` | chave em `/user ssh-keys` | só mostra o comando (sem `policy`) | — |
-| `winbox_porta` (opcional) | Winbox na 8291 | mudar para 18291, com aviso forte | sim |
+- `usuario`: `/user remove` (desfazer: não há; a prévia avisa).
+- `chave_ssh`: `/user ssh-keys remove` (sem desfazer).
+- `agendamento`, `script`: remover (desfazer recria com o mesmo conteúdo guardado no banco).
+- `arquivo_export`: `/file remove` (sem desfazer).
+- `dns_estatico`: remover (desfazer recria).
+- `ssh`: `disabled=yes` (desfazer religa). Prioridade: é a porta de entrada.
+- `servicos`, `www`, `dns_aberto`, `snmp`, `drop_final`, `winbox_porta`: como na revisão 1 (abaixo).
 
-**`drop_final`** — regras novas, nesta ordem, no **fim** do input:
+**"Limpar invasão"** (um clique depois da prévia), nesta ordem:
+1. remover agendamentos e scripts suspeitos (antes do usuário: o `sched_log` recria o usuário a cada 1 s);
+2. desligar o SSH;
+3. remover usuários desconhecidos e chaves SSH;
+4. remover arquivos `bckp_*` e entradas DNS estáticas suspeitas;
+5. bloquear os IPs que entraram com sucesso (`login_externo_ok` dos últimos 30 dias, fora dos protegidos);
+6. **esperar 5 s e ler de novo**: se algo voltou, a tela diz "a invasão voltou: <item>" em vez de "limpo".
+Itens marcados "É nosso" ficam de fora. A prévia mostra cada comando; o operador pode desmarcar itens.
+
+**`drop_final`** — regras novas, nesta ordem, no **fim** do input, todas com `comment=nodebeat-sec:drop_final`:
 1. accept `connection-state=established,related`
-2. accept vindo de qualquer interface que não seja a WAN (LAN, túneis)
-3. accept IPsec do peer da sede: udp 500/4500 e protocolo `ipsec-esp`
-3b. accept `ipsec-policy=in,ipsec` — o tráfego decifrado do túnel (NodeBeat, syslog, sede) chega com
-    `in-interface=<WAN>`; sem esta regra o drop final derrubaria o próprio NodeBeat
-4. accept tcp `<porta do Winbox>` de **qualquer origem** (trava do usuário)
-5. accept api-ssl (8729 e 18729) da lista `nodebeat-sede` + `NODEBEAT_IP_ORIGEM`
-6. accept udp 68 na WAN (cliente DHCP)
-7. accept ICMP
-8. drop `in-interface=<WAN>`
+2. accept `in-interface=!<WAN>`
+3. accept IPsec do peer da sede: udp 500/4500 e `protocol=ipsec-esp`, com `src-address=<peer>`
+4. accept `ipsec-policy=in,ipsec` (o tráfego decifrado do túnel chega com `in-interface=<WAN>`)
+5. accept tcp `<porta do Winbox>` de **qualquer origem**
+6. accept tcp 8729 de `src-address-list=nodebeat-sede`
+7. accept udp 68 na WAN (cliente DHCP)
+8. accept ICMP
+9. drop `in-interface=<WAN>`
 
-Antes de aplicar, a prévia lista o que hoje responde na WAN e vai parar (ex.: servidor L2TP/SSTP/OVPN ligado,
-portas de serviços abertos), para o operador decidir. Port forwards (cadeia forward/dstnat) não são afetados.
-Se a MK tiver **mais de uma rota default ativa** (duas WANs), `drop_final`, `dns_aberto` e `snmp` não são oferecidos
-("faça manualmente"): o `wan()` só acha uma.
+`servicos` desliga os abertos guardando quais eram; `www` restringe ao `address` do usuário `monitor`; `dns_aberto` e
+`snmp` usam drop udp/tcp 53 e udp 161 com `in-interface=<WAN>`; `winbox_porta` muda para 18291 com aviso forte.
 
 ### 5. Rede de segurança (agendamento de 5 minutos)
 
-Para correções marcadas "sim":
-1. Antes de aplicar, cria `/system scheduler` `nodebeat-sec-revert-<chave>` com `interval=5m` e `on-event` que
-   remove as regras com comentário `nodebeat-sec:<chave>` (e restaura o que a correção alterou) e remove a si mesmo.
-2. Aplica as regras.
-3. Fecha a sessão e **abre uma nova** pelo mesmo caminho (túnel/IP público). Conseguiu → remove o agendamento.
-   Não conseguiu → não faz nada: em 5 min a MK desfaz sozinha. A tela mostra "Aplicado, mas o NodeBeat perdeu a MK;
-   ela vai desfazer em 5 min".
-- **Precisa ser verificado na primeira MK real (pedido do usuário):**
-  - se o agendamento **não** roda já na criação (com `interval` e sem `start-time`, algumas versões executam
-    logo; se for o caso, usar `start-time` = relógio da MK + 5 min);
-  - se o `nodebeat-rw` (`read,write,api`, sem
-  `policy`/`test`) consegue criar o scheduler e se o `on-event` roda com permissão para remover as regras, nas v6 e
-  v7. Primeiro passo da implementação é um teste isolado disso numa MK de teste; se não funcionar, parar e voltar
-  ao usuário antes de seguir.
+Para `drop_final`, `dns_aberto`, `snmp` e `winbox_porta`:
+1. antes de aplicar, cria `/system scheduler` `nodebeat-sec-revert-<chave>` (`interval=5m`) cujo `on-event` desfaz a
+   correção e remove a si mesmo;
+2. aplica;
+3. abre **outra** sessão pelo mesmo caminho; conseguiu → remove o agendamento; não conseguiu → a MK desfaz sozinha em
+   5 min, e a tela avisa.
+- **Verificar na primeira MK real, com o usuário (pedido dele):** o agendamento não roda na criação (senão usar
+  `start-time` = relógio da MK + 5 min); o `nodebeat-rw` cria o agendamento; o `on-event` roda com permissão para
+  desfazer; o `nodebeat-rw` com `policy` remove usuário, chave e arquivo (se `/file remove` exigir `ftp`, incluir `ftp` no
+  grupo e anotar aqui). Se algo falhar, parar e voltar ao usuário.
 
-### 6. Registro
+### 6. Bloqueio
 
-Cada bloqueio, desbloqueio, aplicar, desfazer e "a MK desfez sozinha" vira `_registrar_alteracao` com o usuário que
-clicou (ex.: "Bloqueado 203.0.113.7 (SSH, 318 tentativas), por ana").
+- Lista `nodebeat-bloqueio` e regra `chain=input src-address-list=nodebeat-bloqueio action=drop
+  comment=nodebeat-bloqueio` **no topo** do input (criada na primeira vez, idempotente).
+- **Travas no servidor:** recusa IP não público, `NODEBEAT_IPS_PUBLICOS_SEDE`, `NODEBEAT_IP_ORIGEM`, IPs da lista
+  `nodebeat-sede` e do `address` do `monitor` na MK, e o IP público da própria MK.
+- **Aviso:** IP com login aceito **pelo Winbox** nos últimos 30 dias pede confirmação ("Esse IP já entrou pelo
+  Winbox com sucesso. É você?").
+- Origens do clique: tela Segurança (lista de IPs atacando), faixa "Login de fora aceito" e **clique num ataque do
+  mapa** (linha ou item da lista ao vivo) → confirmação com MK, IP e comando. Na TV não há bloqueio.
 
-### Quem pode
+### 7. Vigilância pelo worker
 
-Qualquer usuário logado, igual às alterações de peer e porta (decisão do builder; trocar para só admin é uma linha).
+- A cada `NODEBEAT_SEGURANCA_S` (padrão 3600 s), por MK: `seguranca.ler` + diagnóstico, guardado no Redis
+  (`seg:<mk_id>`, com `verificado_em`).
+- Compara os achados de invasão com a leitura anterior; cada **novo** vira evento (`history.record`, tipo
+  `seguranca`) e webhook, ex.: "MK X: usuário novo `svc` (full)". A primeira leitura de cada MK também alerta o que
+  já existe (é assim que a frota atual aparece).
+- "Verificar agora" na tela faz a mesma leitura na hora (todas as MKs ou só uma).
+
+### 8. "É nosso"
+
+Por MK, guardado no banco: `{tipo, alvo}` (usuário pelo nome; chave por usuário + `key-owner` + bits; agendamento e
+script pelo nome). Desmarcar volta a apontar. Registrado como alteração.
+
+### 9. Telas
+
+```
+Segurança · verificado há 12 min                       [Verificar agora]
+┌ MK A ─────────────────────── Invadida ─────────────────────────┐
+│ 4 usuários desconhecidos (full) · 4 chaves SSH · SSH aberto    │
+│ Pendências: trocar senha do admin · trocar chave do IPsec      │
+│                      [Ver detalhes] [Limpar invasão (prévia)]  │
+└────────────────────────────────────────────────────────────────┘
+┌ MK B ─────────────────────── Exposta: DNS aberto, sem drop final │
+┌ MK C ─────────────────────── OK                                  │
+```
+- Detalhe da MK na tela Segurança: achados com [Corrigir] [É nosso], IPs atacando (24 h) com seleção e "Bloquear
+  selecionados", bloqueados com "Desbloquear", correções básicas com [Ver comandos] [Aplicar] [Desfazer].
+- O detalhe da MK (tela existente) ganha só um resumo com link para a Segurança daquela MK.
+- Aba "Ataques": `MapaAtaques` em tela cheia; clique num ataque abre o bloqueio; faixa com [Bloquear] [Ciente].
+- Eventos → Acessos: sem mapa.
+
+### 10. Registro e permissão
+
+Cada ação vira `_registrar_alteracao` com o usuário que clicou. Qualquer usuário logado pode agir (igual às
+alterações de peer e porta; decisão do builder, trocar para só admin é uma linha).
 
 ## O que fica para o builder
 
-- Nomes exatos de rotas, modelos e widgets; dividir `alteracoes.py` ou criar `seguranca.py` (preferível: módulo novo,
-  funções puras de detecção testáveis sem MK).
-- Texto exato das mensagens.
-- Onde guardar o estado para desfazer (coleção nova ou documento da MK).
-- Ícone da aba Ataques (traço 1,5 px, sem emoji).
+- Nomes exatos de rotas, modelos e widgets; módulo novo `seguranca.py` com funções puras testáveis sem MK.
+- Onde guardar "É nosso" e o estado para desfazer (coleção `seguranca`, documento por MK).
+- Texto exato das mensagens; ícones (traço 1,5 px, sem emoji).
+- Detalhe do "clicar num ataque do mapa" (hit-test da linha ou só a lista ao vivo, se a linha for difícil).

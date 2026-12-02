@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 import librouteros
-from librouteros.exceptions import LibRouterosError, TrapError
+from librouteros.exceptions import LibRouterosError, MultiTrapError, TrapError
 
 
 @dataclass(frozen=True)
@@ -72,7 +72,7 @@ def _erro(e: Exception, logando: bool) -> RouterOsError:
     """Traduz exceções de rede/API em RouterOsError; nunca inclui a senha."""
     if isinstance(e, UnicodeEncodeError):
         return RouterOsError("Senha com caractere não ASCII")
-    if isinstance(e, TrapError):
+    if isinstance(e, (TrapError, MultiTrapError)):  # a MK respondeu: nunca e falha de rede
         return RouterOsError("Login recusado (usuário ou senha)" if logando else f"Erro da API: {e}")
     if isinstance(e, TimeoutError):
         return SemConexao("API sem resposta (timeout)")
@@ -179,10 +179,10 @@ def sessao(host: str, user: str, password: str, pinned_sha256: str | None, usar,
     def _usar(api, seen):
         try:
             return usar(api)
-        except TrapError as e:
+        except (TrapError, MultiTrapError) as e:
             if user == "nodebeat-rw" and "permission" in str(e):
                 raise RouterOsError("Usuário nodebeat-rw sem permissão de escrita") from None
-            raise
+            raise RouterOsError(str(e)) from None  # texto da propria MK (ex.: place-before recusado)
     return _com_api(host, user, password, pinned_sha256, timeout, _usar, porta)
 
 

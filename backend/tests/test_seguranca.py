@@ -1,5 +1,6 @@
 """Leitura e diagnostico de seguranca das MKs (fixtures com nomes do invasor e IPs de documentacao)."""
-from librouteros.exceptions import TrapError
+import pytest
+from librouteros.exceptions import ConnectionClosed, MultiTrapError, TrapError
 
 from nodebeat import seguranca
 
@@ -19,7 +20,7 @@ class FakeApi:
 def leitura(**kw) -> dict:
     base = {k: [] for k in ("users", "groups", "ssh_keys", "scheduler", "scripts", "files", "services", "filter",
                             "address_lists", "dns_static", "snmp", "routes", "addresses", "interfaces",
-                            "ipsec_peers", "log_chaves")}
+                            "ipsec_peers", "log_chaves", "nat", "vpn")}
     base.update(dns={}, resource={})
     base.update(kw)
     return base
@@ -620,3 +621,91 @@ def test_limpar_releitura_que_falha_nao_diz_limpo():
         assert r["feitos"] == ["agendamento:sched_log", "usuario:usr_x"]
         assert set(r["anteriores"]) == {"agendamento:sched_log", "usuario:usr_x"}
         assert r["falhas"] == [{"chave": "releitura", "detalhe": "releitura sem usuários" if quebra == "vazia" else "caiu"}]
+
+
+# --- Revisao final da branch ---
+
+NOTA_NAT = "O NodeBeat já redireciona a 18291 para o Winbox (NAT winbox-alt); trocar a porta trancaria o acesso."
+NOTA_VPN = "A MK tem servidor de VPN ligado; faça o drop final manualmente."
+
+
+def test_winbox_porta_com_nat_winbox_alt_nao_corrigivel():
+    winbox = [{"name": "winbox", "disabled": False, "address": "", "port": 8291}]
+    for nat in ({"chain": "dstnat", "dst-port": "18291", "action": "redirect", "to-ports": "8291"},
+                {"chain": "dstnat", "comment": "winbox-alt"}):
+        l = mk_wan(nat=[nat])
+        l["services"] = winbox
+        a = achados(l)["winbox_porta"]
+        assert a["corrigivel"] is False and a["nota"] == NOTA_NAT, nat
+        assert recusa(seguranca.comandos, {"tipo": "winbox_porta", "chave": "winbox_porta"}, l), nat
+    l = mk_wan(nat=[{"chain": "dstnat", "dst-port": "18729", "comment": "api-alt"}])
+    l["services"] = winbox
+    assert achados(l)["winbox_porta"]["corrigivel"] is True
+
+
+def test_dns_e_snmp_somem_com_a_nossa_regra():
+    base = dict(dns={"allow-remote-requests": True}, snmp=[{"name": "public", "addresses": ""}])
+    l = seguro(**base)
+    assert {"dns_aberto", "snmp"} <= achados(l).keys()
+    for chave in ("dns_aberto", "snmp"):
+        for _, kw in seguranca.comandos({"tipo": chave, "chave": chave}, l):
+            l["filter"].append(dict(kw))
+    assert not {"dns_aberto", "snmp"} & achados(l).keys()
+    for r in l["filter"]:
+        r["disabled"] = r.get("comment", "").startswith("nodebeat-sec:")
+    assert {"dns_aberto", "snmp"} <= achados(l).keys()  # regra desligada nao protege
+
+
+def test_drop_final_ignora_drop_de_invalid_e_parcial():
+    base = dict(routes=[rota(gw="ether1")], interfaces=[{"name": "ether1"}])
+    drop = {"chain": "input", "action": "drop", "disabled": False}
+    for parcial in ({"connection-state": "invalid"}, {"protocol": "tcp"}, {"in-interface-list": "WAN"}):
+        assert "drop_final" in achados(leitura(filter=[{**drop, **parcial}], **base)), parcial
+    assert "drop_final" not in achados(leitura(filter=[{**drop, "in-interface-list": "!LAN"}], **base))  # defconf
+
+
+def test_ler_so_engole_trap():
+    api = FakeApi({"/user/print": [{"name": "svc"}]}, {"/log/print": MultiTrapError(TrapError("a"), TrapError("b"))})
+    assert seguranca.ler(api)["users"] == [{"name": "svc"}]
+    for erro in (OSError("caiu"), ConnectionClosed("caiu")):
+        with pytest.raises(type(erro)):
+            seguranca.ler(FakeApi({"/user/print": [{"name": "svc"}]}, {"/ip/firewall/filter/print": erro}))
+
+
+def test_ler_vpn_e_nat():
+    api = FakeApi({"/interface/pptp-server/server/print": [{"enabled": False}],
+                   "/interface/l2tp-server/server/print": [{"enabled": True}],
+                   "/interface/wireguard/print": [{"name": "wg0", "disabled": False}],
+                   "/ip/firewall/nat/print": [{"chain": "dstnat", "comment": "winbox-alt"}]},
+                  {"/interface/ovpn-server/server/print": TrapError("no such command prefix")})  # v6 sem o menu
+    l = seguranca.ler(api)
+    assert l["vpn"] == ["/interface/l2tp-server/server", "/interface/wireguard"]
+    assert l["nat"] == [{"chain": "dstnat", "comment": "winbox-alt"}]
+    assert seguranca.ler(FakeApi({"/interface/wireguard/print": [{"name": "wg0", "disabled": True}]}))["vpn"] == []
+
+
+def test_drop_final_com_vpn_nao_corrigivel():
+    l = mk_wan(vpn=["/interface/pptp-server/server"])
+    a = achados(l)["drop_final"]
+    assert a["corrigivel"] is False and a["nota"] == NOTA_VPN
+    assert recusa(seguranca.comandos, {"tipo": "drop_final", "chave": "drop_final"}, l)
+
+
+def test_usuario_de_leitura_da_mk_e_nosso():
+    l = seguro(users=[{".id": "*7", "name": "leitor", "group": "full"}])
+    assert "usuario:leitor" in achados(l)
+    assert seguranca.diagnosticar(l, [], 0, None, leitor="leitor")["achados"] == []
+    forjado = {"chave": "usuario:leitor", "tipo": "usuario", "alvo": "leitor", "gravidade": "invasao", "corrigivel": True}
+    assert recusa(lambda: seguranca.comandos(forjado, l, leitor="leitor"))
+    api = EscritaApi({"/user/print": l["users"]})
+    r = seguranca.limpar(api, [forjado], l, [], 0, None, espera=lambda s: None, leitor="leitor")
+    assert api.chamadas == [] and r["feitos"] == []
+
+
+def test_place_before_pula_regra_dinamica():
+    regras = [{".id": "*d", "chain": "input", "dynamic": True}, {".id": "*2", "chain": "input"}]
+    api = GravaApi({"/ip/firewall/filter/print": regras})
+    seguranca.bloquear(api, ["203.0.113.9"], "x")
+    assert api.chamadas[-1][1]["place-before"] == "*2"
+    pares = seguranca.comandos({"tipo": "winbox_porta", "chave": "winbox_porta"}, mk_wan(filter=regras))
+    assert pares[0][1]["place-before"] == "*2"

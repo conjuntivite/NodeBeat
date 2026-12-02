@@ -770,7 +770,7 @@ def create_app(db, r, settings) -> FastAPI:
 
         def usar(api):
             leitura = seguranca.ler(api)
-            diag = seguranca.diagnosticar(leitura, conhecidos, menos2, mk.get("ip_publico"))
+            diag = seguranca.diagnosticar(leitura, conhecidos, menos2, mk.get("ip_publico"), mk["usuario"])
             achado = next((a for a in diag["achados"] if a["chave"] == chave), None)
             if achado is None:
                 raise HTTPException(404, "Achado não encontrado na MK")
@@ -778,7 +778,7 @@ def create_app(db, r, settings) -> FastAPI:
                 raise HTTPException(409, achado["nota"] or "Esse achado não tem correção automática")
             if achado["tipo"] in ("usuario", "chave_ssh") and not diag["rw_policy"]:
                 raise HTTPException(409, _MSG_POLICY)
-            return achado, seguranca.aplicar(api, achado, leitura)["anterior"]
+            return achado, seguranca.aplicar(api, achado, leitura, mk["usuario"])["anterior"]
         (achado, anterior), caminho = await _rw(mk, usar)
         if achado["tipo"] not in seguranca.SEM_DESFAZER:
             await store.set_anterior(db, id, chave, anterior)
@@ -828,9 +828,9 @@ def create_app(db, r, settings) -> FastAPI:
 
         def usar(api):
             leitura = seguranca.ler(api)
-            diag = seguranca.diagnosticar(leitura, conhecidos, menos2, mk.get("ip_publico"))
+            diag = seguranca.diagnosticar(leitura, conhecidos, menos2, mk.get("ip_publico"), mk["usuario"])
             res = seguranca.limpar(api, [a for a in diag["achados"] if a["chave"] in marcadas], leitura, conhecidos,
-                                   menos2, mk.get("ip_publico"), espera=_espera)
+                                   menos2, mk.get("ip_publico"), espera=_espera, leitor=mk["usuario"])
             res["bloqueados"], res["recusados"], res["pedem_confirmacao"] = [], [], winbox
             try:  # uma falha aqui não pode perder os anteriores do que já foi limpo
                 prot = seguranca.protegidos(leitura, settings, mk.get("ip_publico"))

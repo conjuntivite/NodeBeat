@@ -6,6 +6,7 @@ from urllib.parse import quote
 import fakeredis
 import pytest
 from httpx import ASGITransport, AsyncClient
+from librouteros.exceptions import MultiTrapError, TrapError
 from mongomock_motor import AsyncMongoMockClient
 
 from nodebeat import api, auth, crypto, history, routeros, seguranca, store, worker
@@ -437,3 +438,48 @@ async def test_winbox_antigo_ou_interno_nao_pede_confirmacao(client, db, sessao)
                                   login_ok(id, "192.168.0.9")])  # login de dentro, não é externo
     resp = await client.post(f"/api/mks/{id}/bloqueios", json={"ips": ["198.51.100.7"]})
     assert resp.status_code == 200 and resp.json()["bloqueados"] == ["198.51.100.7"]
+
+
+@pytest.mark.parametrize("trap,detalhe", [
+    (TrapError("failure: item to place before is dynamic"), "failure: item to place before is dynamic"),
+    (MultiTrapError(TrapError("a"), TrapError("b")), "a, b")])
+async def test_trap_na_escrita_502_com_o_texto_da_mk(client, monkeypatch, trap, detalhe):
+    id = await criar(client)
+    mk, conexoes = mk_rede(), []
+
+    class Api:
+        def __call__(self, cmd, **kw):
+            if cmd == "/ip/firewall/filter/add":
+                raise trap
+            return mk(cmd, **kw)
+
+        def close(self):
+            pass
+
+    def connect(host, user, password, **kw):
+        conexoes.append((host, kw["port"]))
+        return Api()
+    monkeypatch.setattr(routeros.librouteros, "connect", connect)
+    resp = await client.post(f"/api/mks/{id}/bloqueios", json={"ips": ["198.51.100.7"]})
+    assert resp.status_code == 502 and resp.json() == {"detalhe": detalhe}
+    assert conexoes == [(TUNEL, 8729)]  # erro da MK: não tenta outro caminho
+
+
+async def test_dns_corrigido_some_e_aparece_para_desfazer(client, sessao):
+    sessao["mk"].menus["/ip/dns/print"] = [{"allow-remote-requests": True}]
+    sessao["mk"].menus["/snmp/community/print"] = [{".id": "*c", "name": "public", "addresses": "0.0.0.0/0"}]
+    id = await criar(client)
+    for chave in ("dns_aberto", "snmp"):
+        assert (await client.post(f"/api/mks/{id}/correcoes/{chave}")).status_code == 200
+    seg = (await client.get(f"/api/mks/{id}/seguranca")).json()
+    assert not {"dns_aberto", "snmp"} & {a["chave"] for a in seg["achados"]}
+    assert {"chave": "dns_aberto"} in seg["corrigidas"] and {"chave": "snmp"} in seg["corrigidas"]
+
+
+async def test_usuario_de_leitura_da_mk_nunca_e_achado(client, sessao):
+    sessao["mk"].menus["/user/print"].append({".id": "*9", "name": "leitor", "group": "full"})
+    id = await criar(client, usuario="leitor")
+    assert (await client.post("/api/seguranca/verificar", json={"mk_id": id})).status_code == 200
+    assert "usuario:leitor" not in {a["chave"] for a in (await client.get(f"/api/mks/{id}/seguranca")).json()["achados"]}
+    assert (await client.post(f"/api/mks/{id}/correcoes/usuario:leitor")).status_code == 404
+    assert not sessao["mk"].escritas("/remove")

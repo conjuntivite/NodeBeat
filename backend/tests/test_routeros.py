@@ -9,7 +9,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-from librouteros.exceptions import TrapError
+from librouteros.exceptions import MultiTrapError, TrapError
 
 from nodebeat import routeros
 from nodebeat.routeros import (CertMismatch, RouterOsError, Snapshot, fetch,
@@ -265,7 +265,7 @@ def test_cert_mismatch_nao_e_sem_conexao(monkeypatch):
 
 @pytest.mark.parametrize("user,detalhe", [
     ("nodebeat-rw", "Usuário nodebeat-rw sem permissão de escrita"),
-    ("monitor", "Erro da API: not enough permissions (9)")])
+    ("monitor", "not enough permissions (9)")])
 def test_sessao_permissao(monkeypatch, user, detalhe):
     _patch_connect(monkeypatch, FakeApi())
 
@@ -281,3 +281,16 @@ def test_sessao_devolve_resultado_e_fecha(monkeypatch):
     _patch_connect(monkeypatch, api)
     assert routeros.sessao("h", "nodebeat-rw", "p", None, lambda a: 42) == 42
     assert api.closed
+
+
+@pytest.mark.parametrize("trap,detalhe", [
+    (TrapError("failure: item to place before is dynamic"), "failure: item to place before is dynamic"),
+    (MultiTrapError(TrapError("a"), TrapError("b")), "a, b")])
+def test_sessao_trap_na_escrita_e_texto_da_mk_nao_sem_conexao(monkeypatch, trap, detalhe):
+    _patch_connect(monkeypatch, FakeApi())
+
+    def usar(api):
+        raise trap
+    with pytest.raises(RouterOsError) as e:
+        routeros.sessao("h", "nodebeat-rw", "p", None, usar)
+    assert e.value.detalhe == detalhe and not isinstance(e.value, routeros.SemConexao)

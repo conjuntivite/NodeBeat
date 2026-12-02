@@ -62,6 +62,11 @@ class TemaIn(BaseModel):
     tema: Literal["claro", "escuro"]
 
 
+class DestaqueIn(BaseModel):
+    # mesmas ids de frontend/lib/theme/destaques.dart; sem vermelho, que se confunde com os alertas
+    destaque: Literal["grafite", "ciano", "indigo", "violeta"]
+
+
 class SenhaIn(BaseModel):
     atual: str
     nova: str = Field(min_length=cli.MIN_SENHA)
@@ -268,11 +273,16 @@ def create_app(db, r, settings) -> FastAPI:
 
     @app.get("/api/auth/me")
     async def me(user: dict = Depends(auth.current_user)) -> dict:
-        return {k: user[k] for k in ("usuario", "admin", "tema")}
+        return {k: user[k] for k in ("usuario", "admin", "tema", "destaque")}
 
     @app.put("/api/auth/tema", status_code=204)
     async def tema(body: TemaIn, user: dict = Depends(auth.current_user)) -> Response:
         await store.atualizar_user(db, user["usuario"], {"tema": body.tema})
+        return Response(status_code=204)
+
+    @app.put("/api/auth/destaque", status_code=204)
+    async def destaque(body: DestaqueIn, user: dict = Depends(auth.current_user)) -> Response:
+        await store.atualizar_user(db, user["usuario"], {"destaque": body.destaque})
         return Response(status_code=204)
 
     @app.put("/api/auth/senha", status_code=204)

@@ -121,7 +121,7 @@ def test_verify_password_corrupted_hash():
 async def test_me_traz_admin_e_tema(client):
     await entrar(client)
     j = (await client.get("/api/auth/me")).json()
-    assert j == {"usuario": "ana", "admin": True, "tema": None}
+    assert j == {"usuario": "ana", "admin": True, "tema": None, "destaque": None}
 
 
 async def test_usuario_removido_perde_sessao(client, db):

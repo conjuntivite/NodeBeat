@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../sessao.dart';
+import 'destaques.dart';
 import 'tokens.g.dart';
 
 /// Tema escolhido pelo usuário; o app raiz escuta e a barra/login alternam.
@@ -17,7 +18,7 @@ class TokensDaTela extends InheritedWidget {
 
 TradeTokens tokensOf(BuildContext c) =>
     c.dependOnInheritedWidgetOfExactType<TokensDaTela>()?.tokens ??
-    (Theme.of(c).brightness == Brightness.dark ? TradeTokens.dark : TradeTokens.light);
+    destaqueAtual.value.tokens(Theme.of(c).brightness);
 
 /// Valores numéricos: Poppins com algarismos tabulares (IP/MAC/ID usam [TradeType.ticker], mono).
 TextStyle dataStyle(BuildContext c, [TextStyle base = TradeType.dataMd]) => base.copyWith(
@@ -26,7 +27,7 @@ TextStyle dataStyle(BuildContext c, [TextStyle base = TradeType.dataMd]) => base
     );
 
 ThemeData tradeTheme(Brightness b, [TradeTokens? tk]) {
-  final t = tk ?? (b == Brightness.dark ? TradeTokens.dark : TradeTokens.light);
+  final t = tk ?? destaqueAtual.value.tokens(b);
   final md = RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.radiusMd));
   final pad = EdgeInsets.symmetric(horizontal: t.space4, vertical: 9);
   OutlineInputBorder border(Color color, [double w = 1]) => OutlineInputBorder(
@@ -219,6 +220,41 @@ class ThemeToggle extends StatelessWidget {
         // Grava a escolha no servidor sem esperar; falha não atrapalha.
         apiSessao?.salvarTema(dark ? 'claro' : 'escuro').catchError((_) {});
       },
+    );
+  }
+}
+
+/// Escolha da cor de destaque (ao lado do botão de tema). Os alertas não mudam.
+class DestaqueMenu extends StatelessWidget {
+  const DestaqueMenu({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tokensOf(context);
+    return PopupMenuButton<Destaque>(
+      tooltip: 'Cor de destaque',
+      icon: const Icon(Icons.palette_outlined, size: 20),
+      onSelected: (d) {
+        destaqueAtual.value = d;
+        // grava sem esperar, como o tema; falha não atrapalha
+        apiSessao?.salvarDestaque(d.id).catchError((_) {});
+      },
+      itemBuilder: (_) => [
+        for (final d in destaques)
+          PopupMenuItem(
+            value: d,
+            child: Row(children: [
+              Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(color: d.amostra, shape: BoxShape.circle, border: Border.all(color: t.borderSubtle)),
+              ),
+              SizedBox(width: t.space3),
+              Expanded(child: Text(d.nome)),
+              if (identical(d, destaqueAtual.value)) Icon(Icons.check, size: 18, color: t.fgPrimary),
+            ]),
+          ),
+      ],
     );
   }
 }

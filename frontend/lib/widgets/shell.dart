@@ -119,9 +119,9 @@ class AppShell extends StatelessWidget {
         const Spacer(),
         Row(
           mainAxisAlignment: comRotulo ? MainAxisAlignment.start : MainAxisAlignment.center,
-          children: [if (comRotulo) ...[...rodape, const ThemeToggle(), ...conta(c, true), ...fim]],
+          children: [if (comRotulo) ...[...rodape, const ThemeToggle(), const DestaqueMenu(), ...conta(c, true), ...fim]],
         ),
-        if (!comRotulo) ...[...rodape, const ThemeToggle(), ...conta(c, false), ...fim],
+        if (!comRotulo) ...[...rodape, const ThemeToggle(), const DestaqueMenu(), ...conta(c, false), ...fim],
       ],
     ));
     final lateral = Container(
@@ -436,7 +436,7 @@ class Indicador extends StatelessWidget {
   }
 }
 
-/// Abas em pílula (Tabs do design system): fundo surface-200, ativa em pink.
+/// Abas em pílula (Tabs do design system): fundo surface-200, ativa na cor de destaque.
 class AbasPilula extends StatelessWidget {
   const AbasPilula({super.key, required this.itens, required this.valor, required this.aoMudar, this.desabilitados = const {}, this.dicaDesabilitado});
   final List<String> itens;

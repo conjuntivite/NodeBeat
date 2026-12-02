@@ -825,12 +825,16 @@ class Eu {
   Eu.fromJson(Map<String, dynamic> j)
       : usuario = j['usuario'],
         admin = j['admin'] == true,
-        tema = j['tema'];
+        tema = j['tema'],
+        destaque = j['destaque'];
   final String usuario;
   final bool admin;
 
   /// 'claro' | 'escuro' | null (nunca escolheu).
   final String? tema;
+
+  /// Id de [destaques] (lib/theme/destaques.dart) ou null (nunca escolheu: grafite).
+  final String? destaque;
 }
 
 class Usuario {
@@ -891,6 +895,8 @@ class ApiClient {
   Future<Eu> me() async => Eu.fromJson(await _send('GET', '/auth/me'));
 
   Future<void> salvarTema(String tema) => _send('PUT', '/auth/tema', body: {'tema': tema});
+
+  Future<void> salvarDestaque(String id) => _send('PUT', '/auth/destaque', body: {'destaque': id});
 
   Future<void> trocarSenha(String atual, String nova) => _send('PUT', '/auth/senha', body: {'atual': atual, 'nova': nova});
 

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nodebeat/theme/destaques.dart';
 import 'package:nodebeat/theme/theme.dart';
 import 'package:nodebeat/theme/tokens.g.dart';
 
@@ -36,10 +37,10 @@ void main() {
     }
   });
 
-  test('marca pink do NodeBeat: #FF4FA3 no escuro, tom fechado no claro; textos >= 4,5', () {
-    expect(TradeTokens.dark.actionPrimary, const Color(0xFFFF4FA3));
-    expect(TradeTokens.light.actionPrimary, const Color(0xFFCE2274));
-    for (final t in [TradeTokens.light, TradeTokens.dark]) {
+  test('marca Grafite & Aço (grafite no claro, gelo no escuro); textos >= 4,5 em todo destaque', () {
+    expect(TradeTokens.light.actionPrimary, const Color(0xFF141414));
+    expect(TradeTokens.dark.actionPrimary, const Color(0xFFF5F5F5));
+    for (final t in [for (final d in destaques) ...[d.tokens(Brightness.light), d.tokens(Brightness.dark)]]) {
       expect(t.bgBrand, t.actionPrimary);
       expect(contrast(t.actionPrimaryFg, t.actionPrimary), greaterThanOrEqualTo(4.5));
       expect(contrast(t.actionPrimaryFg, t.brandHover), greaterThanOrEqualTo(4.5));

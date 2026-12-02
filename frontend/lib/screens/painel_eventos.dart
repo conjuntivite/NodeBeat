@@ -340,6 +340,31 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
     );
   }
 
+  void _abrirAtencao(BuildContext context, AtencaoItem a) {
+    final t = tokensOf(context);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: EdgeInsets.all(t.space4),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: SingleChildScrollView(
+            child: DetalheAtencao(
+              item: a,
+              aoFechar: () => Navigator.of(ctx).pop(),
+              aoAbrirMk: () {
+                Navigator.of(ctx).pop();
+                Navigator.of(context).pushNamed('/mk/${a.mkId}');
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _detalheDe(TradeTokens t, PainelEventos d, String cat) {
     final b = d.blocos[cat];
     return switch (cat) {
@@ -415,7 +440,7 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
       amarelas: n('amarelo'),
       vermelhas: n('vermelho'),
     );
-    final atencao = PainelAtencao(itens: d.atencao, aoAbrir: (id) => Navigator.of(context).pushNamed('/mk/$id'));
+    final atencao = PainelAtencao(itens: d.atencao, aoAbrir: (a) => _abrirAtencao(context, a));
     return LayoutBuilder(builder: (context, c) {
       if (c.maxWidth >= 900) {
         return IntrinsicHeight(

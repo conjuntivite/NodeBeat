@@ -5,6 +5,7 @@ import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import 'common.dart';
+import 'eventos.dart' show formatEventoHora, rotulosEvento;
 import 'graficos.dart';
 import 'painel_textos.dart';
 
@@ -93,7 +94,7 @@ class CartaoSituacao extends StatelessWidget {
 class PainelAtencao extends StatelessWidget {
   const PainelAtencao({super.key, required this.itens, required this.aoAbrir});
   final List<AtencaoItem> itens;
-  final void Function(String mkId) aoAbrir;
+  final void Function(AtencaoItem item) aoAbrir;
 
   @override
   Widget build(BuildContext context) {
@@ -116,7 +117,7 @@ class PainelAtencao extends StatelessWidget {
           InkWell(
             key: Key('atencao-${a.mkId}'),
             borderRadius: BorderRadius.circular(t.radiusMd),
-            onTap: () => aoAbrir(a.mkId),
+            onTap: () => aoAbrir(a),
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: t.space2),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -133,6 +134,90 @@ class PainelAtencao extends StatelessWidget {
               ]),
             ),
           ),
+      ]),
+    );
+  }
+}
+
+/// Detalhe de uma MK do "Atenção agora": cada motivo com o que fazer e os eventos que o dispararam.
+class DetalheAtencao extends StatelessWidget {
+  const DetalheAtencao({super.key, required this.item, required this.aoAbrirMk, required this.aoFechar});
+  final AtencaoItem item;
+  final VoidCallback aoAbrirMk, aoFechar;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tokensOf(context);
+    final mono = dataStyle(context, TradeType.dataSm);
+    Pilula selo(String s) => s == 'vermelho' ? Pilula('Vermelho', cor: t.negative, ponto: true) : Pilula('Amarelo', cor: t.warning, ponto: true);
+    Widget campo(String rotulo, String? valor) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 96, child: Text(rotulo, style: TradeType.bodySm.copyWith(color: t.fgMuted))),
+          Expanded(child: Text(valor ?? '—', style: mono.copyWith(color: t.fgPrimary))),
+        ]);
+    return TradeCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              eyebrow('Atenção agora · detalhe', cor: t.fgMuted),
+              SizedBox(height: t.space1),
+              Text(item.nome, style: TradeType.heading3.copyWith(color: t.fgPrimary)),
+            ]),
+          ),
+          selo(item.semaforo),
+          IconButton(tooltip: 'Fechar', icon: const Icon(Icons.close, size: 20), color: t.fgSecondary, onPressed: aoFechar),
+        ]),
+        for (final d in item.detalhes) ...[
+          SizedBox(height: t.space4),
+          Divider(height: 1, color: t.borderSubtle),
+          SizedBox(height: t.space4),
+          Wrap(spacing: t.space2, runSpacing: t.space1, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            selo(d.semaforo),
+            Text(d.motivo, style: TradeType.heading4.copyWith(color: t.fgPrimary)),
+          ]),
+          SizedBox(height: t.space3),
+          Container(
+            padding: EdgeInsets.all(t.space3),
+            decoration: BoxDecoration(color: t.info.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(t.radiusMd)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.build_outlined, size: 16, color: t.info),
+              SizedBox(width: t.space2),
+              Expanded(
+                child: Text.rich(TextSpan(children: [
+                  TextSpan(text: 'O que fazer: ', style: TradeType.bodySm.copyWith(color: t.fgPrimary, fontWeight: FontWeight.w600)),
+                  TextSpan(text: d.comoCorrigir, style: TradeType.bodySm.copyWith(color: t.fgPrimary)),
+                ])),
+              ),
+            ]),
+          ),
+          SizedBox(height: t.space3),
+          if (d.ocorrencias.isEmpty)
+            Text('Nenhum evento registrado.', style: TradeType.bodyMd.copyWith(color: t.fgMuted))
+          else ...[
+            eyebrow(
+                d.total > d.ocorrencias.length
+                    ? 'Eventos · os ${d.ocorrencias.length} mais recentes de ${d.total}'
+                    : d.total == 1
+                        ? 'Evento'
+                        : 'Eventos · ${d.total}',
+                cor: t.fgMuted),
+            for (final o in d.ocorrencias)
+              Container(
+                margin: EdgeInsets.only(top: t.space2),
+                padding: EdgeInsets.all(t.space3),
+                decoration: BoxDecoration(border: Border.all(color: t.borderSubtle), borderRadius: BorderRadius.circular(t.radiusMd)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  campo('Data e hora', formatEventoHora(o.quando)),
+                  campo('Tipo', '${rotulosEvento[o.tipo] ?? o.tipo} · ${d.motivo}'),
+                  campo('Evento', o.evento),
+                  campo('IP origem', o.ipOrigem),
+                  campo('IP destino', o.ipDestino),
+                ]),
+              ),
+          ],
+        ],
+        SizedBox(height: t.space4),
+        Align(alignment: Alignment.centerRight, child: FilledButton(onPressed: aoAbrirMk, child: const Text('Abrir MK'))),
       ]),
     );
   }

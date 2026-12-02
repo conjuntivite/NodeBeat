@@ -408,3 +408,38 @@ def test_acesso_login_externo_com_pais_nome():
     login = EV("a", "login", "user admin logged in from 203.0.113.9 via ssh",
                campos={"usuario": "admin", "ip": "203.0.113.9", "via": "ssh"})
     assert _acesso([login], _pais_falso)["logins_externos"][0]["pais_nome"] == "Brasil"
+
+
+# ---- detalhe do "Atenção agora": eventos que dispararam o motivo e o que fazer ----
+def _detalhes(evs, mk="a"):
+    mks = [{"id": "a", "nome": "Alfa", "ip_tunel": "10.9.0.2"}, {"id": "b", "nome": "Beta", "ip_tunel": "10.9.0.3"}]
+    return next(a for a in montar(evs, mks, CTX, AGORA, "24h")["atencao"] if a["mk_id"] == mk)["detalhes"]
+
+
+def test_detalhe_login_de_fora_traz_ocorrencia_com_ips_e_como_corrigir():
+    ev = EV("a", "login", "user admin logged in from 203.0.113.9 via ssh",
+            campos={"usuario": "admin", "ip": "203.0.113.9", "via": "ssh"})
+    [d] = _detalhes([ev, vida("b")])
+    assert (d["tipo"], d["semaforo"], d["total"]) == ("login_externo", "vermelho", 1)
+    assert d["motivo"].startswith("Login de fora") and "senha" in d["como_corrigir"]
+    assert d["ocorrencias"] == [{"quando": ev["recebido_em"].isoformat(), "tipo": "login", "evento": ev["mensagem"],
+                                 "ip_origem": "203.0.113.9", "ip_destino": "10.9.0.2"}]
+
+
+def test_detalhe_vpn_tira_ip_de_origem_da_mensagem_e_ordena_mais_recente_primeiro():
+    evs = [EV("a", "ipsec", f"203.0.113.{n} failed to pre-process ph2 packet.", h) for n, h in ((1, 1.4), (2, 1.2), (3, 1.0))]
+    [d] = _detalhes(evs)
+    assert d["tipo"] == "vpn" and d["total"] == 3
+    assert [o["ip_origem"] for o in d["ocorrencias"]] == ["203.0.113.3", "203.0.113.2", "203.0.113.1"]
+
+
+def test_detalhe_limita_ocorrencias_mas_informa_o_total():
+    evs = [down("a", 0.9 + i / 100) for i in range(30)]
+    d = next(d for d in _detalhes(evs) if d["tipo"] == "oscilacao")
+    assert d["total"] == 30 and len(d["ocorrencias"]) == 20
+
+
+def test_detalhe_nunca_mandou_eventos_sem_ocorrencias():
+    [d] = _detalhes([])
+    assert (d["tipo"], d["semaforo"], d["ocorrencias"], d["total"]) == ("nunca", "amarelo", [], 0)
+    assert "Ligar eventos" in d["como_corrigir"]

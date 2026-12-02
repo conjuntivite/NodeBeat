@@ -438,8 +438,36 @@ class AtencaoItem {
       : mkId = j['mk_id'],
         nome = j['nome'],
         semaforo = j['semaforo'],
-        motivo = j['motivo'];
+        motivo = j['motivo'],
+        detalhes = [for (final d in j['detalhes'] ?? []) AtencaoDetalhe.fromJson(d)];
   final String mkId, nome, semaforo, motivo;
+  final List<AtencaoDetalhe> detalhes;
+}
+
+/// Um motivo do semáforo: o que fazer e os eventos que o dispararam (mais recentes primeiro).
+class AtencaoDetalhe {
+  AtencaoDetalhe.fromJson(Map<String, dynamic> j)
+      : motivo = j['motivo'],
+        tipo = j['tipo'],
+        semaforo = j['semaforo'],
+        comoCorrigir = j['como_corrigir'],
+        total = (j['total'] as num).toInt(),
+        ocorrencias = [for (final o in j['ocorrencias'] ?? []) Ocorrencia.fromJson(o)];
+  final String motivo, tipo, semaforo, comoCorrigir;
+  final int total; // ocorrências traz no máximo 20
+  final List<Ocorrencia> ocorrencias;
+}
+
+class Ocorrencia {
+  Ocorrencia.fromJson(Map<String, dynamic> j)
+      : quando = DateTime.parse(j['quando']),
+        tipo = j['tipo'],
+        evento = j['evento'],
+        ipOrigem = j['ip_origem'],
+        ipDestino = j['ip_destino'];
+  final DateTime quando;
+  final String tipo, evento;
+  final String? ipOrigem, ipDestino;
 }
 
 class Incidente {

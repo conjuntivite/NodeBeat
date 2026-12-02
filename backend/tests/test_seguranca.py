@@ -182,6 +182,13 @@ def test_rw_ftp():
     assert ftp("read,write,api,policy,ftp") is True
 
 
+def test_rw_sensitive():
+    def sens(pol):
+        return seguranca.diagnosticar(leitura(groups=[{"name": "nodebeat-rw", "policy": pol}]), [], 0, None)["rw_sensitive"]
+    assert sens("read,write,ftp,!sensitive") is False
+    assert sens("read,write,ftp,sensitive") is True
+
+
 def test_porta_winbox():
     assert seguranca.porta_winbox(leitura()) == 8291
     assert seguranca.porta_winbox(leitura(services=[{"name": "winbox", "port": 18291}])) == 18291

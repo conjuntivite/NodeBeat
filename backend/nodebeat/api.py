@@ -198,8 +198,8 @@ class ConhecidoIn(BaseModel):
 
 _espera = time.sleep  # o limpar espera 5 s antes de reler (trocado nos testes)
 _MSG_POLICY = "Rode de novo o script 'permitir alterações' nesta MK"
-_MSG_FTP = ("Para apagar arquivo o nodebeat-rw precisa da policy ftp. No terminal da MK: "
-            "/user group set nodebeat-rw policy=read,write,api,policy,ftp")
+_MSG_FTP = ("Para apagar arquivo o nodebeat-rw precisa das policies ftp e sensitive (.backup). No terminal da MK: "
+            "/user group set nodebeat-rw policy=read,write,api,policy,ftp,sensitive")
 _MSG_WINBOX = "Esse IP já entrou pelo Winbox com sucesso. É você?"
 _ORDEM_SEG = {"invadida": 0, "exposta": 1, "desconhecido": 2, "ok": 3}
 
@@ -780,7 +780,8 @@ def create_app(db, r, settings) -> FastAPI:
                 raise HTTPException(409, achado["nota"] or "Esse achado não tem correção automática")
             if achado["tipo"] in ("usuario", "chave_ssh") and not diag["rw_policy"]:
                 raise HTTPException(409, _MSG_POLICY)
-            if achado["tipo"] == "arquivo_export" and not diag["rw_ftp"]:
+            if achado["tipo"] == "arquivo_export" and not (
+                    diag["rw_ftp"] and (diag["rw_sensitive"] or not chave.endswith(".backup"))):
                 raise HTTPException(409, _MSG_FTP)
             return achado, seguranca.aplicar(api, achado, leitura, mk["usuario"])["anterior"]
         (achado, anterior), caminho = await _rw(mk, usar)

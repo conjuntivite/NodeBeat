@@ -421,8 +421,8 @@ void main() {
 
     test('cria grupo e usuário com write, depois de checar o monitor', () {
       expect(r, contains(':error "Usuario monitor nao existe'));
-      expect(r.indexOf('policy=read,write,api,policy,ftp'), greaterThan(r.indexOf(':error "Usuario monitor nao existe')));
-      expect('policy=read,write,api,policy,ftp'.allMatches(r).length, 2);
+      expect(r.indexOf('policy=read,write,api,policy,ftp,sensitive'), greaterThan(r.indexOf(':error "Usuario monitor nao existe')));
+      expect('policy=read,write,api,policy,ftp,sensitive'.allMatches(r).length, 2);
       expect(r, contains('name=nodebeat-rw'));
       expect(r, contains('address=\$lista'));
       expect(r, contains('Abc123'));

@@ -272,8 +272,19 @@ async def test_correcao_arquivo_sem_ftp_409(client, sessao):
     mk.menus["/user/group/print"] = [{"name": "nodebeat-rw", "policy": "read,write,policy,api,!ftp"}]
     id = await criar(client)
     resp = await client.post(f"/api/mks/{id}/correcoes/{quote('arquivo_export:flash/auto-before-reset.backup', safe='')}")
-    assert resp.status_code == 409 and "policy=read,write,api,policy,ftp" in resp.json()["detail"]
+    assert resp.status_code == 409 and "policy=read,write,api,policy,ftp,sensitive" in resp.json()["detail"]
     assert mk.escritas() == []
+
+
+async def test_correcao_backup_sem_sensitive_409_e_rsc_so_precisa_ftp(client, sessao):
+    mk = sessao["mk"]
+    mk.menus["/file/print"] = [{".id": "*f", "name": "flash/x.backup"}, {".id": "*g", "name": "flash/x.rsc"}]
+    mk.menus["/user/group/print"] = [{"name": "nodebeat-rw", "policy": "read,write,policy,api,ftp,!sensitive"}]
+    id = await criar(client)
+    resp = await client.post(f"/api/mks/{id}/correcoes/{quote('arquivo_export:flash/x.backup', safe='')}")
+    assert resp.status_code == 409 and "sensitive" in resp.json()["detail"]
+    assert mk.escritas() == []
+    assert (await client.post(f"/api/mks/{id}/correcoes/{quote('arquivo_export:flash/x.rsc', safe='')}")).status_code == 200
 
 
 async def test_limpar_registra_e_bloqueia_quem_entrou(client, r, db, sessao):

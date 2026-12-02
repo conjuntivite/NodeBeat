@@ -178,7 +178,8 @@ def diagnosticar(leitura: dict, conhecidos: list[dict], tentativas_menos2: int, 
     return {"estado": "invadida" if invadida else "exposta" if achados else "ok", "achados": achados,
             "pendencias": list(PENDENCIAS) if invadida else [],
             "rw_policy": "policy" in _politicas(grupos.get(GRUPO_RW, {})),
-            "rw_ftp": "ftp" in _politicas(grupos.get(GRUPO_RW, {}))}  # o RouterOS so apaga arquivo com a policy ftp
+            "rw_ftp": "ftp" in _politicas(grupos.get(GRUPO_RW, {})),  # o RouterOS so apaga arquivo com a policy ftp
+            "rw_sensitive": "sensitive" in _politicas(grupos.get(GRUPO_RW, {}))}  # ...e .backup tambem com sensitive
 
 
 def bloqueados(leitura: dict) -> set[str]:

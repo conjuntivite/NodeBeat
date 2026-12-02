@@ -192,3 +192,67 @@ def test_ler_filtra_log():
     api = FakeApi({"/log/print": [{"message": "public key imported"}, {"message": "login ok"},
                                   {"message": "publickey accepted for admin"}]})
     assert len(seguranca.ler(api)["log_chaves"]) == 2
+
+
+class GravaApi(FakeApi):
+    def __init__(self, respostas=None):
+        super().__init__(respostas)
+        self.chamadas = []
+
+    def __call__(self, cmd, **kw):
+        if cmd.endswith(("/add", "/remove")):
+            self.chamadas.append((cmd, kw))
+        return super().__call__(cmd, **kw)
+
+
+LISTA_ADD, REGRA_ADD, LISTA_RM = ("/ip/firewall/address-list/add", "/ip/firewall/filter/add", "/ip/firewall/address-list/remove")
+
+
+def test_bloquear_cria_lista_e_regra_no_topo():
+    api = GravaApi({"/ip/firewall/filter/print": [{".id": "*1", "chain": "forward"}, {".id": "*2", "chain": "input"}, {".id": "*3", "chain": "input"}]})
+    assert seguranca.bloquear(api, ["203.0.113.9", "203.0.113.9", "198.51.100.4"], "invasão") == ["203.0.113.9", "198.51.100.4"]
+    assert api.chamadas == [
+        (LISTA_ADD, {"list": "nodebeat-bloqueio", "address": "203.0.113.9", "comment": "invasão"}),
+        (LISTA_ADD, {"list": "nodebeat-bloqueio", "address": "198.51.100.4", "comment": "invasão"}),
+        (REGRA_ADD, {"chain": "input", "src-address-list": "nodebeat-bloqueio", "action": "drop",
+                     "comment": "nodebeat-bloqueio", "place-before": "*2"})]
+
+
+def test_bloquear_idempotente():
+    api = GravaApi({"/ip/firewall/address-list/print": [{".id": "*9", "list": "nodebeat-bloqueio", "address": "203.0.113.9"},
+                                                        {".id": "*8", "list": "outra", "address": "198.51.100.4"}],
+                    "/ip/firewall/filter/print": [{".id": "*2", "chain": "input", "src-address-list": "nodebeat-bloqueio", "action": "drop"}]})
+    assert seguranca.bloquear(api, ["203.0.113.9", "198.51.100.4"], "x") == ["198.51.100.4"]
+    assert [c[0] for c in api.chamadas] == [LISTA_ADD]
+
+
+def test_bloquear_sem_regras_input():
+    api = GravaApi()
+    seguranca.bloquear(api, ["203.0.113.9"], "x")
+    assert "place-before" not in api.chamadas[-1][1] and api.chamadas[-1][0] == REGRA_ADD
+
+
+def test_desbloquear_so_na_lista_nodebeat():
+    api = GravaApi({"/ip/firewall/address-list/print": [{".id": "*9", "list": "nodebeat-bloqueio", "address": "203.0.113.9"},
+                                                        {".id": "*8", "list": "outra", "address": "198.51.100.4"}]})
+    assert seguranca.desbloquear(api, "198.51.100.4") is False and api.chamadas == []
+    assert seguranca.desbloquear(api, "203.0.113.9") is True
+    assert api.chamadas == [(LISTA_RM, {".id": "*9"})]
+
+
+def test_protegidos_e_motivo():
+    class S:
+        ips_publicos_sede = ["203.0.113.1"]
+        ip_origem = "203.0.113.2"
+    l = leitura(address_lists=[{"list": "nodebeat-sede", "address": "203.0.113.3"}, {"list": "outra", "address": "198.51.100.8"}],
+                users=[{"name": "monitor", "address": "192.168.1.253/32,203.0.113.10/32,198.51.100.0/24"}, {"name": "x", "address": "198.51.100.99"}])
+    p = seguranca.protegidos(l, S, "203.0.113.4")
+    assert {"203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4", "203.0.113.10"} <= p
+    for ip in ("203.0.113.1", "203.0.113.10", "198.51.100.77"):
+        assert seguranca.motivo_recusa(ip, p) == "IP protegido (sede/NodeBeat/MK)"
+    assert seguranca.motivo_recusa("198.51.100.99", p) == "IP protegido (sede/NodeBeat/MK)"  # dentro do /24 do monitor
+    assert seguranca.motivo_recusa("203.0.113.50", p) is None
+    assert seguranca.motivo_recusa("10.0.0.1", p) == "IP privado"
+    assert seguranca.motivo_recusa("lixo", p) == "IP inválido"
+    assert seguranca.bloqueados(leitura(address_lists=[{"list": "nodebeat-bloqueio", "address": "203.0.113.9"}])) == {"203.0.113.9"}
+    assert seguranca.protegidos(leitura(), S, None) == {"203.0.113.1", "203.0.113.2"}

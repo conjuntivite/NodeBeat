@@ -10,6 +10,7 @@ from nodebeat import alteracoes
 
 SUSPEITO = re.compile(r"user add|ssh-keys|export|fetch|/file", re.I)
 GRUPO_RW = "nodebeat-rw"
+LISTA = "nodebeat-bloqueio"
 NOSSOS = {"admin", "monitor", GRUPO_RW}
 NOTA_2WAN = "faça manualmente (duas WANs)"
 PENDENCIAS = ["Trocar a senha do admin pelo Winbox",
@@ -136,3 +137,57 @@ def diagnosticar(leitura: dict, conhecidos: list[dict], tentativas_menos2: int, 
     return {"estado": "invadida" if invadida else "exposta" if achados else "ok", "achados": achados,
             "pendencias": list(PENDENCIAS) if invadida else [],
             "rw_policy": "policy" in _politicas(grupos.get(GRUPO_RW, {}))}
+
+
+def bloqueados(leitura: dict) -> set[str]:
+    return {str(e.get("address")) for e in leitura["address_lists"] if e.get("list") == LISTA}
+
+
+def protegidos(leitura: dict, settings, ip_publico: str | None) -> set[str]:
+    """IPs/prefixos que o servidor recusa bloquear (sede, NodeBeat, IP da MK, lista nodebeat-sede, address do monitor)."""
+    out = {*settings.ips_publicos_sede, settings.ip_origem, ip_publico}
+    out |= {str(e.get("address")) for e in leitura["address_lists"] if e.get("list") == "nodebeat-sede"}
+    for u in leitura["users"]:
+        if u.get("name") == "monitor":
+            out |= {a.strip().removesuffix("/32") for a in str(u.get("address") or "").split(",")}
+    return {x for x in out if x}
+
+
+def motivo_recusa(ip: str, protegidos: set[str]) -> str | None:
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return "IP inválido"
+    if not _publico(ip) or a.is_multicast or a.is_unspecified:
+        return "IP privado"
+    for p in protegidos:  # prefixo mais largo protege todo IP dentro dele
+        try:
+            if a in ipaddress.ip_network(p, strict=False):
+                return "IP protegido (sede/NodeBeat/MK)"
+        except ValueError:
+            continue
+    return None
+
+
+def _grava(api, cmd: str, **kw) -> None:
+    list(api(cmd, **kw))
+
+
+def bloquear(api, ips: list[str], comentario: str) -> list[str]:
+    ja = bloqueados({"address_lists": list(api("/ip/firewall/address-list/print"))})
+    novos = [ip for ip in dict.fromkeys(ips) if ip not in ja]
+    for ip in novos:
+        _grava(api, "/ip/firewall/address-list/add", **{"list": LISTA, "address": ip, "comment": comentario})
+    regras = [r for r in api("/ip/firewall/filter/print") if r.get("chain") == "input"]
+    if not any(r.get("src-address-list") == LISTA for r in regras):
+        extra = {"place-before": regras[0][".id"]} if regras else {}
+        _grava(api, "/ip/firewall/filter/add", **{"chain": "input", "src-address-list": LISTA, "action": "drop",
+                                                  "comment": LISTA, **extra})
+    return novos
+
+
+def desbloquear(api, ip: str) -> bool:
+    ids = [e[".id"] for e in api("/ip/firewall/address-list/print") if e.get("list") == LISTA and e.get("address") == ip]
+    for i in ids:
+        _grava(api, "/ip/firewall/address-list/remove", **{".id": i})
+    return bool(ids)

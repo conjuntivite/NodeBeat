@@ -7,6 +7,7 @@ import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/eventos.dart';
 import '../widgets/painel_portas.dart';
+import '../widgets/grade.dart';
 import '../widgets/shell.dart';
 
 /// Velocidade em Mbps: 1000 -> "1 Gbps", 100 -> "100 Mbps".
@@ -181,9 +182,7 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
               SizedBox(height: t.space4),
               _tabelaPortas(t, eq),
               SizedBox(height: t.space4),
-              _historico(t),
-              SizedBox(height: t.space4),
-              _syslog(t),
+              DuasColunas(children: [_historico(t), _syslog(t)]),
             ]),
     );
   }
@@ -193,7 +192,7 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
     final caiu = eq.portas.where((p) => p.estado == 'caiu').length;
     final rapidas = eq.portas.where((p) => p.estado == 'up' && (p.velocidade ?? 0) >= 1000).length;
     final u = eq.unifi;
-    return Wrap(spacing: t.space4, runSpacing: t.space4, children: [
+    return Grade(minLargura: 140, children: [
       Indicador(rotulo: 'Portas', valor: '${eq.portas.length}'),
       Indicador(rotulo: 'Com link', valor: '$up', dica: '$rapidas a 1 Gbps ou mais'),
       Indicador(
@@ -244,8 +243,16 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
             child: Row(children: [for (var i = 0; i < c.length; i++) Expanded(flex: flex[i], child: c[i])]),
           ),
         );
+    final up = eq.portas.where((p) => p.estado == 'up').length;
+    final erros = eq.unifi?.portas.values.fold(0, (a, u) => a + (u.erros ?? 0)) ?? 0;
     return TradeCard(
       titulo: 'Portas',
+      recolhivel: true,
+      resumo: [
+        Selo('$up com link', t.positive),
+        Selo('${eq.portas.length - up} sem link', t.fgSecondary),
+        if (erros > 0) Selo('$erros erros', t.negative),
+      ],
       child: LayoutBuilder(
         builder: (_, box) => SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -343,6 +350,8 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
 
   Widget _historico(TradeTokens t) => TradeCard(
         titulo: 'Histórico',
+        recolhivel: true,
+        resumo: [Selo('${_hist.length} eventos', t.fgSecondary)],
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (_hist.isEmpty) Text('Sem eventos.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
           for (final h in _hist)
@@ -364,6 +373,8 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
 
   Widget _syslog(TradeTokens t) => TradeCard(
         titulo: 'Eventos do syslog',
+        recolhivel: true,
+        resumo: [Selo('${_eventos.length} mensagens', t.fgSecondary)],
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (_eventos.isEmpty) Text('Sem eventos.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
           for (final e in _eventos.map((j) => Evento.fromJson(j as Map<String, dynamic>)))

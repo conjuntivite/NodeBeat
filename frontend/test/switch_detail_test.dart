@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import 'abrir_cards.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +10,7 @@ import 'package:nodebeat/api/client.dart';
 import 'package:nodebeat/theme/tokens.g.dart';
 import 'package:nodebeat/screens/switch_detail.dart';
 import 'package:nodebeat/theme/theme.dart';
+import 'package:nodebeat/widgets/shell.dart';
 
 http.Response _json(Object o) =>
     http.Response(jsonEncode(o), 200, headers: {'content-type': 'application/json; charset=utf-8'});
@@ -80,9 +83,17 @@ Future<void> _show(WidgetTester t,
   await t.pumpWidget(MaterialApp(theme: tradeTheme(brilho), home: SwitchDetailScreen(ApiClient(client: mock), 's1')));
   await t.pump();
   await t.pump();
+  await abrirCards(t);
 }
 
 void main() {
+  testWidgets('indicadores do switch têm a mesma largura', (t) async {
+    await _show(t);
+    final ws = {for (final e in find.byType(Indicador).evaluate()) (e.renderObject! as RenderBox).size.width.round()};
+    expect(find.byType(Indicador), findsWidgets);
+    expect(ws.length, 1);
+  });
+
   testWidgets('desenha as 52 portas e mostra o cabeçalho', (t) async {
     await _show(t);
     expect(find.text('sw-sede'), findsWidgets);

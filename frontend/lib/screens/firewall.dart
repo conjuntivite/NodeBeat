@@ -6,7 +6,10 @@ import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import '../widgets/common.dart';
+import '../widgets/ataques_tv.dart' show rotuloVia, viasSonicwall;
 import '../widgets/graficos.dart';
+import '../widgets/grade.dart';
+import '../widgets/shell.dart' show Indicador;
 
 const rotuloEventoFw = {
   'botnet': 'Botnet', 'malware': 'Malware', 'ips': 'IPS', 'geoip': 'Geo-IP', 'login_admin': 'Login admin',
@@ -60,6 +63,7 @@ class _FirewallTabState extends State<FirewallTab> {
   List<UsuarioVpn> _vpn = [];
   List<Aparelho> _aparelhos = [];
   List<EventoFw> _eventos = [];
+  BlocoPainel? _tops; // ataques à sede em 24 h (o mesmo da TV pública)
   String? _tipo, _ip, _busca;
 
   ApiClient get api => widget.api;
@@ -85,6 +89,10 @@ class _FirewallTabState extends State<FirewallTab> {
         return;
       }
       final id = fws.first.id;
+      // destaque: falha aqui não derruba a tela, o card mostra "—"
+      api.topsTv(base: '/tv/sonicwall').then((b) {
+        if (mounted) setState(() => _tops = b);
+      }).catchError((_) {});
       final r = await Future.wait([
         api.alertasFw(id), api.saudeFw(id), api.vpnFw(id), api.aparelhos(id), api.eventosFw(id, tipo: _tipo, ip: _ip),
       ]);
@@ -114,6 +122,30 @@ class _FirewallTabState extends State<FirewallTab> {
     }
   }
 
+  /// Card de marca com os ataques barrados na sede (24 h) + alertas, túneis e aparelhos.
+  Widget _destaques(TradeTokens t, Firewall fw) {
+    final fg = t.fgOnBrand;
+    final b = _tops;
+    return Grade(minLargura: 200, maxColunas: 5, largos: const {0}, children: [
+      Container(
+        padding: EdgeInsets.all(t.space6),
+        decoration: BoxDecoration(color: t.bgBrand, borderRadius: BorderRadius.circular(t.radiusXl)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          eyebrow('Ataques barrados · 24 h', cor: fg),
+          SizedBox(height: t.space2),
+          Text(b == null ? '—' : '${b.total}', style: dataStyle(context, TradeType.dataXl).copyWith(color: fg)),
+          Text(
+            b == null ? 'sem leitura' : [for (final v in viasSonicwall) '${rotuloVia(v)} ${b.porVia[v] ?? 0}'].join(' · '),
+            style: dataStyle(context, TradeType.dataSm).copyWith(color: fg),
+          ),
+        ]),
+      ),
+      Indicador(rotulo: 'Alertas abertos', valor: '${_alertas.length}', corValor: _alertas.isEmpty ? null : t.warning),
+      Indicador(rotulo: 'Túneis VPN', valor: _saude == null ? '—' : '${_saude!.tuneis.length}', dica: 'de pé pelo SNMP'),
+      Indicador(rotulo: 'Aparelhos', valor: '${_aparelhos.length}', dica: 'na rede'),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = tokensOf(context);
@@ -139,40 +171,42 @@ class _FirewallTabState extends State<FirewallTab> {
           final ok = await showDialog<bool>(context: context, builder: (_) => _Editar(api: api, fw: fw));
           if (ok == true) _load();
         }),
-        if (_alertas.isNotEmpty) ...[
-          SizedBox(height: t.space4),
+        SizedBox(height: t.space4),
+        _destaques(t, fw),
+        SizedBox(height: t.space4),
+        DuasColunas(children: [
           TradeCard(
-            titulo: 'Alertas abertos (${_alertas.length})',
-            child: Column(children: [
-              for (final a in _alertas) _LinhaAlerta(a, aoVer: () => _acao(() => api.marcarVisto(fw.id, a.id))),
-            ]),
+            titulo: 'Alertas abertos',
+            recolhivel: true,
+            resumo: [Selo(_alertas.isEmpty ? 'nenhum' : '${_alertas.length}', _alertas.isEmpty ? t.positive : t.warning)],
+            child: _alertas.isEmpty
+                ? Text('Nenhum alerta aberto.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
+                : Column(children: [
+                    for (final a in _alertas) _LinhaAlerta(a, aoVer: () => _acao(() => api.marcarVisto(fw.id, a.id))),
+                  ]),
           ),
-        ],
-        SizedBox(height: t.space4),
-        _Saude(saude: _saude, vpn: _vpn),
-        SizedBox(height: t.space4),
-        _Licencas(fw: fw),
-        SizedBox(height: t.space4),
-        _Aparelhos(
-          aparelhos: _aparelhos,
-          busca: _busca,
-          aoBuscar: (v) => setState(() => _busca = v),
-          aoApelidar: (a) async {
-            final apelido = await showDialog<String?>(context: context, builder: (_) => _Apelido(atual: a.apelido));
-            if (apelido != null) _acao(() => api.apelidar(fw.id, a.mac, apelido.isEmpty ? null : apelido));
-          },
-        ),
-        SizedBox(height: t.space4),
-        _Eventos(
-          eventos: _eventos,
-          aparelhos: _aparelhos,
-          tipo: _tipo,
-          ip: _ip,
-          aoFiltrar: (tipo, ip) {
-            setState(() { _tipo = tipo; _ip = ip; });
-            _load();
-          },
-        ),
+          _Saude(saude: _saude, vpn: _vpn),
+          _Licencas(fw: fw),
+          _Aparelhos(
+            aparelhos: _aparelhos,
+            busca: _busca,
+            aoBuscar: (v) => setState(() => _busca = v),
+            aoApelidar: (a) async {
+              final apelido = await showDialog<String?>(context: context, builder: (_) => _Apelido(atual: a.apelido));
+              if (apelido != null) _acao(() => api.apelidar(fw.id, a.mac, apelido.isEmpty ? null : apelido));
+            },
+          ),
+          _Eventos(
+            eventos: _eventos,
+            aparelhos: _aparelhos,
+            tipo: _tipo,
+            ip: _ip,
+            aoFiltrar: (tipo, ip) {
+              setState(() { _tipo = tipo; _ip = ip; });
+              _load();
+            },
+          ),
+        ]),
       ],
     );
   }
@@ -255,6 +289,8 @@ class _Saude extends StatelessWidget {
     ];
     return TradeCard(
       titulo: 'Saúde e rede',
+      recolhivel: true,
+      resumo: [Selo('CPU ${pct('cpu')} · RAM ${pct('ram')}', t.fgSecondary)],
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (a == null)
           Text('Sem leitura SNMP ainda.', style: fraco)
@@ -329,7 +365,12 @@ class _Licencas extends StatelessWidget {
           ),
       ]);
     }
-    return TradeCard(titulo: 'Licenças e firmware', child: corpo);
+    return TradeCard(
+      titulo: 'Licenças e firmware',
+      recolhivel: true,
+      resumo: [if (fw.licencas.isNotEmpty) Selo('${fw.licencas.length} licenças', t.fgSecondary)],
+      child: corpo,
+    );
   }
 }
 
@@ -350,7 +391,9 @@ class _Aparelhos extends StatelessWidget {
     ]..sort((a, b) => b.eventos24h.compareTo(a.eventos24h));
     final agora = DateTime.now();
     return TradeCard(
-      titulo: 'Aparelhos (${aparelhos.length})',
+      titulo: 'Aparelhos',
+      recolhivel: true,
+      resumo: [Selo('${aparelhos.length}', t.fgSecondary)],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         TextField(
           decoration: const InputDecoration(labelText: 'Buscar aparelho', prefixIcon: Icon(Icons.search, size: 20)),
@@ -402,6 +445,8 @@ class _Eventos extends StatelessWidget {
     final comIp = [for (final a in aparelhos) if (a.ip != null) a];
     return TradeCard(
       titulo: 'Últimos eventos de segurança',
+      recolhivel: true,
+      resumo: [Selo('${eventos.length}', t.fgSecondary)],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Wrap(spacing: t.space4, runSpacing: t.space2, children: [
           SizedBox(

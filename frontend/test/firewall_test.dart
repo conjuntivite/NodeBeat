@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import 'abrir_cards.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,7 +42,7 @@ final _saude = {
   'tuneis': [{'peer': '198.51.100.7', 'nome': 'Filial'}],
 };
 
-Future<List<http.Request>> _show(WidgetTester t, {List<Map<String, dynamic>>? fws, Brightness tema = Brightness.light}) async {
+Future<List<http.Request>> _show(WidgetTester t, {List<Map<String, dynamic>>? fws, Brightness tema = Brightness.light, bool abrir = true}) async {
   t.view.physicalSize = const Size(1400, 900);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -65,6 +67,8 @@ Future<List<http.Request>> _show(WidgetTester t, {List<Map<String, dynamic>>? fw
       body = [_aparelho];
     } else if (p.contains('/aparelhos/')) {
       return http.Response('', 204);
+    } else if (p == '/api/tv/sonicwall/tops') {
+      body = {'total': 782, 'por_via': {'geoip': 605, 'botnet': 127}};
     } else if (p.endsWith('/eventos')) {
       body = [
         {'recebido_em': _ha(const Duration(minutes: 5)), 'tipo': 'botnet', 'nome': 'Hikvision · 192.168.88.52',
@@ -79,11 +83,18 @@ Future<List<http.Request>> _show(WidgetTester t, {List<Map<String, dynamic>>? fw
   for (var i = 0; i < 4; i++) {
     await t.pump();
   }
+  if (abrir) await abrirCards(t);
   return reqs;
 }
 
 /// O ListView só monta o que está perto da tela: rola até o item.
-Future<void> _rolar(WidgetTester t, Finder f) => t.scrollUntilVisible(f, 300, scrollable: find.byType(Scrollable).first);
+Future<void> _rolar(WidgetTester t, Finder f) async {
+  if (f.evaluate().isNotEmpty) {
+    await t.ensureVisible(f); // já montado (cards abertos ficam no mesmo item da lista)
+    return t.pump();
+  }
+  await t.scrollUntilVisible(f, 300, scrollable: find.byType(Scrollable).first);
+}
 
 Future<void> _settle(WidgetTester t) async {
   await t.pump();
@@ -100,6 +111,18 @@ void main() {
     await _settle(t);
     final post = reqs.firstWhere((r) => r.method == 'POST');
     expect(jsonDecode(post.body), {'nome': 'SonicWall sede', 'ip': '192.168.88.1', 'community': ''});
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('alertas começam fechados; destaque mostra ataques da sede', (t) async {
+    await _show(t, abrir: false);
+    expect(find.text('782'), findsOneWidget);
+    expect(find.text('GEO-IP 605 · BOTNET 127'), findsOneWidget);
+    expect(find.text('Alertas abertos'), findsWidgets);
+    expect(find.text('Visto'), findsNothing);
+    await t.tap(find.byKey(const Key('recolher-Alertas abertos')));
+    await t.pump();
+    expect(find.text('Visto'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

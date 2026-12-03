@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from . import snmp
+from .aparelhos import OID_ARP
 
 _SONIC = "1.3.6.1.4.1.8741.1.3"
 # shortcut: OIDs da MIB SonicWall pela documentação; conferir com um walk no SonicWall real (Task 10) e anotar a versão
@@ -14,8 +15,8 @@ OIDS = {
     "if_rx": "1.3.6.1.2.1.31.1.1.1.6", "if_tx": "1.3.6.1.2.1.31.1.1.1.10",
     # tabela de SAs (sonicSAStatEntry): coluna 2 = peer, coluna 14 = nome da política
     "sa_peer": f"{_SONIC}.2.1.1.1.2", "sa_nome": f"{_SONIC}.2.1.1.1.14",
-    # tabela ARP (ipNetToMediaPhysAddress, índice ifIndex.IP); conferida no SonicWall da sede em 03/12/2026
-    "arp_mac": "1.3.6.1.2.1.4.22.1.2",
+    # a mesma ARP dos aparelhos (lida a cada 10 min); aqui a cada leitura de saúde, para pegar IP alternando de MAC
+    "arp_mac": OID_ARP,
 }
 
 

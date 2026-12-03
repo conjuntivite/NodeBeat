@@ -126,7 +126,7 @@ class _FirewallTabState extends State<FirewallTab> {
   Widget _destaques(TradeTokens t, Firewall fw) {
     final fg = t.fgOnBrand;
     final b = _tops;
-    return Grade(minLargura: 200, maxColunas: 5, largos: const {0}, children: [
+    return Grade(minLargura: 200, maxColunas: 5, largos: const {0}, alturaIgual: true, children: [
       Container(
         padding: EdgeInsets.all(t.space6),
         decoration: BoxDecoration(color: t.bgBrand, borderRadius: BorderRadius.circular(t.radiusXl)),

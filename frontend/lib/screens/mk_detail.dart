@@ -237,7 +237,7 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
                   ]),
                   SizedBox(height: t.space4),
                 ],
-                Grade(minLargura: 150, children: [
+                Grade(minLargura: 150, maxColunas: 4, alturaIgual: true, children: [
                   Indicador(rotulo: 'CPU', valor: e?.cpu == null ? '—' : '${e!.cpu!.round()}%'),
                   Indicador(rotulo: 'Memória', valor: e?.mem == null ? '—' : '${e!.mem!.round()}%'),
                   Indicador(rotulo: 'Uptime', valor: e?.uptime ?? '—'),

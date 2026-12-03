@@ -100,7 +100,7 @@ class _FaixasScreenState extends State<FaixasScreen> {
                   : Text(_error!, style: TradeType.bodyMd.copyWith(color: t.negative)))
           : ListView(padding: margemPagina(context), children: [
               if (d.sobreposicoes.isNotEmpty) ...[_sobreposicoes(t, d), SizedBox(height: t.space4)],
-              Grade(minLargura: 220, maxColunas: 4, largos: const {0}, children: [
+              Grade(minLargura: 220, maxColunas: 4, largos: const {0}, alturaIgual: true, children: [
                 // card de marca: o que mais se usa aqui é conferir uma faixa antes de usar
                 Container(
                   padding: EdgeInsets.all(t.space6),

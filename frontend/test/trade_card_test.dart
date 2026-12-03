@@ -16,6 +16,13 @@ void main() {
     h.dispose();
   });
 
+  testWidgets('seta do recolhível encosta na direita', (tester) async {
+    await tester.pumpWidget(_app(const TradeCard(titulo: 'T', recolhivel: true, resumo: [Text('r')], child: Text('corpo'))));
+    final seta = tester.getTopRight(find.byIcon(Icons.expand_more)).dx;
+    final card = tester.getTopRight(find.byType(TradeCard)).dx;
+    expect(card - seta, lessThan(24)); // só o padding do card
+  });
+
   testWidgets('toque abre e fecha', (tester) async {
     await tester.pumpWidget(_app(const TradeCard(titulo: 'Título', recolhivel: true, child: Text('corpo'))));
     await tester.tap(find.byKey(const Key('recolher-Título')));

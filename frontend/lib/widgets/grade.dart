@@ -6,12 +6,15 @@ import '../theme/theme.dart';
 
 /// Colunas de largura igual que se ajustam à tela (o `auto-fill` do CSS).
 /// Com 4 colunas ou mais, cada índice em [largos] ocupa 2 colunas (o card de destaque).
+/// [alturaIgual] estica cada linha até o filho mais alto (faixas de indicadores);
+/// usa IntrinsicHeight, então os filhos não podem ter LayoutBuilder.
 class Grade extends StatelessWidget {
-  const Grade({super.key, required this.minLargura, required this.children, this.maxColunas, this.largos = const {}});
+  const Grade({super.key, required this.minLargura, required this.children, this.maxColunas, this.largos = const {}, this.alturaIgual = false});
   final double minLargura;
   final List<Widget> children;
   final int? maxColunas;
   final Set<int> largos;
+  final bool alturaIgual;
 
   @override
   Widget build(BuildContext context) {
@@ -23,9 +26,33 @@ class Grade extends StatelessWidget {
       final esticar = min(n, children.length + largos.length) >= 4;
       n = max(1, min(n, children.length + (esticar ? largos.length : 0)));
       final col = (w - gap * (n - 1)) / n;
-      return Wrap(spacing: gap, runSpacing: gap, children: [
-        for (var i = 0; i < children.length; i++)
-          SizedBox(width: esticar && largos.contains(i) ? 2 * col + gap : col, child: children[i]),
+      int vagas(int i) => esticar && largos.contains(i) ? 2 : 1;
+      double largura(int i) => vagas(i) == 2 ? 2 * col + gap : col;
+      if (!alturaIgual) {
+        return Wrap(spacing: gap, runSpacing: gap, children: [
+          for (var i = 0; i < children.length; i++) SizedBox(width: largura(i), child: children[i]),
+        ]);
+      }
+      // mesmas quebras de linha do Wrap, com cada linha na altura do mais alto
+      final linhas = <List<int>>[[]];
+      var usadas = 0;
+      for (var i = 0; i < children.length; i++) {
+        if (usadas + vagas(i) > n && linhas.last.isNotEmpty) {
+          linhas.add([]);
+          usadas = 0;
+        }
+        linhas.last.add(i);
+        usadas += vagas(i);
+      }
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final (r, linha) in linhas.indexed) ...[
+          if (r > 0) SizedBox(height: gap),
+          IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (k, i) in linha.indexed) ...[if (k > 0) SizedBox(width: gap), SizedBox(width: largura(i), child: children[i])],
+            ]),
+          ),
+        ],
       ]);
     });
   }

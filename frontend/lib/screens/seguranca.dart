@@ -352,7 +352,7 @@ class _SegurancaScreenState extends State<SegurancaScreen> with Carrega<Seguranc
                   if (!lista.any(_filtros[_filtro].$2))
                     Text('Nenhuma MK neste filtro.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
                   else
-                    Grade(minLargura: 320, children: [
+                    Grade(minLargura: 320, alturaIgual: true, children: [
                       for (final m in lista.where(_filtros[_filtro].$2)) _cartao(context, t, m, eu?.admin == true),
                     ]),
                 ],
@@ -366,7 +366,7 @@ class _SegurancaScreenState extends State<SegurancaScreen> with Carrega<Seguranc
     final expostas = lista.where((m) => m.estado == 'exposta' || m.estado == 'invadida').length;
     final invadidas = lista.where((m) => m.estado == 'invadida').length;
     final fg = t.fgOnBrand;
-    return Grade(minLargura: 200, maxColunas: 5, largos: const {0}, children: [
+    return Grade(minLargura: 200, maxColunas: 5, largos: const {0}, alturaIgual: true, children: [
       Container(
         padding: EdgeInsets.all(t.space6),
         decoration: BoxDecoration(color: t.bgBrand, borderRadius: BorderRadius.circular(t.radiusXl)),
@@ -394,7 +394,7 @@ class _SegurancaScreenState extends State<SegurancaScreen> with Carrega<Seguranc
     // faixa de gravidade no topo, presa dentro do raio do card
     return ClipRRect(
       borderRadius: BorderRadius.circular(t.radiusLg),
-      child: Stack(children: [
+      child: Stack(fit: StackFit.passthrough, children: [
         _cartaoCorpo(context, t, m, admin, fraco),
         Positioned(left: 0, right: 0, top: 0, child: Container(height: 4, color: cor)),
       ]),

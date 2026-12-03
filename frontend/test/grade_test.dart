@@ -36,6 +36,16 @@ void main() {
     expect(larg(tester, 1), closeTo(col, .01));
   });
 
+  testWidgets('altura igual estica a linha até o mais alto', (tester) async {
+    await tester.pumpWidget(_app(1000, Grade(minLargura: 160, maxColunas: 4, largos: const {0}, alturaIgual: true, children: [
+      const SizedBox(key: Key('c0'), height: 120),
+      Container(key: const Key('c1'), height: 40),
+      Container(key: const Key('c2')),
+    ])));
+    expect(tester.getSize(find.byKey(const Key('c1'))).height, 120);
+    expect(tester.getSize(find.byKey(const Key('c2'))).height, 120);
+  });
+
   testWidgets('grade vira uma coluna em 360 px', (tester) async {
     await tester.pumpWidget(_app(360, Grade(minLargura: 300, largos: const {0}, children: _caixas(3))));
     for (var i = 0; i < 3; i++) {

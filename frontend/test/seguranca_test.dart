@@ -10,6 +10,7 @@ import 'package:nodebeat/screens/mk_detail.dart';
 import 'package:nodebeat/screens/seguranca.dart';
 import 'package:nodebeat/sessao.dart';
 import 'package:nodebeat/theme/theme.dart';
+import 'package:nodebeat/widgets/common.dart';
 
 const _msgPolicy = "Rode de novo o script 'permitir alterações' nesta MK";
 const _chaveSsh = 'chave_ssh:admin|i49-builtin-test|2048';
@@ -157,6 +158,13 @@ void main() {
     expect(find.text('MK Alfa'), findsNothing);
     await _toque(t, find.text('Todas · 3'));
     expect(find.text('MK Alfa'), findsOneWidget);
+  });
+
+  testWidgets('cartões ocupam a coluna inteira e têm a mesma altura na linha', (t) async {
+    final s = _Srv(_seg());
+    await _abrir(t, SegurancaScreen(api: s.api));
+    Size card(String n) => t.getSize(find.ancestor(of: find.text(n), matching: find.byType(TradeCard)).first);
+    expect(card('MK Alfa'), card('MK Beta'));
   });
 
   testWidgets('filtro vazio avisa', (t) async {

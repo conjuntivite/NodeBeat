@@ -377,7 +377,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                     Aviso('Falha ao atualizar: $_error', cor: t.negative),
                   _faixaStatus(t, d),
                   SizedBox(height: t.space4),
-                  Grade(minLargura: 220, maxColunas: 4, largos: const {0}, children: [
+                  Grade(minLargura: 220, maxColunas: 4, largos: const {0}, alturaIgual: true, children: [
                     _saudeRede(t, d),
                     _Summary(const Key('resumo-alerta'), 'Com alerta', d.comAlerta, t.warning),
                     _Summary(const Key('resumo-fora'), 'Fora do ar', d.fora, t.negative),
@@ -389,7 +389,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ),
                   SizedBox(height: t.space4),
                   if (_blocos)
-                    Grade(minLargura: 280, children: [for (final m in _sorted(d.mks)) CartaoMk(mk: m, aoAbrir: () => _abrir(m.id))])
+                    Grade(minLargura: 280, alturaIgual: true, children: [for (final m in _sorted(d.mks)) CartaoMk(mk: m, aoAbrir: () => _abrir(m.id))])
                   else
                     _table(context, t, _sorted(d.mks)),
                 ],

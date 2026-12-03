@@ -192,7 +192,7 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
     final caiu = eq.portas.where((p) => p.estado == 'caiu').length;
     final rapidas = eq.portas.where((p) => p.estado == 'up' && (p.velocidade ?? 0) >= 1000).length;
     final u = eq.unifi;
-    return Grade(minLargura: 140, children: [
+    return Grade(minLargura: 140, alturaIgual: true, children: [
       Indicador(rotulo: 'Portas', valor: '${eq.portas.length}'),
       Indicador(rotulo: 'Com link', valor: '$up', dica: '$rapidas a 1 Gbps ou mais'),
       Indicador(

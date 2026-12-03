@@ -128,3 +128,13 @@ async def test_worker_401_grava_motivo(db, r):
     async with httpx.AsyncClient(transport=base([], {("POST", A["auth"]): httpx.Response(401)})) as c:
         await run_fw_api(db, r, SET, AGORA, client=c)
     assert await r.get(f"fw:api:{fw}") == "Login recusado"
+
+
+async def test_sessao_usa_a_porta_da_gerencia():
+    urls = []
+    def h(req: httpx.Request) -> httpx.Response:
+        urls.append(str(req.url))
+        return httpx.Response(200, json={"status": {"success": True}, "firmware_version": "7.3.4"})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(h)) as c:
+        await sonicos_api.consultar("192.168.1.1", "nodebeat", "x", c, lambda s: s.versao(), porta=10075)
+    assert urls and all(u.startswith("https://192.168.1.1:10075/api/sonicos/") for u in urls)

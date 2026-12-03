@@ -173,6 +173,14 @@ async def test_get_nunca_devolve_senha_api(client, db, r):
     assert not d2.get("api_usuario") and not d2.get("api_senha_cifrada")
 
 
+async def test_porta_da_api(client, db):
+    id = await _novo(client)
+    assert (await client.get(f"/api/firewalls/{id}")).json()["api_porta"] == 443
+    assert (await client.put(f"/api/firewalls/{id}", json=NOVO | {"api_porta": 10075})).status_code == 204
+    assert (await client.get(f"/api/firewalls/{id}")).json()["api_porta"] == 10075
+    assert (await client.put(f"/api/firewalls/{id}", json=NOVO | {"api_porta": 70000})).status_code == 422
+
+
 async def test_vpn(client, r):
     import json as _json
     id = await _novo(client)

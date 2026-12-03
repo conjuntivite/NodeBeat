@@ -128,11 +128,13 @@ class Firewall {
         snmpOk = j['snmp_ok'],
         alertasAbertos = j['alertas_abertos'] ?? 0,
         apiUsuario = j['api_usuario'],
+        apiPorta = j['api_porta'] ?? 443,
         api = j['api'],
         versao = j['versao'],
         licencas = [for (final l in j['licencas'] ?? const []) (servico: '${l['servico']}', venceEm: l['vence_em'] as String?)];
   final String id, nome, ip;
   final String? ultimoEvento, apiUsuario, versao;
+  final int apiPorta; // HTTPS da gerência do SonicWall (a sede usa 10075)
 
   /// null = sem API cadastrada ou ainda sem leitura; "ok"; ou o motivo da falha.
   final String? api;
@@ -1114,10 +1116,10 @@ class ApiClient {
   /// community/apiSenha vazias mantêm as atuais; removerApi apaga usuário e senha da API.
   Future<void> editarFirewall(String id,
           {required String nome, required String ip, String community = '', String apiUsuario = '', String apiSenha = '',
-          bool removerApi = false}) =>
+          int? apiPorta, bool removerApi = false}) =>
       _send('PUT', '/firewalls/$id', body: {
         'nome': nome, 'ip': ip, 'community': community, 'api_usuario': apiUsuario, 'api_senha': apiSenha,
-        'remover_api': removerApi,
+        'api_porta': ?apiPorta, 'remover_api': removerApi,
       });
 
   Future<void> apagarFirewall(String id) => _send('DELETE', '/firewalls/$id');

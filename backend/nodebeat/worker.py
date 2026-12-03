@@ -655,7 +655,8 @@ async def _api_de_um_fw(db, r, settings: Settings, fw: dict, now: datetime, clie
             return vpn, None, None
         return vpn, await sessao.licencas(), await sessao.versao()
     try:
-        vpn, licencas, versao = await sonicos_api.consultar(fw["ip"], fw["api_usuario"], senha, client, ler)
+        vpn, licencas, versao = await sonicos_api.consultar(fw["ip"], fw["api_usuario"], senha, client, ler,
+                                                             fw.get("api_porta") or 443)
     except sonicos_api.ApiIndisponivel as e:
         await r.set(f"fw:api:{fw_id}", str(e))
         return

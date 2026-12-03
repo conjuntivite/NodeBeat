@@ -550,12 +550,13 @@ class _EditarState extends State<_Editar> {
   late final _nome = TextEditingController(text: widget.fw.nome), _ip = TextEditingController(text: widget.fw.ip);
   final _community = TextEditingController(), _apiSenha = TextEditingController();
   late final _apiUsuario = TextEditingController(text: widget.fw.apiUsuario ?? '');
+  late final _apiPorta = TextEditingController(text: '${widget.fw.apiPorta}');
   bool _remover = false, _busy = false;
   String? _erro;
 
   @override
   void dispose() {
-    for (final c in [_nome, _ip, _community, _apiUsuario, _apiSenha]) {
+    for (final c in [_nome, _ip, _community, _apiUsuario, _apiSenha, _apiPorta]) {
       c.dispose();
     }
     super.dispose();
@@ -566,7 +567,8 @@ class _EditarState extends State<_Editar> {
     try {
       await widget.api.editarFirewall(widget.fw.id,
           nome: _nome.text.trim(), ip: _ip.text.trim(), community: _community.text.trim(),
-          apiUsuario: _apiUsuario.text.trim(), apiSenha: _apiSenha.text, removerApi: _remover);
+          apiUsuario: _apiUsuario.text.trim(), apiSenha: _apiSenha.text,
+          apiPorta: int.tryParse(_apiPorta.text.trim()), removerApi: _remover);
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted || sessionExpired(context, e)) return;
@@ -604,6 +606,13 @@ class _EditarState extends State<_Editar> {
               enabled: !_remover,
               obscureText: true,
               decoration: const InputDecoration(labelText: 'Senha da API', hintText: 'em branco = mantém a atual'),
+            ),
+            SizedBox(height: t.space4),
+            TextField(
+              controller: _apiPorta,
+              enabled: !_remover,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Porta HTTPS da gerência', hintText: 'a do painel web do SonicWall'),
             ),
             if (widget.fw.apiUsuario != null)
               CheckboxListTile(

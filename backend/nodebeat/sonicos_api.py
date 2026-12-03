@@ -45,8 +45,8 @@ def _data(v) -> date | None:
 
 
 class Sessao:
-    def __init__(self, ip: str, usuario: str, senha: str, client: httpx.AsyncClient) -> None:
-        self.base, self.usuario, self.senha, self.client = f"https://{ip}", usuario, senha, client
+    def __init__(self, ip: str, usuario: str, senha: str, client: httpx.AsyncClient, porta: int = 443) -> None:
+        self.base, self.usuario, self.senha, self.client = f"https://{ip}:{porta}", usuario, senha, client
 
     async def _pedir(self, metodo: str, chave: str, **kw) -> httpx.Response:
         try:
@@ -95,8 +95,8 @@ class Sessao:
 
 
 async def consultar(ip: str, usuario: str, senha: str, client: httpx.AsyncClient,
-                    fn: Callable[[Sessao], Awaitable]):
-    s = Sessao(ip, usuario, senha, client)
+                    fn: Callable[[Sessao], Awaitable], porta: int = 443):
+    s = Sessao(ip, usuario, senha, client, porta)
     await s.entrar()
     try:
         return await fn(s)

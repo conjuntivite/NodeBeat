@@ -179,6 +179,7 @@ class FirewallIn(BaseModel):
     community: str = ""
     api_usuario: str = Field("", max_length=80)
     api_senha: str = ""
+    api_porta: int | None = Field(None, ge=1, le=65535)  # HTTPS da gerência; ausente = mantém (padrão 443)
     remover_api: bool = False
 
 
@@ -1309,6 +1310,7 @@ def create_app(db, r, settings) -> FastAPI:
                 "snmp_ok": {"1": True, "0": False}.get(await r.get(f"fw:snmp:{fw['id']}")),
                 "alertas_abertos": await store.contar_alertas_abertos(db, fw["id"]),
                 "api_usuario": fw.get("api_usuario") or None, "api": await r.get(f"fw:api:{fw['id']}"),
+                "api_porta": fw.get("api_porta") or 443,
                 "versao": fw.get("versao"), "licencas": fw.get("licencas") or []}
 
     @mks.get("/firewalls")
@@ -1321,7 +1323,7 @@ def create_app(db, r, settings) -> FastAPI:
         return {"id": await store.inserir_firewall(db, {
             "nome": body.nome, "ip": str(body.ip),
             "community_cifrada": crypto.encrypt(body.community or "public", settings.secret_key),
-            "api_usuario": body.api_usuario.strip(),
+            "api_usuario": body.api_usuario.strip(), "api_porta": body.api_porta or 443,
             **({"api_senha_cifrada": crypto.encrypt(body.api_senha, settings.secret_key)} if body.api_senha else {})})}
 
     @mks.get("/firewalls/{id}")
@@ -1333,6 +1335,8 @@ def create_app(db, r, settings) -> FastAPI:
         await _fw(id)
         await _fw_livre(str(body.ip), id)
         campos: dict = {"nome": body.nome, "ip": str(body.ip)}
+        if body.api_porta:
+            campos["api_porta"] = body.api_porta
         if body.community:
             campos["community_cifrada"] = crypto.encrypt(body.community, settings.secret_key)
         if body.remover_api:

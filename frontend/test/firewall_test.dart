@@ -127,6 +127,20 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('editar manda a porta da API', (t) async {
+    final reqs = await _show(t);
+    await t.tap(find.text('Editar'));
+    await _settle(t);
+    final porta = find.widgetWithText(TextField, 'Porta HTTPS da gerência');
+    expect(t.widget<TextField>(porta).controller!.text, '443');
+    await t.enterText(porta, '10075');
+    await t.tap(find.text('Salvar'));
+    await _settle(t);
+    final put = reqs.firstWhere((r) => r.method == 'PUT');
+    expect(jsonDecode(put.body)['api_porta'], 10075);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('api indisponível', (t) async {
     await _show(t, fws: [_fw(api: 'Login recusado')]);
     expect(find.text('API indisponível: Login recusado'), findsOneWidget);

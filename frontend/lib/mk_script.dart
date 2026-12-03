@@ -13,7 +13,9 @@ String gerarSenha([Random? rng]) {
 /// Só ASCII. Tudo que pode falhar é checado antes da primeira alteração (`:error` aborta o bloco).
 /// [ipsSede]: todas as saídas públicas da sede (load balance), liberadas para ping numa address-list.
 /// [ipLanSede]: IP/máscara do NodeBeat na rede da sede; MK com endereço nessa rede é "da sede" e libera esse IP.
-String scriptPreparar({required String ipOrigem, required List<String> ipsSede, required String senha, String? ipLanSede}) => _modelo
+/// [senhaRw]: se vier, o script também cria o usuário de alterações (nodebeat-rw), como o "permitir alterações".
+String scriptPreparar({required String ipOrigem, required List<String> ipsSede, required String senha, String? ipLanSede, String? senhaRw}) => _modelo
+    .replaceAll('@RW@\n', senhaRw == null ? '' : '\n${_blocoRw(senhaRw)}')
     .replaceAll('@IP_LAN@', ipLanSede?.split('/').first ?? '')
     .replaceAll('@NET_LAN@', ipLanSede == null ? '' : _rede(ipLanSede))
     .replaceAll('@EVENTOS@', _eventos.replaceAll('@DST@', _dstPreparar))
@@ -165,26 +167,30 @@ String scriptLiberarAlteracoes({required String ipOrigem, required List<String> 
 :if ([:len [/user find where name="monitor"]] = 0) do={
   :error "Usuario monitor nao existe: rode o Preparar MK primeiro"
 }
-:local senha "$senha"
 ${_lista(ipOrigem, ipsSede)}
+${_blocoRw(senha)}}
+''';
+
+/// Grupo e usuário nodebeat-rw com a senha dada; usa o `$lista` já definido antes no bloco (IPs que entram na API).
+String _blocoRw(String senha) => '''# usuario de alteracoes (nodebeat-rw)
+:local senhaRw "$senha"
 :if ([:len [/user group find where name="nodebeat-rw"]] = 0) do={
   /user group add name=nodebeat-rw policy=read,write,api,policy,ftp,sensitive
 } else={
   /user group set nodebeat-rw policy=read,write,api,policy,ftp,sensitive
 }
-:local trocou false
+:local trocouRw false
 :if ([:len [/user find where name="nodebeat-rw"]] = 0) do={
-  /user add name=nodebeat-rw group=nodebeat-rw password=\$senha address=\$lista
+  /user add name=nodebeat-rw group=nodebeat-rw password=\$senhaRw address=\$lista
 } else={
-  /user set nodebeat-rw group=nodebeat-rw password=\$senha address=\$lista
-  :set trocou true
+  /user set nodebeat-rw group=nodebeat-rw password=\$senhaRw address=\$lista
+  :set trocouRw true
 }
 :put ""
 :put "Cadastro no NodeBeat (Editar MK, Senha de alteracoes):"
 :put "  Usuario:      nodebeat-rw"
-:put ("  Senha:        " . \$senha)
-:if (\$trocou) do={:put "ATENCAO: a senha do nodebeat-rw foi trocada: atualize no cadastro (Editar)."}
-}
+:put ("  Senha:        " . \$senhaRw)
+:if (\$trocouRw) do={:put "ATENCAO: a senha do nodebeat-rw foi trocada: atualize no cadastro (Editar)."}
 ''';
 
 const scriptDesfazer = r'''/ip firewall filter remove [find where comment="winbox-alt"]
@@ -411,6 +417,7 @@ const _modelo = r'''{
 }
 } on-error={:put "Eventos nao ligados: use Ligar eventos no detalhe da MK depois do cadastro"}
 
+@RW@
 # 3) Resultado.
 :local modo "address"
 :if ($novo) do={:set modo "available-from"}

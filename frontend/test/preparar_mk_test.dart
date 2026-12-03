@@ -133,6 +133,19 @@ void main() {
     expect(find.byKey(const Key('script-preparar')), findsOneWidget);
   });
 
+  testWidgets('Nova MK: marcar o usuário de alterações completa o script', (t) async {
+    await _show(t);
+    expect(_script(t), isNot(contains('nodebeat-rw')));
+    expect(find.byKey(const Key('senha-rw-nova')), findsNothing);
+    await t.ensureVisible(find.byKey(const Key('com-alteracoes')));
+    await t.tap(find.byKey(const Key('com-alteracoes')));
+    await t.pump();
+    final senhaRw = t.widget<SelectableText>(find.byKey(const Key('senha-rw-nova'))).data!;
+    expect(senhaRw, matches(RegExp(r'^[A-Za-z0-9]{20}$')));
+    expect(_script(t), contains('name=nodebeat-rw'));
+    expect(_script(t), contains(':local senhaRw "$senhaRw"'));
+  });
+
   testWidgets('permitir alterações: cartão com senha própria e Copiar', (t) async {
     final copiado = await _show(t);
     expect(find.text('MK já cadastrada: permitir alterações pelo NodeBeat'), findsOneWidget);

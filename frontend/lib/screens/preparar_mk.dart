@@ -30,6 +30,7 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
   String? _error;
   String _senha = gerarSenha();
   String _senhaRw = gerarSenha();
+  bool _comRw = false; // Nova MK já com o usuário de alterações (nodebeat-rw)
   final _grupo = ValueNotifier(false); // "Expandir todos" / "Recolher todos"
 
   @override
@@ -109,7 +110,8 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
         ]),
       );
     }
-    final script = scriptPreparar(ipOrigem: i.ipOrigem!, ipsSede: i.ipsSede, senha: _senha, ipLanSede: i.ipLanSede);
+    final script = scriptPreparar(
+        ipOrigem: i.ipOrigem!, ipsSede: i.ipsSede, senha: _senha, ipLanSede: i.ipLanSede, senhaRw: _comRw ? _senhaRw : null);
     Widget passo(String n, String s) => Padding(
           padding: EdgeInsets.only(bottom: t.space2),
           child: Text('$n. $s', style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),
@@ -122,7 +124,8 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         passo('1', 'Copie o script e cole no terminal da MK: Winbox (logado como admin) → New Terminal.'),
         passo('2', 'Ele descobre sozinho a versão, a WAN e os IPs. Se algo não bater, para sem alterar nada e diz o motivo.'),
-        passo('3', 'Ele mostra o IP do túnel, o IP público e a senha. Cadastre a MK no painel com eles e o usuário monitor.'),
+        passo('3', 'Ele mostra o IP do túnel, o IP público e a senha. Cadastre a MK no painel com eles e o usuário monitor'
+            '${_comRw ? ', e ponha a senha de alterações no campo "Senha de alterações"' : ''}.'),
         passo('4', 'Confira no terminal: /user group print where name=monitor deve mostrar read, api e reboot sem "!".'),
         SizedBox(height: t.space3),
         Wrap(spacing: t.space3, runSpacing: t.space2, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -130,6 +133,29 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
           SelectableText(_senha, key: const Key('senha'), style: dataStyle(context, TradeType.dataSm)),
           TextButton(onPressed: () => setState(() => _senha = gerarSenha()), child: const Text('Gerar outra senha')),
         ]),
+        SizedBox(height: t.space2),
+        GestureDetector(
+          onTap: () => setState(() => _comRw = !_comRw),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Checkbox(key: const Key('com-alteracoes'), value: _comRw, onChanged: (v) => setState(() => _comRw = v ?? false)),
+            SizedBox(width: t.space2),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(height: t.space2),
+                Text('Criar também o usuário de alterações (nodebeat-rw)', style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),
+                Text('O script fica completo: faz tudo o de cima e já permite alterar a MK pelo NodeBeat '
+                    '(port forward, peer do IPsec, bloqueio de IP, limpeza de invasão).', style: texto),
+              ]),
+            ),
+          ]),
+        ),
+        SizedBox(height: t.space2),
+        if (_comRw)
+          Wrap(spacing: t.space3, runSpacing: t.space2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text('Senha de alterações:', style: texto),
+            SelectableText(_senhaRw, key: const Key('senha-rw-nova'), style: dataStyle(context, TradeType.dataSm)),
+            TextButton(onPressed: () => setState(() => _senhaRw = gerarSenha()), child: const Text('Gerar outra senha')),
+          ]),
         SizedBox(height: t.space3),
         _codigo(t, script, const Key('script-preparar')),
         SizedBox(height: t.space3),

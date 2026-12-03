@@ -408,6 +408,37 @@ void main() {
     });
   });
 
+  group('Nova MK com o usuário de alterações (script completo)', () {
+    final base = scriptPreparar(ipOrigem: '192.0.2.53', ipsSede: ['203.0.113.10'], senha: 'Mon123');
+    final c = scriptPreparar(ipOrigem: '192.0.2.53', ipsSede: ['203.0.113.10'], senha: 'Mon123', senhaRw: 'Rw456');
+
+    test('sem a opção, nada de nodebeat-rw', () {
+      expect(base, isNot(contains('nodebeat-rw')));
+    });
+
+    test('com a opção: tudo do Nova MK e mais o nodebeat-rw', () {
+      expect(c, contains(base.substring(0, base.indexOf('# 3) Resultado.')))); // o começo é o mesmo script
+      expect(c, contains('policy=read,write,api,policy,ftp,sensitive'));
+      expect(c, contains('name=nodebeat-rw'));
+      expect(c, contains(':local senhaRw "Rw456"'));
+      expect(c, contains('"Mon123"'));
+      expect(c, isNot(contains('Usuario monitor nao existe'))); // o monitor acabou de ser criado
+    });
+
+    test('o nodebeat-rw usa a lista já com o IP da LAN da sede, antes do resultado', () {
+      final rw = c.indexOf('/user add name=nodebeat-rw');
+      expect(rw, greaterThan(c.indexOf(r':if ($naSede) do={:set lista')));
+      expect(rw, lessThan(c.indexOf('# 3) Resultado.')));
+    });
+
+    test('um bloco só, ASCII, linhas curtas', () {
+      expect(c.startsWith('{'), isTrue);
+      expect(c.codeUnits.every((x) => x <= 0x7f), isTrue);
+      final novas = c.split('\n').where((l) => !base.split('\n').contains(l));
+      expect(novas.every((l) => l.length <= 110), isTrue); // o modelo base já tem linhas longas
+    });
+  });
+
   group('permitir alterações (nodebeat-rw)', () {
     final r = scriptLiberarAlteracoes(ipOrigem: '192.0.2.53', ipsSede: ['203.0.113.10'], senha: 'Abc123');
 

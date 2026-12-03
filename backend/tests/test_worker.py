@@ -932,10 +932,10 @@ async def test_mudo_usa_ultimo_datagrama_do_redis(db, r):
 async def test_tabela_de_sas_vazia_nao_cala_tunel(db, r):
     from nodebeat.worker import run_alertas_fw
     agora = datetime.now(UTC)
-    fw = await _fw_cadastrado(db)
+    fw = await _fw_cadastrado(db, criado_em=agora - timedelta(minutes=1))  # cursor antes do evento, sem empate de ms
     await r.set(f"fw:tuneis:{fw}", "[]")  # OID sem suporte: a tabela vem vazia
     await store.inserir_eventos_fw(db, [{"fw_id": fw, "tipo": "vpn_tunel", "estado": "down", "externo_ip": "198.51.100.7",
-                                         "motivo": "x", "texto": "x", "recebido_em": datetime.now(UTC)}])
+                                         "motivo": "x", "texto": "x", "recebido_em": agora}])
     await run_alertas_fw(db, SET, agora, r=r)
     assert await db.alertas_fw.count_documents({"tipo": "tunel_caiu"}) == 1
 

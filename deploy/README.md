@@ -67,7 +67,8 @@ O NodeBeat só lê o SonicWall. No SonicWall (feito uma vez pela equipe do firew
 - **Syslog:** servidor = `NODEBEAT_SYSLOG_BIND_IP`, porta 514/UDP, formato **Enhanced Syslog**.
 - **Categorias enviadas:** Security Services (IPS, GAV, Anti-Spyware, Botnet, Geo-IP, Capture ATP), Attacks,
   Users/Authentication (admin e VPN), System/Administration, VPN (IKE/IPsec) e Network (PPPoE, WAN failover, link).
-  **Não** enviar Connections/Traffic nem Content Filter (navegação dos usuários).
+  Connections/Traffic e Content Filter (navegação dos usuários) não precisam vir. Na sede eles vêm (o filtro é
+  global no SonicWall e cortaria o outro syslog da equipe), e o NodeBeat descarta `m=97/98/537` na entrada, sem gravar.
 - **SNMP v2c só leitura**, community própria, hosts = `NODEBEAT_BIND_IP` e `NODEBEAT_SYSLOG_BIND_IP`, SNMP liberado
   em Management na interface LAN.
 - **API do SonicOS (opcional):** habilitada com HTTP Basic, administrador local só leitura dedicado ao NodeBeat.
@@ -75,9 +76,19 @@ O NodeBeat só lê o SonicWall. No SonicWall (feito uma vez pela equipe do firew
 No NodeBeat: cadastrar o firewall na aba Firewall com o IP da LAN do SonicWall (a origem do syslog) e a community.
 
 **Amostra real:** `NODEBEAT_FW_CAPTURA=1` no `deploy/.env` grava toda linha do firewall com o texto bruto (campo
-`bruto` em `eventos_fw`), inclusive a que não é de segurança. Use só por alguns dias, para montar a amostra dos testes,
-e volte a `0`. Se nada chegar, o log do `syslog` mostra `('desconhecido', '<ip>')`: o SonicWall manda com outro IP de
+`bruto` em `eventos_fw`), inclusive a que não é de segurança. Com Connections chegando (~600/s na sede), isso grava até
+200 linhas/s: use só por alguns minutos e volte a `0`. Se nada chegar, o log do `syslog` mostra `('desconhecido', '<ip>')`: o SonicWall manda com outro IP de
 origem, que é o que vai no cadastro.
+
+### TV pública do SonicWall (`/tv/sonicwall`)
+
+Geo-IP (`m=1198`) e Botnet (`m=1200`) vindos de IP público não viram evento um a um: o `syslog` conta por (tipo, IP) e
+grava um lote a cada 10 s em `ataques_sonicwall` (retenção `NODEBEAT_SYSLOG_DIAS`). A TV lê
+`/api/tv/sonicwall/ataques` e `/api/tv/sonicwall/tops`, públicas como `/api/tv/*`, sem destino, porta nem regra.
+
+Conferir depois do deploy: no log do `syslog`, `descartes` com `('nao_seguranca', '<fw_id>')`; em ~10 s,
+`db.ataques_sonicwall.countDocuments()` > 0; abrir `https://<domínio>/tv/sonicwall`; `docker stats` do `syslog` a
+~600 msg/s.
 
 ## Eventos (syslog)
 

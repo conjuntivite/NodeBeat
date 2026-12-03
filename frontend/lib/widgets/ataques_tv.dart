@@ -9,11 +9,15 @@ import 'common.dart';
 import 'graficos.dart';
 
 const viasAtaque = ['ssh', 'telnet', 'ftp', 'api', 'winbox'];
+const viasSonicwall = ['geoip', 'botnet']; // TV da Sede: nunca na mesma tela das vias das MKs
 
 Color corVia(PaletaMapa p, String via) {
-  final i = viasAtaque.indexOf(via);
+  var i = viasAtaque.indexOf(via);
+  if (i < 0) i = viasSonicwall.indexOf(via);
   return p.vias[i < 0 ? 5 : i];
 }
+
+String rotuloVia(String via) => switch (via) { 'geoip' => 'GEO-IP', _ => via.toUpperCase() };
 
 /// Lista ao vivo embaixo do mapa da TV: as tentativas mais recentes, a mais nova no topo.
 class ListaAoVivo extends StatelessWidget {
@@ -37,12 +41,12 @@ class ListaAoVivo extends StatelessWidget {
                 style: dataStyle(context, TradeType.dataSm).copyWith(color: t.fgMuted)),
           ),
           SizedBox(
-            width: 84,
+            width: 96, // cabe BOTNET/GEO-IP
             child: Row(children: [
               // cor de gráfico só como preenchimento (ponto); texto em fgPrimary para contraste
               Container(width: 8, height: 8, decoration: BoxDecoration(color: corVia(paleta, a.via), shape: BoxShape.circle, border: Border.all(color: t.fgMuted, width: 1))),
               SizedBox(width: t.space1),
-              Text(a.via.toUpperCase(), style: corpo.copyWith(fontWeight: FontWeight.w500)),
+              Text(rotuloVia(a.via), style: corpo.copyWith(fontWeight: FontWeight.w500)),
             ]),
           ),
           SizedBox(
@@ -140,7 +144,7 @@ class ColunaTops extends StatelessWidget {
               item(p['pais'] as String?, '${p['pais_nome'] ?? p['pais'] ?? '?'}', (p['n'] as num?)?.toInt() ?? 0),
           ])),
           bloco('Top tipos de acesso', GraficoBarras(
-            dados: [for (final e in vias.take(5)) (e.key.toUpperCase(), e.value)],
+            dados: [for (final e in vias.take(5)) (rotuloVia(e.key), e.value)],
             cores: [for (final e in vias.take(5)) corVia(paleta, e.key)],
           )),
           bloco('Top tentativas por MK', Column(children: [

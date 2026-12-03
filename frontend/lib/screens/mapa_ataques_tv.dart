@@ -11,8 +11,9 @@ import '../widgets/mapa_ataques.dart';
 
 /// Aba da TV do NOC, pública (sem login): a paleta escolhida (guardada no navegador) é o tema da tela, sem menu lateral.
 class MapaAtaquesTvScreen extends StatefulWidget {
-  const MapaAtaquesTvScreen({super.key, required this.api});
+  const MapaAtaquesTvScreen({super.key, required this.api, this.titulo = 'Ataques às MKs', this.fonte = '/tv'});
   final ApiClient api;
+  final String titulo, fonte;
 
   @override
   State<MapaAtaquesTvScreen> createState() => _MapaAtaquesTvScreenState();
@@ -46,7 +47,7 @@ class _MapaAtaquesTvScreenState extends State<MapaAtaquesTvScreen> {
                   child: Row(children: [
                     Image.asset('assets/brand/nodebeat-icon-${p.escura ? 'dark' : 'light'}.png', width: 28, height: 28, excludeFromSemantics: true),
                     SizedBox(width: t.space3),
-                    Text('Ataques às MKs', style: TradeType.heading3.copyWith(color: t.fgPrimary)),
+                    Text(widget.titulo, style: TradeType.heading3.copyWith(color: t.fgPrimary)),
                     const Spacer(),
                     const _Relogio(),
                     SizedBox(width: t.space3),
@@ -55,7 +56,7 @@ class _MapaAtaquesTvScreenState extends State<MapaAtaquesTvScreen> {
                 ),
               ),
               Expanded(
-                child: MapaAtaques(api: widget.api, tv: true, paleta: p),
+                child: MapaAtaques(api: widget.api, tv: true, paleta: p, fonteTv: widget.fonte),
               ),
             ]),
           ),

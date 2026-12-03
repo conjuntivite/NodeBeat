@@ -45,9 +45,11 @@ class MapaAtaques extends StatefulWidget {
     this.visivel = abaVisivel,
     this.paleta,
     this.aoBloquear,
+    this.fonteTv = '/tv',
   });
   final ApiClient api;
   final bool tv;
+  final String fonteTv; // rotas públicas lidas quando tv: '/tv' (MKs) ou '/tv/sonicwall'
   final VoidCallback? aoExpirarSessao;
   final Duration intervalo, intervaloRodape;
   final bool Function() visivel; // aba oculta: não consulta
@@ -156,7 +158,7 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
     if (_buscando || _expirou || !widget.visivel()) return;
     _buscando = true;
     try {
-      final r = await (widget.tv ? widget.api.ataquesTv(desde: _cursor) : widget.api.ataques(desde: _cursor)).timeout(widget.intervalo * 3); // 1ª sem cursor: começa do agora
+      final r = await (widget.tv ? widget.api.ataquesTv(desde: _cursor, base: widget.fonteTv) : widget.api.ataques(desde: _cursor)).timeout(widget.intervalo * 3); // 1ª sem cursor: começa do agora
       if (!mounted) return;
       _cursor = r.cursor;
       _descServidor = r.descartados;
@@ -182,7 +184,7 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
     try {
       // painel leva ~12 s com cache frio
       final b = widget.tv
-          ? await widget.api.topsTv().timeout(widget.intervaloRodape)
+          ? await widget.api.topsTv(base: widget.fonteTv).timeout(widget.intervaloRodape)
           : (await widget.api.painelEventos('24h').timeout(widget.intervaloRodape)).blocos['acesso'];
       if (!mounted) return;
       setState(() {
@@ -202,6 +204,7 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
     final t = tokensOf(context);
     final paleta = widget.paleta ?? paletaPadrao(Theme.of(context).brightness);
     final secundario = paleta.texto.withValues(alpha: 0.8);
+    final sede = widget.fonteTv == '/tv/sonicwall';
     final avisos = <String, _Aviso>{for (final a in [..._avisosPainel, ..._avisosFeed.values]) _chave(a): a}
       ..removeWhere((k, _) => _cientes.contains(k));
     final parado = _decorrido - _ultimoOk;
@@ -222,14 +225,14 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
         left: t.space4,
         top: t.space4,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          eyebrow('Todas as MKs, ao vivo', cor: secundario),
+          eyebrow(sede ? 'Sede, ao vivo' : 'Todas as MKs, ao vivo', cor: secundario),
           SizedBox(height: t.space2),
           Wrap(spacing: t.space3, children: [
-            for (final v in viasAtaque)
+            for (final v in sede ? viasSonicwall : viasAtaque)
               Row(mainAxisSize: MainAxisSize.min, children: [
                 Container(width: 8, height: 8, decoration: BoxDecoration(color: corVia(paleta, v), shape: BoxShape.circle)),
                 SizedBox(width: t.space1),
-                Text(v.toUpperCase(), style: TradeType.bodySm.copyWith(color: paleta.texto)),
+                Text(rotuloVia(v), style: TradeType.bodySm.copyWith(color: paleta.texto)),
               ]),
           ]),
         ]),
@@ -302,7 +305,7 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
           Expanded(
             child: Text(
               'Login de fora aceito: ${a.mk}${a.usuario == null ? '' : ' · ${a.usuario}'} · ${a.ip}'
-              '${a.pais == null ? '' : ' · ${a.pais}'} · ${a.via.toUpperCase()} · ${formatDateTime(a.quando)}',
+              '${a.pais == null ? '' : ' · ${a.pais}'} · ${rotuloVia(a.via)} · ${formatDateTime(a.quando)}',
               style: TradeType.bodyMd.copyWith(color: t.negative, fontWeight: FontWeight.w500),
             ),
           ),

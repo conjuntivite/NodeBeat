@@ -1235,10 +1235,11 @@ class ApiClient {
       'GET', '/eventos/ataques${desde == null ? '' : '?desde=${Uri.encodeQueryComponent(desde)}'}'));
 
   // TV pública (sem login): campos fechados, sem usuário
-  Future<FeedAtaques> ataquesTv({String? desde}) async => FeedAtaques.fromJson(await _send(
-      'GET', '/tv/ataques${desde == null ? '' : '?desde=${Uri.encodeQueryComponent(desde)}'}'));
+  /// [base]: '/tv' (MKs) ou '/tv/sonicwall' (Sede), mesmo formato.
+  Future<FeedAtaques> ataquesTv({String? desde, String base = '/tv'}) async => FeedAtaques.fromJson(await _send(
+      'GET', '$base/ataques${desde == null ? '' : '?desde=${Uri.encodeQueryComponent(desde)}'}'));
 
-  Future<BlocoPainel> topsTv() async => BlocoPainel.fromJson(await _send('GET', '/tv/tops'));
+  Future<BlocoPainel> topsTv({String base = '/tv'}) async => BlocoPainel.fromJson(await _send('GET', '$base/tops'));
 
   Future<EventosSwitches> eventosSwitches(String periodo) async =>
       EventosSwitches.fromJson(await _send('GET', '/eventos/switches?periodo=${Uri.encodeQueryComponent(periodo)}'));

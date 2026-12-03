@@ -44,6 +44,7 @@ class NodeBeatApp extends StatelessWidget {
     final page = switch (seg) {
       ['painel'] => DashboardScreen(api: api),
       ['tv'] => MapaAtaquesTvScreen(api: api),
+      ['tv', 'sonicwall'] => MapaAtaquesTvScreen(api: api, titulo: 'Ataques à Sede · SonicWall', fonte: '/tv/sonicwall'),
       ['faixas'] => FaixasScreen(api: api),
       ['ataques'] => AtaquesScreen(api: api),
       ['seguranca'] => SegurancaScreen(api: api),

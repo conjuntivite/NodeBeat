@@ -10,6 +10,11 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-02-tv-sonicwall-design.md`
 
+> **Executado em 03/12 sobre o ramo `feat/seguranca-sonicwall`** (aba Firewall, de 30/11, que esta sessão não conhecia).
+> Mudanças em relação ao texto abaixo: sem `NODEBEAT_SONICWALL_IP` (o SonicWall é reconhecido pelo cadastro da aba
+> Firewall, `fw:<id>` no mapa do syslog); `codigo`/`ataque` entraram no `sonicwall.py` do ramo em vez de um módulo novo;
+> o ruído (m=97/98/537) sai antes do parse fora do modo captura. Tasks 1 a 4 feitas; falta a conferência no servidor.
+
 ## Global Constraints
 
 - Tela e rotas **públicas, sem sessão**; resposta com lista fechada de campos (`tv.CAMPOS_ATAQUE`). Nunca: IP/porta de destino, MAC, nome de regra, `fw=` (IP público da sede), usuário. Destino é sempre `"Sede"`.

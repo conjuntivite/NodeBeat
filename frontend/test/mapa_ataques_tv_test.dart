@@ -54,6 +54,41 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('tvSonicwallUsaRotasProprias', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    expect(ehTv(Uri.parse('https://x/#/tv/sonicwall')), isTrue);
+    final paths = <String>[];
+    final api = ApiClient(client: MockClient((req) async {
+      paths.add(req.url.path);
+      final cursor = req.url.queryParameters['desde'];
+      if (req.url.path == '/api/tv/sonicwall/ataques') {
+        final ataques = cursor == null
+            ? '[]'
+            : '[{"ip":"77.91.71.30","pais":null,"pais_nome":null,"lat":null,"lon":null,"mk_nome":"Sede",'
+                '"via":"botnet","n":2,"sucesso":false,"quando":"${DateTime.now().toUtc().toIso8601String()}"}]';
+        return http.Response('{"cursor":"c1","ataques":$ataques,"descartados":0}', 200, headers: _json);
+      }
+      if (req.url.path == '/api/tv/sonicwall/tops') {
+        return http.Response('{"total":3,"top_ips":[],"top_paises":[],"por_via":{"geoip":3},"logins_externos":[],'
+            '"por_mk":[{"nome":"Sede","n":3}]}', 200, headers: _json);
+      }
+      return http.Response('{"detail":"x"}', 401, headers: _json);
+    }));
+    await t.pumpWidget(NodeBeatApp(api: api));
+    t.state<NavigatorState>(find.byType(Navigator)).pushReplacementNamed('/tv/sonicwall');
+    await t.pump();
+    await t.pump();
+    await t.pump(const Duration(seconds: 6));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Ataques à Sede · SonicWall'), findsOneWidget);
+    expect(paths.toSet(), {'/api/tv/sonicwall/ataques', '/api/tv/sonicwall/tops'});
+    expect(find.text('GEO-IP'), findsWidgets);
+    expect(find.text('BOTNET'), findsWidgets);
+    await t.pumpWidget(const SizedBox());
+  });
+
   Widget tv(ApiClient api) => MaterialApp(theme: tradeTheme(Brightness.light), home: MapaAtaquesTvScreen(api: api));
   PaletaMapa paletaDoMapa(WidgetTester t) => t.widget<MapaAtaques>(find.byType(MapaAtaques)).paleta!;
 

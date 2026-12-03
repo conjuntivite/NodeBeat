@@ -45,6 +45,15 @@ Future<void> _show(WidgetTester t, {bool desat = false, Brightness b = Brightnes
 }
 
 void main() {
+  testWidgets('faixas em grade e indicadores', (t) async {
+    await _show(t);
+    final a = t.getTopLeft(find.text('condo-alfa')), b = t.getTopLeft(find.text('condo-beta'));
+    expect(a.dy, b.dy);
+    expect(b.dx, greaterThan(a.dx));
+    expect(find.text('Condomínios'), findsNWidgets(2)); // indicador e título da lista
+    expect(find.text('Redes lidas'), findsOneWidget);
+  });
+
   testWidgets('lista as MKs e a sede', (t) async {
     await _show(t);
     expect(find.text('condo-alfa'), findsOneWidget);

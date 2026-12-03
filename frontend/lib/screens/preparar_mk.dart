@@ -30,6 +30,18 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
   String? _error;
   String _senha = gerarSenha();
   String _senhaRw = gerarSenha();
+  final _grupo = ValueNotifier(false); // "Expandir todos" / "Recolher todos"
+
+  @override
+  void dispose() {
+    _grupo.dispose();
+    super.dispose();
+  }
+
+  // ValueNotifier só avisa quando muda: passa pelo oposto para valer mesmo com cards abertos à mão.
+  void _todos(bool aberto) => _grupo
+    ..value = !aberto
+    ..value = aberto;
 
   @override
   void initState() {
@@ -58,6 +70,11 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
     return AppShell(
       ativo: 'preparar',
       titulo: 'Preparar MK',
+      subtitulo: 'Scripts para colar no terminal da MK, na ordem.',
+      acoes: [
+        OutlinedButton(onPressed: () => _todos(true), child: const Text('Expandir todos')),
+        OutlinedButton(onPressed: () => _todos(false), child: const Text('Recolher todos')),
+      ],
       body: i == null
           ? Center(
               child: _error == null
@@ -71,7 +88,7 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
               _alteracoes(context, t, i),
               SizedBox(height: t.space4),
               _card(t, 'Desfazer tudo', 'Remove da MK o usuário, o grupo, os certificados e as regras de firewall, e desliga a api-ssl.',
-                  scriptDesfazer, 'copiar-desfazer', 'Comando copiado'),
+                  scriptDesfazer, 'copiar-desfazer', 'Comando copiado', resumo: 'remove tudo o que os scripts criaram'),
             ]),
     );
   }
@@ -98,9 +115,11 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
           child: Text('$n. $s', style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),
         );
     return TradeCard(
+      titulo: 'Nova MK',
+      recolhivel: true,
+      abertoGrupo: _grupo,
+      resumo: [Text('usuário monitor, api-ssl e regras de acesso', style: texto)],
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Nova MK', style: TradeType.heading4.copyWith(color: t.fgPrimary)),
-        SizedBox(height: t.space3),
         passo('1', 'Copie o script e cole no terminal da MK: Winbox (logado como admin) → New Terminal.'),
         passo('2', 'Ele descobre sozinho a versão, a WAN e os IPs. Se algo não bater, para sem alterar nada e diz o motivo.'),
         passo('3', 'Ele mostra o IP do túnel, o IP público e a senha. Cadastre a MK no painel com eles e o usuário monitor.'),
@@ -152,7 +171,8 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
             'ferramenta que use a api-ssl perde o acesso). Não troca a senha do usuário monitor. $avisoColagem',
         scriptLiberarReinicio(ipOrigem: i.ipOrigem!, ipsSede: i.ipsSede),
         'copiar-reinicio',
-        'Script copiado');
+        'Script copiado',
+        resumo: 'permissão de reinício e IPs públicos da sede');
   }
 
   /// Cria o usuário nodebeat-rw; precisa dos mesmos IPs do servidor que o Nova MK.
@@ -173,9 +193,11 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
     }
     final script = scriptLiberarAlteracoes(ipOrigem: i.ipOrigem!, ipsSede: i.ipsSede, senha: _senhaRw);
     return TradeCard(
+      titulo: titulo,
+      recolhivel: true,
+      abertoGrupo: _grupo,
+      resumo: [Text('usuário nodebeat-rw com senha própria', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))],
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(titulo, style: TradeType.heading4.copyWith(color: t.fgPrimary)),
-        SizedBox(height: t.space3),
         Text(
             'Cria o usuário nodebeat-rw, que o NodeBeat usa para alterar dados da MK: liberar portas, trocar o peer do IPsec e remover usuários e chaves de invasores. '
             'O usuário monitor continua só leitura. Depois de colar, preencha a senha em Editar MK → Senha de alterações. '
@@ -202,10 +224,13 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
     );
   }
 
-  Widget _card(TradeTokens t, String titulo, String texto, String comando, String chave, String aviso) => TradeCard(
+  Widget _card(TradeTokens t, String titulo, String texto, String comando, String chave, String aviso, {required String resumo}) =>
+      TradeCard(
+        titulo: titulo,
+        recolhivel: true,
+        abertoGrupo: _grupo,
+        resumo: [Text(resumo, style: TradeType.bodyMd.copyWith(color: t.fgSecondary))],
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(titulo, style: TradeType.heading4.copyWith(color: t.fgPrimary)),
-          SizedBox(height: t.space3),
           Text(texto, style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
           SizedBox(height: t.space3),
           _codigo(t, comando, null),

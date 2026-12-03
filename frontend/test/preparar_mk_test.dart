@@ -15,7 +15,7 @@ http.Response _json(Object o) =>
 
 Future<List<String>> _show(WidgetTester t,
     {Map<String, dynamic> info = const {'ip_origem': '10.9.9.9', 'ips_publicos_sede': ['203.0.113.5']},
-    Brightness b = Brightness.light}) async {
+    Brightness b = Brightness.light, bool abrir = true}) async {
   t.view.physicalSize = const Size(1200, 3000);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -29,12 +29,35 @@ Future<List<String>> _show(WidgetTester t,
   await t.pumpWidget(MaterialApp(theme: tradeTheme(b), home: PrepararMkScreen(api: api)));
   await t.pump();
   await t.pump();
+  if (abrir) {
+    await t.tap(find.text('Expandir todos'));
+    await t.pump();
+  }
   return copiado;
 }
 
 String _script(WidgetTester t) => t.widget<SelectableText>(find.byKey(const Key('script-preparar'))).data!;
 
 void main() {
+  testWidgets('preparar começa tudo fechado e expandir abre todos', (t) async {
+    await _show(t, abrir: false);
+    expect(find.byKey(const Key('script-preparar')), findsNothing);
+    expect(find.byKey(const Key('copiar-desfazer')), findsNothing);
+    await t.tap(find.text('Expandir todos'));
+    await t.pump();
+    expect(find.byKey(const Key('script-preparar')), findsOneWidget);
+    expect(find.byKey(const Key('copiar-desfazer')), findsOneWidget);
+    await t.tap(find.text('Recolher todos'));
+    await t.pump();
+    expect(find.byKey(const Key('script-preparar')), findsNothing);
+    // um aberto à mão, depois "Recolher todos": fecha mesmo assim
+    await t.tap(find.text('Nova MK'));
+    await t.pump();
+    await t.tap(find.text('Recolher todos'));
+    await t.pump();
+    expect(find.byKey(const Key('script-preparar')), findsNothing);
+  });
+
   testWidgets('mostra o script com os IPs do servidor e a senha mostrada na página', (t) async {
     await _show(t);
     final s = _script(t);
@@ -74,6 +97,8 @@ void main() {
   testWidgets('liberar reinício e desfazer têm seus Copiar', (t) async {
     final copiado = await _show(t);
     await t.tap(find.byKey(const Key('copiar-reinicio')));
+    await t.ensureVisible(find.byKey(const Key('copiar-desfazer'))); // tudo aberto passa da altura da tela
+    await t.pump();
     await t.tap(find.byKey(const Key('copiar-desfazer')));
     await t.pump();
     expect(copiado, [scriptLiberarReinicio(ipOrigem: '10.9.9.9', ipsSede: ['203.0.113.5']), scriptDesfazer]);

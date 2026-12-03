@@ -7,6 +7,7 @@ import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
+import '../widgets/grade.dart';
 import '../widgets/shell.dart';
 import '../widgets/inventario.dart';
 
@@ -99,13 +100,23 @@ class _FaixasScreenState extends State<FaixasScreen> {
                   : Text(_error!, style: TradeType.bodyMd.copyWith(color: t.negative)))
           : ListView(padding: margemPagina(context), children: [
               if (d.sobreposicoes.isNotEmpty) ...[_sobreposicoes(t, d), SizedBox(height: t.space4)],
-              TradeCard(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Conferir faixa', style: TradeType.heading4.copyWith(color: t.fgPrimary)),
-                  SizedBox(height: t.space3),
-                  ConferirCampo(label: 'Faixa (ex.: 10.30.0.0/24)', conferir: widget.api.conferirFaixa),
-                ]),
-              ),
+              Grade(minLargura: 220, maxColunas: 4, largos: const {0}, children: [
+                // card de marca: o que mais se usa aqui é conferir uma faixa antes de usar
+                Container(
+                  padding: EdgeInsets.all(t.space6),
+                  decoration: BoxDecoration(color: t.bgBrand, borderRadius: BorderRadius.circular(t.radiusXl)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    eyebrow('Conferir faixa antes de usar', cor: t.fgOnBrand),
+                    SizedBox(height: t.space3),
+                    ConferirCampo(label: 'Faixa (ex.: 10.30.0.0/24)', conferir: widget.api.conferirFaixa),
+                  ]),
+                ),
+                Indicador(rotulo: 'Condomínios', valor: '${d.mks.length}', dica: '${d.mks.where((m) => m.desatualizado).length} desatualizados'),
+                Indicador(
+                    rotulo: 'Redes lidas',
+                    valor: '${d.mks.fold(0, (a, m) => a + m.redes.length)}',
+                    dica: '${d.mks.fold(0, (a, m) => a + m.redes.where((r) => r.tunel).length)} pelo túnel'),
+              ]),
               SizedBox(height: t.space4),
               Row(children: [
                 Expanded(child: Text('Condomínios', style: TradeType.heading4.copyWith(color: t.fgPrimary))),
@@ -117,19 +128,21 @@ class _FaixasScreenState extends State<FaixasScreen> {
                 OutlinedButton(onPressed: _atualizando ? null : _atualizar, child: const Text('Atualizar')),
               ]),
               SizedBox(height: t.space3),
-              for (final m in d.mks) ...[_mk(context, t, m), SizedBox(height: t.space4)],
-              TradeCard(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Sede', style: TradeType.heading4.copyWith(color: t.fgPrimary)),
-                  SizedBox(height: t.space3),
-                  if (d.sede.isEmpty) Text('Redes da sede não cadastradas', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-                  for (final r in d.sede)
-                    Padding(
-                      padding: EdgeInsets.symmetric(vertical: t.space1),
-                      child: Text(r, style: dataStyle(context, TradeType.dataSm)),
-                    ),
-                ]),
-              ),
+              Grade(minLargura: 300, children: [
+                for (final m in d.mks) _mk(context, t, m),
+                TradeCard(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Sede', style: TradeType.heading4.copyWith(color: t.fgPrimary)),
+                    SizedBox(height: t.space3),
+                    if (d.sede.isEmpty) Text('Redes da sede não cadastradas', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
+                    for (final r in d.sede)
+                      Padding(
+                        padding: EdgeInsets.symmetric(vertical: t.space1),
+                        child: Text(r, style: dataStyle(context, TradeType.dataSm)),
+                      ),
+                  ]),
+                ),
+              ]),
             ]),
     );
   }

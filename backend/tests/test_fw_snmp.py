@@ -23,6 +23,9 @@ def falsos(sem=(), tuneis=("198.51.100.7", "198.51.100.8")):
         O["if_tx"]: [(f"{O['if_tx']}.1", 2000), (f"{O['if_tx']}.2", 70)],
         O["sa_peer"]: [(f"{O['sa_peer']}.{i}", p) for i, p in enumerate(tuneis, 1)],
         O["sa_nome"]: [(f"{O['sa_nome']}.{i}", f"Tunel {i}".encode()) for i in range(1, len(tuneis) + 1)],
+        O["arp_mac"]: [(f"{O['arp_mac']}.1.192.168.1.5", bytes.fromhex("00e04cc10a32")),
+                       (f"{O['arp_mac']}.3.10.0.0.9", bytes.fromhex("e0ca3cf2daa7")),
+                       (f"{O['arp_mac']}.1.192.168.1.7", bytes(6))],  # incompleta: ignorada
     }
 
     async def get(ip, community, oid, timeout=2.0):
@@ -40,6 +43,45 @@ async def test_ler_monta_dict():
     assert d["interfaces"] == [{"nome": "X0", "up": True, "rx_bytes": 1000, "tx_bytes": 2000},
                                {"nome": "X1", "up": False, "rx_bytes": 50, "tx_bytes": 70}]
     assert d["tuneis"] == [{"peer": "198.51.100.7", "nome": None}, {"peer": "198.51.100.8", "nome": None}]
+    assert d["arp"] == [{"ip": "192.168.1.5", "mac": "00:e0:4c:c1:0a:32", "if": "1"},
+                        {"ip": "10.0.0.9", "mac": "e0:ca:3c:f2:da:a7", "if": "3"}]
+
+
+A, B = "00:00:00:00:00:0a", "00:00:00:00:00:0b"
+
+
+def _arp(*pares, iface="1"):
+    return [{"ip": ip, "mac": mac, "if": iface} for ip, mac in pares]
+
+
+def test_conflito_ip_mac_vai_e_volta():
+    vistos, c = alertas_fw.conflitos_ip({}, _arp(("192.168.1.9", A)), AGORA)
+    assert c == []
+    vistos, c = alertas_fw.conflitos_ip(vistos, _arp(("192.168.1.9", B)), AGORA + timedelta(minutes=1))
+    assert c == []  # uma troca só: aparelho trocado ou DHCP
+    vistos, c = alertas_fw.conflitos_ip(vistos, _arp(("192.168.1.9", A)), AGORA + timedelta(minutes=2))
+    assert c == [{"ip": "192.168.1.9", "macs": [A, B], "visto_em": (AGORA + timedelta(minutes=2)).isoformat()}]
+
+
+def test_conflito_ip_esquece_depois_de_1h():
+    vistos, _ = alertas_fw.conflitos_ip({}, _arp(("192.168.1.9", A)), AGORA)
+    vistos, _ = alertas_fw.conflitos_ip(vistos, _arp(("192.168.1.9", B)), AGORA + timedelta(minutes=1))
+    vistos, c = alertas_fw.conflitos_ip(vistos, _arp(("192.168.1.9", A)), AGORA + timedelta(minutes=90))
+    assert c == []
+
+
+def test_conflito_ip_duas_interfaces_na_mesma_leitura():
+    arp = _arp(("192.168.1.9", A)) + _arp(("192.168.1.9", B), iface="2")
+    _, c = alertas_fw.conflitos_ip({}, arp, AGORA)
+    assert [x["ip"] for x in c] == ["192.168.1.9"]
+
+
+def test_alerta_conflito_uma_vez_a_cada_6h():
+    c = [{"ip": "192.168.1.9", "macs": [A, B], "visto_em": AGORA.isoformat()}]
+    novos = alertas_fw.alertar_conflitos(c, AGORA)
+    assert [(a["tipo"], a["ip_interno"]) for a in novos] == [("conflito_ip", "192.168.1.9")]
+    assert A in novos[0]["detalhe"] and B in novos[0]["detalhe"]
+    assert alertas_fw.alertar_conflitos(c, AGORA + timedelta(hours=1), {novos[0]["chave"]: AGORA}) == []
 
 
 def _amostra(em, rx, tx=0, cpu=10, conexoes=100):
@@ -109,6 +151,22 @@ async def test_run_fw_snmp_grava_amostra_e_tunel(db):
     await run_fw_snmp(db, r, SET, agora + timedelta(minutes=1), ler=ler)
     assert await db.fw_amostras.count_documents({"fw_id": fw}) == 2
     assert await db.alertas_fw.count_documents({"tipo": "tunel_caiu", "ip_externo": "198.51.100.7"}) == 1
+
+
+async def test_run_fw_snmp_conflito_de_ip(db):
+    from nodebeat.worker import run_fw_snmp
+    r = fakeredis.FakeAsyncRedis(decode_responses=True)
+    fw = await store.inserir_firewall(db, {"nome": "fw", "ip": "192.168.88.1",
+                                           "community_cifrada": crypto.encrypt("seg", KEY)})
+
+    async def ler(ip, community):
+        return {"cpu": 30, "ram": 50, "conexoes": 900, "conexoes_max": 1000, "interfaces": [], "tuneis": [],
+                "arp": _arp(("192.168.1.9", ler.mac))}
+    for i, ler.mac in enumerate((A, B, A, B)):
+        await run_fw_snmp(db, r, SET, AGORA + timedelta(minutes=i), ler=ler)
+    assert await db.alertas_fw.count_documents({"fw_id": fw, "tipo": "conflito_ip", "ip_interno": "192.168.1.9"}) == 1
+    import json
+    assert [c["ip"] for c in json.loads(await r.get(f"fw:conflitos:{fw}"))] == ["192.168.1.9"]
 
 
 async def test_run_fw_snmp_falha_nao_levanta(db):

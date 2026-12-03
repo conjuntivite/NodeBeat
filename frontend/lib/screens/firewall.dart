@@ -23,7 +23,7 @@ const rotuloAlertaFw = {
   'firewall_mudo': 'Firewall mudo', 'aparelho_novo': 'Aparelho novo', 'tunel_caiu': 'Túnel caiu',
   'vpn_login_estranho': 'Login VPN suspeito', 'wan_caiu': 'Link caiu', 'ip_publico_mudou': 'IP público mudou',
   'failover': 'Failover', 'cpu_alta': 'CPU alta', 'conexoes_surto': 'Surto de conexões',
-  'licenca_vencendo': 'Licença vencendo',
+  'licenca_vencendo': 'Licença vencendo', 'conflito_ip': 'Conflito de IP',
 };
 
 const _passos = [
@@ -186,6 +186,7 @@ class _FirewallTabState extends State<FirewallTab> {
                   ]),
           ),
           _Saude(saude: _saude, vpn: _vpn),
+          _Conflitos(conflitos: _saude?.conflitosIp, aparelhos: _aparelhos),
           _Licencas(fw: fw),
           _Aparelhos(
             aparelhos: _aparelhos,
@@ -265,6 +266,47 @@ class _LinhaAlerta extends StatelessWidget {
         SizedBox(width: t.space3),
         TextButton(onPressed: aoVer, child: const Text('Visto')),
       ]),
+    );
+  }
+}
+
+/// IPs disputados por mais de um aparelho (tabela ARP do SonicWall pelo SNMP).
+class _Conflitos extends StatelessWidget {
+  const _Conflitos({required this.conflitos, required this.aparelhos});
+  final List<({String ip, List<String> macs, String vistoEm})>? conflitos;
+  final List<Aparelho> aparelhos;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tokensOf(context);
+    final c = conflitos;
+    final nomes = {for (final a in aparelhos) a.mac.toLowerCase(): a.apelido ?? a.fabricante};
+    String mac(String m) => [m, ?nomes[m.toLowerCase()]].join(' · ');
+    return TradeCard(
+      titulo: 'IPs em conflito',
+      recolhivel: true,
+      resumo: [
+        Selo(c == null ? 'sem leitura' : (c.isEmpty ? 'nenhum' : '${c.length} IP${c.length > 1 ? 's' : ''}'),
+            c == null ? t.fgSecondary : (c.isEmpty ? t.positive : t.negative)),
+      ],
+      child: c == null || c.isEmpty
+          ? Text(c == null ? 'O SNMP do SonicWall ainda não respondeu.' : 'Nenhum IP disputado por dois aparelhos na última hora.',
+              style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final x in c)
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: t.space2),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    SizedBox(width: 140, child: Text(x.ip, style: dataStyle(context, TradeType.dataSm).copyWith(color: t.fgPrimary))),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        for (final m in x.macs) Text(mac(m), style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
+                      ]),
+                    ),
+                    Text('há ${relativo(x.vistoEm)}', style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
+                  ]),
+                ),
+            ]),
     );
   }
 }

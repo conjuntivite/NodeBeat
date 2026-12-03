@@ -14,6 +14,8 @@ OIDS = {
     "if_rx": "1.3.6.1.2.1.31.1.1.1.6", "if_tx": "1.3.6.1.2.1.31.1.1.1.10",
     # tabela de SAs (sonicSAStatEntry): coluna 2 = peer, coluna 14 = nome da política
     "sa_peer": f"{_SONIC}.2.1.1.1.2", "sa_nome": f"{_SONIC}.2.1.1.1.14",
+    # tabela ARP (ipNetToMediaPhysAddress, índice ifIndex.IP); conferida no SonicWall da sede em 03/12/2026
+    "arp_mac": "1.3.6.1.2.1.4.22.1.2",
 }
 
 
@@ -29,10 +31,13 @@ async def ler(ip: str, community: str, get=snmp.get, walk=snmp.walk) -> dict:
     """OID sem resposta vira None (ou lista vazia); timeout levanta SnmpErro para o worker marcar o SNMP como fora."""
     d: dict = {k: await get(ip, community, OIDS[k]) for k in ("cpu", "ram", "conexoes", "conexoes_max")}
     t = {k: _por_indice(await walk(ip, community, OIDS[k]), OIDS[k])
-         for k in ("if_nome", "if_status", "if_rx", "if_tx", "sa_peer", "sa_nome")}
+         for k in ("if_nome", "if_status", "if_rx", "if_tx", "sa_peer", "sa_nome", "arp_mac")}
     d["interfaces"] = [{"nome": _texto(nome), "up": t["if_status"].get(i) == 1,
                         "rx_bytes": t["if_rx"].get(i), "tx_bytes": t["if_tx"].get(i)}
                        for i, nome in t["if_nome"].items()]
+    d["arp"] = [{"ip": i.split(".", 1)[1], "mac": mac.hex(":"), "if": i.split(".", 1)[0]}
+                for i, mac in t["arp_mac"].items()
+                if isinstance(mac, bytes) and len(mac) == 6 and any(mac) and "." in i]  # MAC zerado = entrada incompleta
     d["tuneis"] = [{"peer": _texto(peer), "nome": _texto(t["sa_nome"].get(i))} for i, peer in t["sa_peer"].items()]
     return d
 

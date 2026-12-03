@@ -40,6 +40,9 @@ final _saude = {
     {'nome': 'X1', 'up': true, 'serie': [{'em': _ha(const Duration(minutes: 1)), 'rx_bps': 8000000.0, 'tx_bps': 1000000.0}]},
   ],
   'tuneis': [{'peer': '198.51.100.7', 'nome': 'Filial'}],
+  'conflitos_ip': [
+    {'ip': '192.168.88.77', 'macs': ['00:00:00:00:00:0a', 'aa:bb:cc:01:02:03'], 'visto_em': _ha(const Duration(minutes: 1))},
+  ],
 };
 
 Future<List<http.Request>> _show(WidgetTester t, {List<Map<String, dynamic>>? fws, Brightness tema = Brightness.light, bool abrir = true}) async {
@@ -123,6 +126,20 @@ void main() {
     await t.tap(find.byKey(const Key('recolher-Alertas abertos')));
     await t.pump();
     expect(find.text('Visto'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('IPs em conflito: resumo no cabeçalho e MACs com o nome do aparelho', (t) async {
+    await _show(t, abrir: false);
+    expect(find.text('IPs em conflito'), findsOneWidget);
+    expect(find.text('1 IP'), findsOneWidget);
+    await t.ensureVisible(find.byKey(const Key('recolher-IPs em conflito')));
+    await t.pump();
+    await t.tap(find.byKey(const Key('recolher-IPs em conflito')));
+    await t.pump();
+    expect(find.text('192.168.88.77'), findsOneWidget);
+    expect(find.textContaining('00:00:00:00:00:0a'), findsOneWidget);
+    expect(find.textContaining('aa:bb:cc:01:02:03 · Hikvision'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

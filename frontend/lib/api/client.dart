@@ -183,12 +183,19 @@ class SaudeFw {
       : atual = j['atual'] as Map<String, dynamic>?,
         serie = [for (final p in j['serie'] ?? const []) Map<String, dynamic>.from(p)],
         interfaces = [for (final i in j['interfaces'] ?? const []) Map<String, dynamic>.from(i)],
-        tuneis = [for (final x in j['tuneis'] ?? const []) (peer: '${x['peer']}', nome: x['nome'] as String?)];
+        tuneis = [for (final x in j['tuneis'] ?? const []) (peer: '${x['peer']}', nome: x['nome'] as String?)],
+        conflitosIp = [
+          for (final x in j['conflitos_ip'] ?? const [])
+            (ip: '${x['ip']}', macs: [for (final m in x['macs'] ?? const []) '$m'], vistoEm: '${x['visto_em']}'),
+        ];
 
   /// {em, cpu, ram, conexoes, conexoes_max}; campo null = o SonicWall não respondeu esse OID.
   final Map<String, dynamic>? atual;
   final List<Map<String, dynamic>> serie, interfaces;
   final List<({String peer, String? nome})> tuneis;
+
+  /// IP que alternou entre MACs na tabela ARP do SonicWall na última hora.
+  final List<({String ip, List<String> macs, String vistoEm})> conflitosIp;
 }
 
 class UsuarioVpn {

@@ -16,8 +16,9 @@ REGRAS: dict[str, timedelta | None] = {
     "tunel_caiu": timedelta(minutes=30), "vpn_login_estranho": timedelta(0), "wan_caiu": timedelta(minutes=10),
     "ip_publico_mudou": timedelta(0), "failover": timedelta(minutes=10),
     "cpu_alta": timedelta(hours=1), "conexoes_surto": timedelta(hours=6),
-    "licenca_vencendo": timedelta(days=7),
+    "licenca_vencendo": timedelta(days=7), "conflito_ip": timedelta(hours=6),
 }
+CONFLITO_JANELA = timedelta(hours=1)
 LICENCA_DIAS = 30
 MUDO = timedelta(minutes=30)
 CPU_ALTA, CPU_JANELA = 90, timedelta(minutes=10)
@@ -143,4 +144,35 @@ def licencas_vencendo(licencas: list[dict], agora: datetime, ultimos: dict[str, 
             quando = f"vence em {dias} dias ({vence:%d/%m/%Y})" if dias >= 0 else f"venceu em {vence:%d/%m/%Y}"
             alerta("licenca_vencendo", f"Licença {lic['servico']} do SonicWall {quando}",
                    k=chave("licenca_vencendo", lic["servico"]))
+    return alerta.out
+
+
+def conflitos_ip(vistos: dict[str, list[list[str]]], arp: list[dict], agora: datetime) -> tuple[dict, list[dict]]:
+    """Conflito de IP pela tabela ARP: o IP voltou a um MAC que já teve na última hora (A -> B -> A), ou aparece
+    com 2 MACs na mesma leitura. Uma troca só (aparelho trocado, DHCP) não é conflito.
+    vistos: IP -> trocas [[mac, iso], ...] (guardado entre leituras); devolve (vistos novos, conflitos de agora)."""
+    corte = (agora - CONFLITO_JANELA).isoformat()
+    por_ip: dict[str, set[str]] = {}
+    for e in arp:
+        por_ip.setdefault(e["ip"], set()).add(e["mac"])
+    novos: dict[str, list[list[str]]] = {}
+    conflitos = []
+    for ip in sorted(set(vistos) | set(por_ip)):
+        trocas = list(vistos.get(ip, []))
+        for mac in sorted(por_ip.get(ip, ())):
+            if not trocas or trocas[-1][0] != mac:
+                trocas.append([mac, agora.isoformat()])
+        trocas = [t for t in trocas[:-1] if t[1] >= corte] + trocas[-1:]  # a última fica: é o MAC atual
+        if trocas[-1][1] >= corte:
+            novos[ip] = trocas
+        seq = [t[0] for t in trocas]
+        if len(por_ip.get(ip, ())) > 1 or len(seq) > len(set(seq)):
+            conflitos.append({"ip": ip, "macs": sorted(set(seq) | por_ip.get(ip, set())), "visto_em": agora.isoformat()})
+    return novos, conflitos
+
+
+def alertar_conflitos(conflitos: list[dict], agora: datetime, ultimos: dict[str, datetime] | None = None) -> list[dict]:
+    alerta = _Coletor(ultimos or {}, agora)
+    for c in conflitos:
+        alerta("conflito_ip", f"Conflito de IP: {c['ip']} usado por {' e '.join(c['macs'])}", c["ip"])
     return alerta.out

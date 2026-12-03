@@ -1409,7 +1409,8 @@ def create_app(db, r, settings) -> FastAPI:
                           for a in amostras],
                 "interfaces": [i | {"serie": [p | {"em": iso(p["em"])} for p in i["serie"]]}
                                for i in fw_snmp.banda(amostras)],
-                "tuneis": json.loads(bruto) if bruto else []}
+                "tuneis": json.loads(bruto) if bruto else [],
+                "conflitos_ip": json.loads(await r.get(f"fw:conflitos:{id}") or "[]")}
 
     @mks.get("/firewalls/{id}/vpn")
     async def vpn_fw(id: str) -> list[dict]:
@@ -1422,7 +1423,7 @@ def create_app(db, r, settings) -> FastAPI:
         await _fw(id)
         await store.apagar_firewall(db, id)
         await store.apagar_dados_fw(db, id)  # senão os alertas órfãos deixam o contador da barra aceso
-        await r.delete(*(f"fw:{k}:{id}" for k in ("snmp", "api", "vpn", "tuneis", "visto", "c7d")))
+        await r.delete(*(f"fw:{k}:{id}" for k in ("snmp", "api", "vpn", "tuneis", "visto", "c7d", "arp", "conflitos")))
         return Response(status_code=204)
 
     app.include_router(mks)

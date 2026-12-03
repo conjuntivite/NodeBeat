@@ -145,12 +145,15 @@ async def test_saude(client, db, r):
                                          "ram": 40, "conexoes": 500, "conexoes_max": 1000,
                                          "interfaces": [{"nome": "X1", "up": True, "rx_bytes": rx, "tx_bytes": 0}]})
     await r.set(f"fw:tuneis:{id}", _json.dumps([{"peer": "198.51.100.7", "nome": "Filial"}]))
+    conflito = {"ip": "192.168.1.9", "macs": ["00:00:00:00:00:0a", "00:00:00:00:00:0b"], "visto_em": agora.isoformat()}
+    await r.set(f"fw:conflitos:{id}", _json.dumps([conflito]))
     s = (await client.get(f"/api/firewalls/{id}/saude?horas=24")).json()
     assert s["atual"]["cpu"] == 21 and len(s["serie"]) == 2
     assert s["interfaces"][0]["nome"] == "X1" and s["interfaces"][0]["serie"][0]["rx_bps"] == 8000.0
     assert s["tuneis"] == [{"peer": "198.51.100.7", "nome": "Filial"}]
+    assert s["conflitos_ip"] == [conflito]
     vazio = (await client.get(f"/api/firewalls/{await _novo(client, ip='192.168.88.9')}/saude")).json()
-    assert vazio == {"atual": None, "serie": [], "interfaces": [], "tuneis": []}
+    assert vazio == {"atual": None, "serie": [], "interfaces": [], "tuneis": [], "conflitos_ip": []}
 
 
 async def test_get_nunca_devolve_senha_api(client, db, r):

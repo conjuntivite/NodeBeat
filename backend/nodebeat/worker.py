@@ -623,6 +623,12 @@ async def _snmp_de_um_fw(db, r, settings: Settings, fw: dict, now: datetime, ler
     novos = alertas_fw.avaliar_saude(recentes, now, historico=historico,
                                      ultimos=await store.ultimos_alertas_fw(db, fw_id), tuneis_antes=antes,
                                      tuneis_agora=[t["peer"] for t in d.get("tuneis") or []])
+    if "arp" in d:  # SNMP sem a tabela ARP: mantém o último estado
+        bruto = await r.get(f"fw:arp:{fw_id}")
+        vistos, conflitos = alertas_fw.conflitos_ip(json.loads(bruto) if bruto else {}, d["arp"], now)
+        await r.set(f"fw:arp:{fw_id}", json.dumps(vistos))
+        await r.set(f"fw:conflitos:{fw_id}", json.dumps(conflitos))
+        novos += alertas_fw.alertar_conflitos(conflitos, now, await store.ultimos_alertas_fw(db, fw_id))
     await store.inserir_alertas_fw(db, fw_id, novos, now)
 
 

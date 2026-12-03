@@ -44,6 +44,13 @@ def test_fabricante():
     assert aparelhos.fabricante("02:00:00:00:00:01") is None
 
 
+def test_fabricante_bloco_menor_da_ieee():
+    # 18:a5:9c é da própria IEEE (MA-L) e foi revendido em blocos MA-M: o 7º dígito diz o dono
+    assert aparelhos.fabricante("18:a5:9c:bf:70:3c").startswith("CAL-COMP")
+    assert aparelhos.fabricante("18:a5:9c:00:00:01") == "Omwave"
+    assert "Hikvision" in aparelhos.fabricante("24:0f:9b:60:4f:9d")
+
+
 async def test_ip_reaproveitado(db):
     fw = await _fw(db)
     await store.registrar_aparelhos(db, fw, [("192.168.88.52", MAC1)], T0)

@@ -30,4 +30,6 @@ def _tabela() -> dict[str, str]:
 
 
 def fabricante(mac: str) -> str | None:
-    return _tabela().get(mac.replace(":", "")[:6].upper())
+    """Prefixo mais longo primeiro: MA-S (9 hex), MA-M (7), MA-L (6); blocos menores são revendidos pela IEEE."""
+    hexa, tabela = mac.replace(":", "").upper(), _tabela()
+    return next((f for n in (9, 7, 6) if (f := tabela.get(hexa[:n]))), None)

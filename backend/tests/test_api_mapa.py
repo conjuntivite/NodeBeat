@@ -43,6 +43,7 @@ async def test_mapa_aparelho_offline(client, db, r):
     porta = body["portas"][0]
     assert porta["nome"] == "ether2" and porta["link"] == "up"
     assert porta["aparelhos"][0]["estado"] == "offline" and porta["problema"] is True
+    assert (porta["aparelhos"][0]["tipo"], porta["aparelhos"][0]["tipo_provavel"]) == ("Câmera", False)
     vazio = (await client.get(f"/api/mks/{id}/mapa", params={"q": "zzz"})).json()
     assert vazio["portas"] == []
     assert (await client.get(f"/api/mks/{id}/mapa", params={"q": "x" * 101})).status_code == 422

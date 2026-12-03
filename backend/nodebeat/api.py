@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -1376,11 +1376,15 @@ def create_app(db, r, settings) -> FastAPI:
         desde = datetime.now(UTC) - timedelta(hours=24)
         n = Counter([d.get("interno_ip") async for d in db.eventos_fw.find(
             {"fw_id": id, "recebido_em": {"$gte": desde}}, {"interno_ip": 1})])
-        return [{"mac": a["mac"], "ip": a.get("ip"), "fabricante": a.get("fabricante"), "apelido": a.get("apelido"),
-                 "nome": a.get("apelido") or f"{a.get('fabricante') or 'Aparelho'} · {a.get('ip') or a['mac']}",
-                 "visto_primeiro": a["visto_primeiro"].isoformat(), "visto_ultimo": a["visto_ultimo"].isoformat(),
-                 "eventos_24h": n[a["ip"]] if a.get("ip") else 0}
-                for a in await store.listar_aparelhos(db, id)]
+        out = []
+        for a in await store.listar_aparelhos(db, id):
+            tipo, provavel = tipos.tipo_aparelho(a["mac"], a.get("fabricante"))
+            out.append({"mac": a["mac"], "ip": a.get("ip"), "fabricante": a.get("fabricante"), "apelido": a.get("apelido"),
+                        "nome": a.get("apelido") or f"{a.get('fabricante') or tipo or 'Aparelho'} · {a.get('ip') or a['mac']}",
+                        "tipo": tipo, "tipo_provavel": provavel,
+                        "visto_primeiro": a["visto_primeiro"].isoformat(), "visto_ultimo": a["visto_ultimo"].isoformat(),
+                        "eventos_24h": n[a["ip"]] if a.get("ip") else 0})
+        return out
 
     @mks.put("/firewalls/{id}/aparelhos/{mac}", status_code=204)
     async def apelidar_fw(id: str, mac: str, body: ApelidoIn) -> Response:

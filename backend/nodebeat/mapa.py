@@ -162,7 +162,11 @@ def _aparelho_saida(ap: dict, estados: dict, mk_no_ar: bool, redes: list[str], a
     antigo = agora is not None and visto is not None and agora - visto > timedelta(days=inventario.DIAS_EM_USO)
     estado = "nao_vigiado" if antigo else estado_de(vig, _em_tunel(ap["ip"], redes), mk_no_ar, est)
     manual = ap.get("e_switch_manual")
+    from .aparelhos import fabricante as fabricante_ieee  # aqui dentro: aparelhos importa mapa
+    from .tipos import tipo_aparelho
+    tipo, provavel = tipo_aparelho(ap.get("mac"), fabricante_ieee(ap["mac"]) if norm_mac(ap.get("mac")) else None)
     return {
+        "tipo": tipo, "tipo_provavel": provavel,
         "ip": ap["ip"], "mac": ap.get("mac"), "fabricante": ap.get("fabricante", ""),
         "nome": ap.get("apelido") or ap.get("identidade") or ap.get("host_name") or "",
         "apelido": ap.get("apelido"), "vigiado": vig,

@@ -138,3 +138,33 @@ async def test_sessao_usa_a_porta_da_gerencia():
     async with httpx.AsyncClient(transport=httpx.MockTransport(h)) as c:
         await sonicos_api.consultar("192.168.1.1", "nodebeat", "x", c, lambda s: s.versao(), porta=10075)
     assert urls and all(u.startswith("https://192.168.1.1:10075/api/sonicos/") for u in urls)
+
+
+REGRAS = {"access_rules": [
+    {"ipv4": {"name": "My Rule", "from": "WAN", "to": "LAN", "source": {"address": {"host": "198.51.100.9"}}}},
+    {"ipv4": {"name": "RECPÇÃO DE ALARMES", "from": "WAN", "source": {"address": {"any": True}}}},
+    {"ipv4": {"name": "Saída", "from": "LAN", "source": {"address": {"any": True}}}},
+]}
+
+
+def test_regras_entrada_traduz():
+    assert sonicos_api.regras_entrada(REGRAS) == [{"nome": "My Rule", "origens": ["198.51.100.9"]},
+                                                  {"nome": "RECPÇÃO DE ALARMES", "origens": None}]
+
+
+def test_regras_entrada_formatos_estranhos():
+    assert sonicos_api.regras_entrada({}) == [] and sonicos_api.regras_entrada([]) == []
+    assert sonicos_api.regras_entrada({"access_rules": [
+        {"ipv4": {"name": "Sem origem", "from": "WAN"}},
+        {"ipv4": {"name": "Objeto", "from": "WAN", "source": {"address": {"name": "Parceiros"}}}},
+        {"ipv4": {"name": "Grupo", "from": "WAN", "source": {"address": {"group": "Clientes VPN"}}}},
+        "lixo", {"ipv4": None},
+    ]}) == [{"nome": "Objeto", "origens": ["Parceiros"]}, {"nome": "Grupo", "origens": ["Clientes VPN"]}]
+
+
+async def test_sessao_regras_entrada():
+    chamadas = []
+    extra = {("GET", A["regras"]): httpx.Response(200, json=REGRAS)}
+    async with httpx.AsyncClient(transport=base(chamadas, extra)) as c:
+        s = sonicos_api.Sessao("192.168.88.1", "nodebeat", "x", c)
+        assert [x["nome"] for x in await s.regras_entrada()] == ["My Rule", "RECPÇÃO DE ALARMES"]

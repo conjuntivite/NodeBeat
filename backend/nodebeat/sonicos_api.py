@@ -15,6 +15,8 @@ CAMINHOS = {
     "versao": "/api/sonicos/version",
     "licencas": "/api/sonicos/reporting/licenses",
     "usuarios_vpn": "/api/sonicos/reporting/ssl-vpn/sessions",
+    # shortcut: caminho e formato pela documentação do SonicOS 7; conferir quando o login da API funcionar
+    "regras": "/api/sonicos/access-rules/ipv4",
 }
 
 
@@ -87,11 +89,32 @@ class Sessao:
                  "vence_em": _data(_campo(x, "expiration", "expires", "expiration_date"))}
                 for x in _lista(await self._json("licencas"))]
 
+    async def regras_entrada(self) -> list[dict]:
+        return regras_entrada(await self._json("regras"))
+
     async def usuarios_vpn(self) -> list[dict]:
         return [{"usuario": _campo(x, "user_name", "username", "user", "name"),
                  "ip": _campo(x, "client_ip", "remote_ip", "ip"),
                  "desde": _campo(x, "login_time", "logged_in", "start_time")}
                 for x in _lista(await self._json("usuarios_vpn"))]
+
+
+def regras_entrada(dados) -> list[dict]:
+    """Regras de acesso vindas da WAN: [{nome, origens}]; origens None = qualquer origem.
+    Regra sem origem legível fica de fora (melhor "—" na tela do que "qualquer" errado)."""
+    out = []
+    for item in _lista(dados):
+        r = item.get("ipv4") if isinstance(item.get("ipv4"), dict) else None
+        if not r or r.get("from") != "WAN" or not r.get("name"):
+            continue
+        end = (r.get("source") or {}).get("address") if isinstance(r.get("source"), dict) else None
+        if not isinstance(end, dict):
+            continue
+        if end.get("any"):
+            out.append({"nome": str(r["name"]), "origens": None})
+        elif (v := _campo(end, "host", "name", "group")) is not None:
+            out.append({"nome": str(r["name"]), "origens": [str(v)]})
+    return out
 
 
 async def consultar(ip: str, usuario: str, senha: str, client: httpx.AsyncClient,

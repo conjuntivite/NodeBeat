@@ -268,3 +268,15 @@ async def test_apagar_fw_apaga_entradas(client, db):
     await db.entradas_fw.insert_one(_ent(fw, 9009, "conectou", "8.8.4.4", 1))
     assert (await client.delete(f"/api/firewalls/{fw}")).status_code == 204
     assert await db.entradas_fw.count_documents({}) == 0
+
+
+async def test_portas_liberado_para(client, db):
+    from bson import ObjectId
+    fw = await _novo(client)
+    await db.entradas_fw.insert_many([_ent(fw, 8811, "conectou", "8.8.4.4", 1, regra="My Rule"),
+                                      _ent(fw, 9009, "conectou", "8.8.4.4", 1),
+                                      _ent(fw, 3000, "conectou", "8.8.4.4", 1, regra="Sem leitura")])
+    await db.firewalls.update_one({"_id": ObjectId(fw)}, {"$set": {"regras_entrada": [
+        {"nome": "My Rule", "origens": ["198.51.100.9"]}, {"nome": "RECPÇÃO DE ALARMES", "origens": None}]}})
+    lib = {p["porta"]: p["liberado_para"] for p in (await client.get(f"/api/firewalls/{fw}/portas")).json()["portas"]}
+    assert lib == {8811: ["198.51.100.9"], 9009: ["qualquer"], 3000: None}

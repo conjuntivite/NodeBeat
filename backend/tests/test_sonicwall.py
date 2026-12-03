@@ -137,3 +137,43 @@ def test_ataque_ignora_ruido_origem_privada_e_lixo():
         assert sonicwall.ataque(_real(m)) is None
     assert sonicwall.ataque(_real(1198).replace(b"src=179.238.105.246", b"src=192.168.88.50")) is None
     assert sonicwall.ataque(b"\xff\x00 m=1198 src=lixo:1") is None
+
+
+# entradas da WAN (amostra real de 03/12/2026; IPs públicos de destino trocados por IPs de documentação)
+FECHOU_OK = ('<134>  id=firewall sn=X time="2026-12-03 14:00:49" fw=203.0.113.150 pri=6 c=1024 gcat=6 m=537 '
+             'msg="Connection Closed" src=179.238.105.35:4039:X1 srcZone=WAN natSrc=179.238.105.35:4039 '
+             'dstMac=ec:eb:b8:98:5c:1c dst=192.168.1.104:9009:X0 dstZone=LAN natDst=203.0.113.150:9009 '
+             'proto=tcp/9009 sent=277 rcvd=184 spkt=6 rpkt=4 cdur=3066 rule="RECPÇÃO DE ALARMES" n=1 fw_action="NA"').encode()
+FECHOU_SEM = ('<134>  id=firewall m=537 msg="Connection Closed" src=179.238.105.246:21569:X2-V200 srcZone=WAN '
+              'dst=192.168.1.104:2039:X0 dstZone=LAN natDst=203.0.113.123:2039 proto=tcp/2039 sent=44 spkt=1 '
+              'rule="RECPÇÃO DE ALARMES" fw_action="NA"').encode()
+GEO = ('<129>  id=firewall m=1198 src=179.238.105.246:21569:X2-V200 srcZone=WAN dst=192.168.1.104:2039:X0 '
+       'dstZone=LAN natDst=203.0.113.123:2039 proto=tcp/2039 rcvd=44 rule="RECPÇÃO DE ALARMES_256" '
+       'msg="Initiator from country blocked: Initiator IP:179.238.105.246 Country Name:Chile" fw_action="drop"').encode()
+BOTNET_FW = ('<129>  id=firewall m=1200 src=77.91.71.30:32012:X2-V200 srcZone=WAN dst=203.0.113.123:4433:X2-V200 '
+             'dstZone=WAN proto=tcp/4433 rcvd=60 rule="Default Access Rule_271" fw_action="drop"').encode()
+
+def test_entrada_conectou():
+    e = sonicwall.entrada(FECHOU_OK)
+    assert e == {"proto": "tcp", "porta": 9009, "ip_publico": "203.0.113.150", "ip_interno": "192.168.1.104",
+                 "porta_interna": 9009, "ip_externo": "179.238.105.35", "src_porta": 4039,
+                 "regra": "RECPÇÃO DE ALARMES", "resultado": "conectou", "bytes": 461}
+
+
+def test_entrada_sem_resposta_e_bloqueio():
+    assert sonicwall.entrada(FECHOU_SEM)["resultado"] == "sem_resposta"
+    g = sonicwall.entrada(GEO)
+    assert (g["resultado"], g["regra"], g["porta"], g["bytes"]) == ("bloqueado", "RECPÇÃO DE ALARMES", 2039, 44)
+
+
+def test_entrada_para_o_proprio_firewall():
+    b = sonicwall.entrada(BOTNET_FW)
+    assert (b["ip_publico"], b["ip_interno"], b["porta"]) == ("203.0.113.123", "203.0.113.123", 4433)
+
+
+def test_entrada_ignora_o_resto():
+    assert sonicwall.entrada(FECHOU_OK.replace(b"srcZone=WAN", b"srcZone=LAN")) is None
+    assert sonicwall.entrada(FECHOU_OK.replace(b"m=537", b"m=98")) is None
+    assert sonicwall.entrada(FECHOU_OK.replace(b"179.238.105.35", b"10.0.0.5")) is None  # origem privada
+    assert sonicwall.entrada(b"") is None
+    assert sonicwall.entrada(b"\xff m=537 srcZone=WAN proto=lixo src=::: dst=") is None

@@ -120,3 +120,34 @@ def evento(dado: bytes, fw_id: str, recebido_em: datetime, redes: list[str], cap
             "estado": _estado(campos.get("msg", "")) if tipo in ("vpn_tunel", "wan") else None,
             "motivo": (campos.get("msg") or None) if tipo in ("vpn_tunel", "wan") else None,
             "bruto": dado[:MAX_LINHA].decode(errors="replace") if captura else None}
+
+
+# Entradas pela internet (srcZone=WAN): 537 = conexão fechada (com totais), 1198/1200 = bloqueio GEO-IP/BOTNET.
+ENTRADA = frozenset({537, 1198, 1200})
+_SUFIXO_REGRA = re.compile(r"_\d+$")  # nos bloqueios o SonicWall põe o id da regra: "RECEPÇÃO_256"
+
+
+def entrada(dado: bytes) -> dict | None:
+    """Uma linha de entrada da WAN traduzida; None para o resto (o filtro em bytes vem antes do parse)."""
+    m = codigo(dado)
+    if m not in ENTRADA or b"srcZone=WAN" not in dado[:MAX_LINHA]:
+        return None
+    c = parse(dado)
+    ip_ext, src_porta, _ = endereco(c.get("src"))
+    ip_int, porta_int, _ = endereco(c.get("dst"))
+    ip_pub, porta, _ = endereco(c.get("natDst")) if c.get("natDst") else (ip_int, porta_int, None)
+    try:
+        if not (ip_ext and ip_int and ip_pub and porta) or not ipaddress.ip_address(ip_ext).is_global:
+            return None
+        ipaddress.ip_address(ip_int), ipaddress.ip_address(ip_pub)
+    except ValueError:
+        return None
+    if m == 537:
+        resultado = "conectou" if (_int(c.get("rpkt")) or 0) > 0 else "sem_resposta"
+    else:
+        resultado = "bloqueado"
+    regra = c.get("rule")
+    return {"proto": (c.get("proto") or "").split("/")[0] or "?", "porta": porta, "ip_publico": ip_pub,
+            "ip_interno": ip_int, "porta_interna": porta_int, "ip_externo": ip_ext, "src_porta": src_porta,
+            "regra": _SUFIXO_REGRA.sub("", regra) if regra else None, "resultado": resultado,
+            "bytes": (_int(c.get("sent")) or 0) + (_int(c.get("rcvd")) or 0)}

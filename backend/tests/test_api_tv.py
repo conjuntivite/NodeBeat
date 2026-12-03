@@ -98,3 +98,49 @@ async def test_tv_ataques_cursor_antigo_limitado(anon, client, db):
     await db.eventos.insert_many([velho, novo])
     j = (await anon.get("/api/tv/ataques", params={"desde": "0" * 24})).json()
     assert [a["ip"] for a in j["ataques"]] == ["203.0.113.2"]
+
+
+T1 = datetime(2026, 12, 2, 17, tzinfo=UTC)
+
+
+def test_ataques_sonicwall_campos_e_juntar():
+    docs = [{"ip": "77.91.71.30", "tipo": "botnet", "n": 2, "quando": T1},
+            {"ip": "77.91.71.30", "tipo": "botnet", "n": 3, "quando": T1 + timedelta(seconds=10)},
+            {"ip": "179.238.105.246", "tipo": "geoip", "n": 1, "quando": T1 - timedelta(seconds=10)}]
+    a, b = tv.ataques_sonicwall(docs, pais_de=lambda ip: None)
+    assert set(b) == set(tv.CAMPOS_ATAQUE) and b["n"] == 5 and b["mk_nome"] == "Sede" and b["via"] == "botnet"
+    assert b["sucesso"] is False and b["quando"] == (T1 + timedelta(seconds=10)).isoformat()
+    assert a["ip"] == "179.238.105.246"  # mais antigo primeiro
+
+
+def test_tops_sonicwall_mesmas_chaves_da_tv():
+    assert set(tv.tops_sonicwall([], pais_de=lambda ip: None)) == set(tv.tops_publicos(None))
+    t = tv.tops_sonicwall([{"ip": "77.91.71.30", "tipo": "botnet", "n": 4},
+                           {"ip": "179.238.105.246", "tipo": "geoip", "n": 6}], pais_de=lambda ip: None)
+    assert t["total"] == 10 and t["top_ips"][0] == {"ip": "179.238.105.246", "n": 6, "pais": None,
+                                                    "pais_nome": "Desconhecido"}
+    assert t["por_via"] == {"geoip": 6, "botnet": 4} and t["por_mk"] == [{"nome": "Sede", "n": 10}]
+    assert t["top_paises"] == [{"pais": None, "pais_nome": "Desconhecido", "n": 10}]
+
+
+def _sw(ip, n=1, quando=None):
+    return {"ip": ip, "tipo": "geoip", "n": n, "quando": quando or datetime.now(UTC)}
+
+
+async def test_tv_sonicwall_ataques_publico_e_cursor(anon, db):
+    await db.ataques_sonicwall.insert_one(_sw("179.238.105.246"))
+    j = (await anon.get("/api/tv/sonicwall/ataques")).json()
+    assert j["ataques"] == [] and j["cursor"]
+    await db.ataques_sonicwall.insert_one(_sw("77.91.71.30", 3))
+    j2 = (await anon.get("/api/tv/sonicwall/ataques", params={"desde": j["cursor"]})).json()
+    [a] = j2["ataques"]
+    assert set(a) == set(tv.CAMPOS_ATAQUE) and a["ip"] == "77.91.71.30" and a["n"] == 3
+    assert j2["cursor"] != j["cursor"] and j2["descartados"] == 0
+    assert (await anon.get("/api/tv/sonicwall/ataques", params={"desde": "xyz"})).status_code == 400
+
+
+async def test_tv_sonicwall_tops_24h(anon, db):
+    await db.ataques_sonicwall.insert_many([_sw("77.91.71.30", 2), _sw("77.91.71.30", 3),
+                                            _sw("179.238.105.246", 9, datetime.now(UTC) - timedelta(hours=25))])
+    j = (await anon.get("/api/tv/sonicwall/tops")).json()
+    assert j["total"] == 5 and j["top_ips"][0]["ip"] == "77.91.71.30"

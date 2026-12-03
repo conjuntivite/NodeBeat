@@ -1041,6 +1041,30 @@ def create_app(db, r, settings) -> FastAPI:
             tarefa.add_done_callback(lambda _: _painel_calc.pop(chave, None))
         return tv_pub.tops_publicos(c[1]["blocos"]["acesso"] if c else None)
 
+    @tv.get("/sonicwall/ataques")
+    async def tv_sonicwall_ataques(desde: str | None = None) -> dict:
+        if not desde:
+            u = await store.ultimo_ataque_sonicwall_id(db)
+            return {"cursor": str(u) if u else "", "ataques": [], "descartados": 0}
+        try:
+            cur = max(ObjectId(desde), ObjectId.from_datetime(datetime.now(UTC) - timedelta(minutes=10)))
+        except InvalidId:
+            raise HTTPException(400, "cursor inválido")
+        docs = await store.listar_ataques_sonicwall_apos(db, cur, LIMITE_LEITURA)
+        novo = str(docs[-1]["_id"]) if docs else desde
+        return {"cursor": novo, "ataques": tv_pub.ataques_sonicwall(docs), "descartados": 0}
+
+    _tops_sw: list = []  # [(instante, resposta)]: a soma de 24 h roda no máximo a cada 60 s
+
+    @tv.get("/sonicwall/tops")
+    async def tv_sonicwall_tops() -> dict:
+        if _tops_sw and time.monotonic() - _tops_sw[0][0] < 60:
+            return _tops_sw[0][1]
+        linhas = await store.somar_ataques_sonicwall(db, datetime.now(UTC) - timedelta(hours=24))
+        res = await asyncio.to_thread(tv_pub.tops_sonicwall, linhas)
+        _tops_sw[:] = [(time.monotonic(), res)]
+        return res
+
     async def _capacidade(sws: list[dict], agora: datetime, desde: datetime) -> list[dict]:
         retratos = await store.listar_retratos(db, [e["id"] for e in sws], agora - timedelta(days=30))
         out = []

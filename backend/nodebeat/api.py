@@ -1412,6 +1412,41 @@ def create_app(db, r, settings) -> FastAPI:
                 "tuneis": json.loads(bruto) if bruto else [],
                 "conflitos_ip": json.loads(await r.get(f"fw:conflitos:{id}") or "[]")}
 
+    def _proprio_fw(d: dict) -> bool:
+        return d["ip_interno"] == d["ip_publico"] or d["ip_interno"] in settings.ips_publicos_sede
+
+    @mks.get("/firewalls/{id}/portas")
+    async def portas_fw(id: str, horas: int = Query(24, ge=1, le=168)) -> dict:
+        """Portas que recebem entrada pela WAN: conexões completas, sem resposta e bloqueios (entradas_fw)."""
+        await _fw(id)
+        linhas = await store.somar_portas(db, id, datetime.now(UTC) - timedelta(hours=horas))
+        portas = []
+        for x in linhas:
+            paises = Counter(p.cc for ip in x["ips"] if (p := geoip.pais(ip)))
+            portas.append({
+                "proto": x["proto"], "porta": x["porta"],
+                "destinos": sorted(({"ip_interno": d["ip_interno"], "porta_interna": d["porta_interna"],
+                                     "regra": d["regra"], "proprio_fw": _proprio_fw(d)} for d in x["destinos"]),
+                                   key=lambda d: (d["ip_interno"], d["porta_interna"] or 0, d["regra"] or "")),
+                **{k: x[k] for k in ("conectou", "sem_resposta", "bloqueado", "bytes")},
+                "origens": len(x["ips"]), "paises": [cc for cc, _ in paises.most_common(3)],
+                "liberado_para": None})
+        portas.sort(key=lambda p: (-(p["conectou"] + p["sem_resposta"] + p["bloqueado"]), p["porta"]))
+        soma = lambda k: sum(p[k] for p in portas)  # noqa: E731
+        return {"resumo": {"portas": len(portas), "conectou": soma("conectou"), "sem_resposta": soma("sem_resposta"),
+                           "bloqueado": soma("bloqueado"), "origens": len({ip for x in linhas for ip in x["ips"]})},
+                "portas": portas}
+
+    @mks.get("/firewalls/{id}/portas/{proto}/{porta}")
+    async def origens_porta_fw(id: str, proto: str, porta: int, horas: int = Query(24, ge=1, le=168)) -> list[dict]:
+        await _fw(id)
+        out = await store.origens_porta(db, id, proto, porta, datetime.now(UTC) - timedelta(hours=horas))
+        for o in out:
+            p = geoip.pais(o["ip_externo"])
+            o["pais"] = p.cc if p else None
+            o["ultimo"] = o["ultimo"].isoformat()
+        return out
+
     @mks.get("/firewalls/{id}/vpn")
     async def vpn_fw(id: str) -> list[dict]:
         await _fw(id)

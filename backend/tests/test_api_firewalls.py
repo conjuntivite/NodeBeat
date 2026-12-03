@@ -203,3 +203,68 @@ async def test_apagar_firewall_limpa_alertas_e_dados(client, db, r):
     assert (await client.delete(f"/api/firewalls/{id}")).status_code == 204
     assert (await client.get("/api/status")).json()["alertas_fw"] == 0
     assert await db.aparelhos.count_documents({"fw_id": id}) == 0 and await r.get(f"fw:snmp:{id}") is None
+
+
+# --- portas de entrada ---
+def _ent(fw, porta, resultado, ip_ext, n, *, ip_int="192.168.1.104", regra="RECPÇÃO DE ALARMES", horas=0.02,
+         ip_pub="203.0.113.150"):
+    from datetime import UTC, datetime, timedelta
+    return {"fw_id": fw, "quando": datetime.now(UTC) - timedelta(hours=horas), "proto": "tcp", "porta": porta,
+            "ip_publico": ip_pub, "ip_interno": ip_int, "porta_interna": porta, "ip_externo": ip_ext,
+            "regra": regra, "resultado": resultado, "n": n, "bytes": n * 10}
+
+
+async def test_portas_resumo_e_ordem(client, db):
+    fw = await _novo(client)
+    await db.entradas_fw.insert_many([
+        _ent(fw, 9009, "conectou", "179.238.105.35", 20), _ent(fw, 9009, "conectou", "179.238.105.36", 10),
+        *[_ent(fw, 9009, "bloqueado", f"179.238.106.{i}", n) for i, n in enumerate((20, 20, 10))],
+        _ent(fw, 8811, "conectou", "8.8.4.4", 45, ip_int="192.168.60.11", regra="My Rule"),
+        _ent(fw, 9009, "conectou", "8.8.8.8", 99, horas=30),  # fora das 24 h
+    ])
+    j = (await client.get(f"/api/firewalls/{fw}/portas")).json()
+    assert [p["porta"] for p in j["portas"]] == [9009, 8811]
+    assert j["resumo"] == {"portas": 2, "conectou": 75, "sem_resposta": 0, "bloqueado": 50, "origens": 6}
+    p = j["portas"][0]
+    assert (p["proto"], p["conectou"], p["bloqueado"], p["origens"], p["bytes"]) == ("tcp", 30, 50, 5, 800)
+    assert p["destinos"] == [{"ip_interno": "192.168.1.104", "porta_interna": 9009, "regra": "RECPÇÃO DE ALARMES",
+                              "proprio_fw": False}]
+    assert p["liberado_para"] is None and isinstance(p["paises"], list) and len(p["paises"]) <= 3
+
+
+async def test_portas_proprio_firewall(client, db):
+    fw = await _novo(client)
+    await db.entradas_fw.insert_one(_ent(fw, 4433, "bloqueado", "77.91.71.30", 3, ip_int="203.0.113.123",
+                                         ip_pub="203.0.113.123", regra="Default Access Rule"))
+    [p] = (await client.get(f"/api/firewalls/{fw}/portas")).json()["portas"]
+    assert p["destinos"][0]["proprio_fw"] is True
+
+
+async def test_origens_da_porta(client, db):
+    fw = await _novo(client)
+    outro = await _novo(client, ip="192.168.88.9")
+    await db.entradas_fw.insert_many([
+        _ent(fw, 9009, "conectou", "179.238.105.35", 2, horas=2), _ent(fw, 9009, "bloqueado", "179.238.105.35", 5),
+        _ent(fw, 9009, "conectou", "8.8.4.4", 1), _ent(outro, 9009, "conectou", "8.8.8.8", 9),
+    ])
+    j = (await client.get(f"/api/firewalls/{fw}/portas/tcp/9009")).json()
+    assert [o["ip_externo"] for o in j] == ["179.238.105.35", "8.8.4.4"]
+    assert (j[0]["conectou"], j[0]["bloqueado"], j[0]["sem_resposta"]) == (2, 5, 0)
+    assert j[0]["ultimo"] > j[1]["ultimo"] or j[0]["ultimo"]  # ISO presente
+    assert "pais" in j[0]
+    assert (await client.get(f"/api/firewalls/{fw}/portas/tcp/9009?horas=169")).status_code == 422
+    assert (await client.get(f"/api/firewalls/{fw}/portas?horas=0")).status_code == 422
+
+
+async def test_origens_limite_500(client, db):
+    fw = await _novo(client)
+    await db.entradas_fw.insert_many([_ent(fw, 9009, "bloqueado", f"179.{238 + i // 250}.{i % 250}.1", 1)
+                                      for i in range(501)])
+    assert len((await client.get(f"/api/firewalls/{fw}/portas/tcp/9009")).json()) == 500
+
+
+async def test_apagar_fw_apaga_entradas(client, db):
+    fw = await _novo(client)
+    await db.entradas_fw.insert_one(_ent(fw, 9009, "conectou", "8.8.4.4", 1))
+    assert (await client.delete(f"/api/firewalls/{fw}")).status_code == 204
+    assert await db.entradas_fw.count_documents({}) == 0

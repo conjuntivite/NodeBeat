@@ -225,6 +225,34 @@ async def inserir_entradas_fw(db, docs: list[dict]) -> None:
         await db.entradas_fw.insert_many(docs)
 
 
+def _soma(resultado: str) -> dict:
+    return {"$sum": {"$cond": [{"$eq": ["$resultado", resultado]}, "$n", 0]}}
+
+
+_RESULTADOS = {r: _soma(r) for r in ("conectou", "sem_resposta", "bloqueado")}
+
+
+async def somar_portas(db, fw_id: str, desde: datetime) -> list[dict]:
+    """Por (proto, porta): totais por resultado, bytes, destinos [{ip_interno, porta_interna, regra, ip_publico}]
+    e os IPs externos distintos."""
+    pipe = [{"$match": {"fw_id": fw_id, "quando": {"$gte": desde}}},
+            {"$group": {"_id": {"proto": "$proto", "porta": "$porta"}, **_RESULTADOS, "bytes": {"$sum": "$bytes"},
+                        "destinos": {"$addToSet": {"ip_interno": "$ip_interno", "porta_interna": "$porta_interna",
+                                                   "regra": "$regra", "ip_publico": "$ip_publico"}},
+                        "ips": {"$addToSet": "$ip_externo"}}}]
+    return [d["_id"] | {k: v for k, v in d.items() if k != "_id"} async for d in db.entradas_fw.aggregate(pipe)]
+
+
+async def origens_porta(db, fw_id: str, proto: str, porta: int, desde: datetime, limite: int = 500) -> list[dict]:
+    """IPs externos de uma porta, os mais ativos primeiro: totais por resultado e o último minuto visto."""
+    pipe = [{"$match": {"fw_id": fw_id, "proto": proto, "porta": porta, "quando": {"$gte": desde}}},
+            {"$group": {"_id": "$ip_externo", **_RESULTADOS, "ultimo": {"$max": "$quando"}}},
+            {"$addFields": {"total": {"$add": ["$conectou", "$sem_resposta", "$bloqueado"]}}},
+            {"$sort": {"total": -1, "_id": 1}}, {"$limit": limite}]
+    return [_utc({"ip_externo": d["_id"], **{k: d[k] for k in ("conectou", "sem_resposta", "bloqueado", "ultimo")}})
+            async for d in db.entradas_fw.aggregate(pipe)]
+
+
 async def inserir_ataques_sonicwall(db, docs: list[dict]) -> None:
     if docs:
         await db.ataques_sonicwall.insert_many(docs)
@@ -531,7 +559,7 @@ async def amostras_fw(db, fw_id: str, desde: datetime, ate: datetime | None = No
 
 
 async def apagar_dados_fw(db, fw_id: str) -> None:
-    for c in (db.alertas_fw, db.aparelhos, db.fw_amostras, db.eventos_fw):
+    for c in (db.alertas_fw, db.aparelhos, db.fw_amostras, db.eventos_fw, db.entradas_fw):
         await c.delete_many({"fw_id": fw_id})
 
 

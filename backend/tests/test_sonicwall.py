@@ -49,7 +49,7 @@ def test_evento_captura_guarda_bruto():
 
 
 def test_evento_sem_captura_descarta():
-    assert sonicwall.evento(AMOSTRAS[-1], "f1", AGORA, REDES, captura=False) is None
+    assert sonicwall.evento(next(x for x, t in ESPERADOS if t is None), "f1", AGORA, REDES, captura=False) is None
 
 
 @pytest.mark.parametrize(("linha", "tipo"), ESPERADOS)
@@ -116,3 +116,24 @@ def test_login_admin_pela_wan_tem_externo():
 def test_sem_sede_redes_lan_privada_conta_como_sede():
     ev = sonicwall.evento(AMOSTRAS[1], "f1", AGORA, [], captura=False)  # botnet de 192.168.88.40
     assert (ev["direcao"], ev["interno_ip"], ev["externo_ip"]) == ("saida", "192.168.88.40", "198.51.100.66")
+
+
+def _real(m: int) -> bytes:
+    return next(x for x, _ in ESPERADOS if f" m={m} ".encode() in x)
+
+
+def test_codigo():
+    assert sonicwall.codigo(_real(98)) == 98 and sonicwall.codigo(_real(1198)) == 1198
+    assert sonicwall.codigo(b"x") is None and sonicwall.codigo(b"") is None
+
+
+def test_ataque_de_fora():
+    assert sonicwall.ataque(_real(1198)) == ("geoip", "179.238.105.246")
+    assert sonicwall.ataque(_real(1200)) == ("botnet", "77.91.71.30")
+
+
+def test_ataque_ignora_ruido_origem_privada_e_lixo():
+    for m in (97, 98, 537, 82):
+        assert sonicwall.ataque(_real(m)) is None
+    assert sonicwall.ataque(_real(1198).replace(b"src=179.238.105.246", b"src=192.168.88.50")) is None
+    assert sonicwall.ataque(b"\xff\x00 m=1198 src=lixo:1") is None

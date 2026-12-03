@@ -202,6 +202,36 @@ async def garantir_indices_eventos(db, dias: int) -> None:
     await db.eventos.create_index("recebido_em", name="ttl_recebido_em", expireAfterSeconds=segundos)
 
 
+async def garantir_indices_sonicwall(db, dias: int) -> None:
+    segundos = dias * 86400
+    info = await db.ataques_sonicwall.index_information()
+    if info.get("ttl_quando", {}).get("expireAfterSeconds") not in (None, segundos):
+        await db.ataques_sonicwall.drop_index("ttl_quando")
+    await db.ataques_sonicwall.create_index("quando", name="ttl_quando", expireAfterSeconds=segundos)
+
+
+async def inserir_ataques_sonicwall(db, docs: list[dict]) -> None:
+    if docs:
+        await db.ataques_sonicwall.insert_many(docs)
+
+
+async def listar_ataques_sonicwall_apos(db, cursor: ObjectId | None, limite: int) -> list[dict]:
+    f = {"_id": {"$gt": cursor}} if cursor else {}
+    return [{**_utc(d), "_id": d["_id"]} async for d in db.ataques_sonicwall.find(f).sort("_id", 1).limit(limite)]
+
+
+async def ultimo_ataque_sonicwall_id(db) -> ObjectId | None:
+    d = await db.ataques_sonicwall.find_one({}, {"_id": 1}, sort=[("_id", -1)])
+    return d["_id"] if d else None
+
+
+async def somar_ataques_sonicwall(db, desde: datetime) -> list[dict]:
+    """[{ip, tipo, n}] somando os lotes desde `desde`."""
+    pipe = [{"$match": {"quando": {"$gte": desde}}},
+            {"$group": {"_id": {"ip": "$ip", "tipo": "$tipo"}, "n": {"$sum": "$n"}}}]
+    return [d["_id"] | {"n": d["n"]} async for d in db.ataques_sonicwall.aggregate(pipe)]
+
+
 async def garantir_indice_unifi(db) -> None:
     await db.eventos.create_index("unifi_id", unique=True, name="unifi_id_unico",
                                   partialFilterExpression={"unifi_id": {"$exists": True}})

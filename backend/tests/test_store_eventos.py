@@ -99,3 +99,22 @@ async def test_indices_de_contagem_do_firewall(db):
     chaves = [list(i["key"]) for i in (await db.eventos_fw.index_information()).values()]
     assert [("fw_id", 1), ("tipo", 1), ("direcao", 1), ("recebido_em", -1)] in [[tuple(k) for k in c] for c in chaves]
     assert any(i["key"][:2] == [("fw_id", 1), ("chave", 1)] for i in (await db.alertas_fw.index_information()).values())
+
+
+async def test_ataques_sonicwall_somar_listar_e_ttl(db):
+    agora = datetime.now(UTC)
+    await store.garantir_indices_sonicwall(db, 30)
+    assert (await db.ataques_sonicwall.index_information())["ttl_quando"]["expireAfterSeconds"] == 30 * 86400
+    await store.inserir_ataques_sonicwall(db, [
+        {"ip": "77.91.71.30", "tipo": "botnet", "n": 2, "quando": agora - timedelta(hours=25)},
+        {"ip": "77.91.71.30", "tipo": "botnet", "n": 3, "quando": agora - timedelta(minutes=5)},
+        {"ip": "77.91.71.30", "tipo": "botnet", "n": 4, "quando": agora},
+        {"ip": "179.238.105.246", "tipo": "geoip", "n": 1, "quando": agora}])
+    soma = await store.somar_ataques_sonicwall(db, agora - timedelta(hours=24))
+    assert sorted((d["ip"], d["tipo"], d["n"]) for d in soma) == [("179.238.105.246", "geoip", 1),
+                                                                   ("77.91.71.30", "botnet", 7)]
+    ultimo = await store.ultimo_ataque_sonicwall_id(db)
+    todos = await store.listar_ataques_sonicwall_apos(db, None, 10)
+    assert len(todos) == 4 and todos[-1]["_id"] == ultimo and todos[0]["quando"].tzinfo is not None
+    depois = await store.listar_ataques_sonicwall_apos(db, todos[1]["_id"], 1)
+    assert [d["n"] for d in depois] == [4]

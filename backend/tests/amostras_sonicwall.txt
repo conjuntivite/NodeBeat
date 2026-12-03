@@ -12,3 +12,14 @@
 <134>id=firewall sn=C0EAE4000000 time="2026-11-30 10:46:30 UTC" fw=203.0.113.1 pri=6 c=1 m=1382 msg="Configuration changed: key=value" n=8 usr="admin" src=192.168.88.10::X0 dst=192.168.88.1::X0
 # m=537 none
 <134>id=firewall sn=C0EAE4000000 time="2026-11-30 10:47:05 UTC" fw=203.0.113.1 pri=6 c=1024 m=537 msg="Connection Closed" n=99812 src=192.168.88.31:50200:X0 dst=198.51.100.80:443:X1 proto=tcp/https
+# Linhas reais da sede (02/12/2026, SonicOS 7.3.4), anonimizadas: sn, fw/WAN, MACs, rede interna e pares externos.
+# m=97 none
+<134>  id=firewall sn=C0EAE4000000 time="2026-12-02 17:02:16" fw=203.0.113.1 pri=6 c=1024 gcat=2 m=97 msg="Web site hit" srcMac=00:00:5e:00:53:01 src=192.168.88.188:54551:X0 srcZone=LAN natSrc=203.0.113.1:58014 dst=198.51.100.10:443:X1 dstZone=WAN natDst=198.51.100.10:443 proto=tcp/https sent=1495 rcvd=4977 rule="Default Access Rule" app=11 dstname=exemplo.com.br arg=/ code=27 Category="Information Technology/Computers" note="Policy: CFS Default Policy, Info: 5892 " n=654761 fw_action="forward" dpi=1
+# m=98 none
+<134>  id=firewall sn=C0EAE4000000 time="2026-12-02 17:02:16" fw=203.0.113.1 pri=6 c=262144 gcat=6 m=98 msg="Connection Opened" src=192.168.88.188:55237:X0 natSrc=203.0.113.1:29224 dst=198.51.100.11:8080:X1 natDst=198.51.100.11:8080 proto=tcp/8080 sent=52 n=2133454 fw_action="NA" dpi=0
+# m=537 none
+<134>  id=firewall sn=C0EAE4000000 time="2026-12-02 17:02:16" fw=203.0.113.1 pri=6 c=1024 gcat=6 m=537 msg="Connection Closed" src=198.51.100.12:1498:X1 dst=203.0.113.1:55927:X1 proto=udp/55927 sent=212 spkt=1 n=4783920 fw_action="NA" dpi=0
+# m=1198 geoip
+<129>  id=firewall sn=C0EAE4000000 time="2026-12-02 17:02:16" fw=203.0.113.1 pri=1 c=0 gcat=3 m=1198 srcMac=00:00:5e:00:53:01 src=179.238.105.246:25424:X4 srcZone=WAN natSrc=179.238.105.246:25424 dstMac=00:00:5e:00:53:01 dst=192.168.88.104:1113:X0 dstZone=LAN natDst=203.0.113.2:1113 proto=tcp/1113 rcvd=46 rule="ALARME_34" msg="Initiator from country blocked: Initiator IP:179.238.105.246 Country Name:Chile" n=41570 fw_action="drop"
+# m=1200 botnet
+<129>  id=firewall sn=C0EAE4000000 time="2026-12-02 17:02:16" fw=203.0.113.1 pri=1 c=0 gcat=3 m=1200 srcMac=00:00:5e:00:53:01 src=77.91.71.30:46894:X2-V200 srcZone=WAN dstMac=00:00:5e:00:53:01 dst=203.0.113.3:4433:X2-V200 dstZone=WAN proto=tcp/4433 rcvd=60 rule="Default Access Rule_271" msg="Suspected Botnet initiator blocked: Initiator IP:77.91.71.30" n=10197 fw_action="drop"

@@ -231,3 +231,47 @@ async def test_equipamento_usa_parser_do_dell():
     assert ev["origem"] == "dell" and ev["tipo"] == "cliente_desconectou"
     assert fila.empty()  # o ruído não entra
     t.close()
+
+
+_AMOSTRAS = {int(l.split(b" m=")[1].split()[0]): l for l in
+             (__import__("pathlib").Path(__file__).parent / "amostras_sonicwall.txt").read_bytes().splitlines()
+             if b"2026-12-02" in l}  # as linhas reais
+
+
+def test_firewall_agrega_ataques_e_descarta_ruido_sem_parse():
+    fila = asyncio.Queue()
+    rec = syslog.Receptor({"10.0.0.1": "fw:f1"}, fila, Mock())
+    for m in (1198, 1198, 1200, 98, 537, 97):
+        rec.datagram_received(_AMOSTRAS[m], ("10.0.0.1", 1))
+    assert rec.sonicwall == Counter({("geoip", "179.238.105.246"): 2, ("botnet", "77.91.71.30"): 1})
+    assert fila.empty() and rec.descartes["nao_seguranca", "f1"] == 3 and "f1" in rec.visto
+
+
+def test_firewall_teto_de_chaves_agregadas():
+    rec = syslog.Receptor({"10.0.0.1": "fw:f1"}, asyncio.Queue(), Mock())
+    rec.sonicwall = Counter({("geoip", f"8.8.{i // 256}.{i % 256}"): 1 for i in range(syslog.MAX_CHAVES_SONICWALL)})
+    rec.datagram_received(_AMOSTRAS[1198], ("10.0.0.1", 1))
+    rec.datagram_received(_AMOSTRAS[1198].replace(b"src=179.238.105.246", b"src=8.8.0.0"), ("10.0.0.1", 1))
+    assert ("geoip", "179.238.105.246") not in rec.sonicwall and rec.descartes["sonicwall_teto", ""] == 1
+    assert rec.sonicwall["geoip", "8.8.0.0"] == 2  # chave que já existe continua contando
+
+
+async def test_gravar_sonicwall_lote(db):
+    rec = syslog.Receptor({}, asyncio.Queue(), Mock())
+    rec.sonicwall[("geoip", "179.238.105.246")] = 2
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(syslog.gravar_sonicwall(db, rec, intervalo_s=0.05), 0.2)
+    [d] = await db.ataques_sonicwall.find({}, {"_id": 0}).to_list(None)
+    assert d["ip"] == "179.238.105.246" and d["tipo"] == "geoip" and d["n"] == 2 and d["quando"]
+    assert not rec.sonicwall
+
+
+async def test_gravar_sonicwall_mongo_fora_nao_derruba(db, monkeypatch, caplog):
+    async def falha(*a):
+        raise ConnectionError
+    monkeypatch.setattr(store, "inserir_ataques_sonicwall", falha)
+    rec = syslog.Receptor({}, asyncio.Queue(), Mock())
+    rec.sonicwall[("botnet", "77.91.71.30")] = 1
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(syslog.gravar_sonicwall(db, rec, intervalo_s=0.05), 0.2)
+    assert "ConnectionError" in caplog.text

@@ -18,6 +18,7 @@ from .eventos import evento, ruido
 log = logging.getLogger(__name__)
 
 MAX_DESCONHECIDOS = 50  # IPs distintos contados por minuto; o resto vai para "outros"
+MAX_CHAVES_SONICWALL = 5000  # (tipo, IP) distintos por lote: varredura distribuída não estoura a memória
 PORTA = 5514  # o compose publica 514 -> 5514 (container não-root, sem cap)
 
 
@@ -54,6 +55,7 @@ class Receptor(asyncio.DatagramProtocol):
         self.ips_sede = ips_sede
         self.visto: dict[str, datetime] = {}  # fw_id -> último datagrama (de segurança ou não): vigia do firewall mudo
         self.descartes: Counter = Counter()
+        self.sonicwall: Counter = Counter()  # (tipo, IP de origem) -> n desde o último lote (gravar_sonicwall)
         self._janela: dict[str, tuple[int, int]] = {}
 
     def datagram_received(self, data: bytes, addr) -> None:
@@ -75,6 +77,15 @@ class Receptor(asyncio.DatagramProtocol):
         if mk_id.startswith("fw:"):
             fw_id = mk_id[3:]
             self.visto[fw_id] = datetime.now(UTC)
+            m = sonicwall.codigo(data)
+            if m in sonicwall.AGREGADOS or (m in sonicwall.RUIDO and not self.captura):
+                if (a := sonicwall.ataque(data)) is None:
+                    self.descartes["nao_seguranca", fw_id] += 1
+                elif a in self.sonicwall or len(self.sonicwall) < MAX_CHAVES_SONICWALL:
+                    self.sonicwall[a] += 1
+                else:
+                    self.descartes["sonicwall_teto", ""] += 1
+                return
             ev = sonicwall.evento(data, fw_id, datetime.now(UTC), self.redes, self.captura, self.ips_sede)
             if ev is None:
                 self.descartes["nao_seguranca", fw_id] += 1
@@ -128,6 +139,19 @@ async def gravar(db, fila: asyncio.Queue, intervalo_s: float = 1.0, lote: int = 
             log.warning("gravação de eventos falhou: %s", type(e).__name__)
 
 
+async def gravar_sonicwall(db, rec: Receptor, intervalo_s: float = 10.0) -> None:
+    """A cada `intervalo_s`, grava um doc por (tipo, IP) com o total do intervalo (ataques_sonicwall, TV)."""
+    while True:
+        await asyncio.sleep(intervalo_s)
+        lote, rec.sonicwall = rec.sonicwall, Counter()
+        agora = datetime.now(UTC)
+        try:
+            await store.inserir_ataques_sonicwall(
+                db, [{"ip": ip, "tipo": tipo, "n": n, "quando": agora} for (tipo, ip), n in lote.items()])
+        except Exception as e:  # ponytail: lote perdido se o Mongo cair, como em gravar
+            log.warning("gravação dos ataques do SonicWall falhou: %s", type(e).__name__)
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     s = load_settings()
@@ -135,6 +159,7 @@ async def main() -> None:
     db = AsyncIOMotorClient(s.mongo_url).get_default_database("nodebeat")
     await store.garantir_indices_eventos(db, s.syslog_dias)
     await store.garantir_indices_eventos_fw(db, s.syslog_dias)
+    await store.garantir_indices_sonicwall(db, s.syslog_dias)
     fila: asyncio.Queue = asyncio.Queue(maxsize=10_000)
     recarga = asyncio.Event()
     rec = Receptor(await mapa_ips(db), fila, recarga.set, s.ip_origem, redes=s.sede_redes, captura=s.fw_captura,
@@ -176,7 +201,8 @@ async def main() -> None:
                 log.info("descartes no último minuto: %s", dict(rec.descartes))
                 rec.descartes.clear()
 
-    tarefas = [asyncio.create_task(c) for c in (gravar(db, fila), recarregar(), vivo(), log_descartes())]
+    tarefas = [asyncio.create_task(c) for c in (gravar(db, fila), gravar_sonicwall(db, rec), recarregar(), vivo(),
+                                                log_descartes())]
     await asyncio.gather(*tarefas)  # qualquer tarefa que morra derruba o processo (restart do compose)
 
 

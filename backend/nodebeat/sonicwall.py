@@ -16,8 +16,13 @@ TIPOS = ("ips", "malware", "botnet", "geoip", "login_admin", "login_admin_falha"
 # shortcut: m= da documentação do SonicOS e da amostra provisória; conferir com a amostra real (Task 3) antes do deploy
 _POR_MSG_ID: dict[int, str] = {
     29: "login_admin", 30: "login_admin_falha", 82: "ips", 608: "ips", 609: "ips", 809: "malware",
-    1199: "botnet", 1382: "config",
+    1199: "botnet", 1382: "config", 1198: "geoip", 1200: "botnet",
 }
+# ataques de fora que a TV mostra agregados por (tipo, IP), sem virar evento um a um (centenas por minuto na sede)
+AGREGADOS: dict[int, str] = {1198: "geoip", 1200: "botnet"}
+RUIDO = frozenset({97, 98, 537})  # Web site hit, Connection Opened/Closed: ~600/s na sede, nunca gravados
+_M = re.compile(rb" m=(\d+) ")
+_SRC = re.compile(rb" src=([\d.]+):")
 _PALAVRAS: list[tuple[str, re.Pattern]] = [(t, re.compile(p, re.I)) for t, p in (
     ("botnet", r"botnet|command and control"),
     ("malware", r"virus|malware|spyware|capture atp"),
@@ -33,6 +38,23 @@ _PALAVRAS: list[tuple[str, re.Pattern]] = [(t, re.compile(p, re.I)) for t, p in 
 )]
 _DOWN = re.compile(r"down|disconnect|fail|lost|dead|time ?out|not responding", re.I)
 _UP = re.compile(r"\bup\b|connected|established|succe", re.I)
+
+
+def codigo(dado: bytes) -> int | None:
+    """O m= da linha, sem o parse completo (o receptor decide o descarte com isto)."""
+    m = _M.search(dado[:MAX_LINHA])
+    return int(m[1]) if m else None
+
+
+def ataque(dado: bytes) -> tuple[str, str] | None:
+    """(tipo, IP de origem) de um ataque agregável vindo de IP público; None para o resto."""
+    tipo = AGREGADOS.get(codigo(dado))
+    src = _SRC.search(dado[:MAX_LINHA]) if tipo else None
+    try:
+        ip = ipaddress.ip_address(src[1].decode()) if src else None
+    except ValueError:
+        return None
+    return (tipo, str(ip)) if ip and ip.is_global else None
 
 
 def parse(dado: bytes) -> dict[str, str]:

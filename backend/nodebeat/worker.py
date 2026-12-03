@@ -338,6 +338,7 @@ async def verificar_mk(db, r, settings: Settings, mk: dict, now: datetime, ler=s
             leitura, await store.get_conhecidos(db, mk["id"]),
             await store.contar_menos2(db, mk["id"], now - timedelta(days=30)), mk.get("ip_publico"), mk["usuario"])
         diag["bloqueados"] = sorted(seguranca.bloqueados(leitura))
+        diag["bloqueados_info"] = seguranca.bloqueados_info(leitura)  # exportação: quem bloqueou e quando
         for a in diag["achados"]:  # a tela mostra os comandos antes de aplicar
             try:
                 a["comandos"] = seguranca.como_texto(seguranca.comandos(a, leitura, mk["usuario"]))

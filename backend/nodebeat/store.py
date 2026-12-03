@@ -275,6 +275,24 @@ async def somar_ataques_sonicwall(db, desde: datetime) -> list[dict]:
     return [d["_id"] | {"n": d["n"]} async for d in db.ataques_sonicwall.aggregate(pipe)]
 
 
+async def bloqueados_sonicwall(db, desde: datetime) -> list[dict]:
+    """[{ip, tipos, n, primeiro, ultimo}] dos bloqueios GEO-IP/BOTNET desde `desde`, mais tentativas primeiro."""
+    pipe = [{"$match": {"quando": {"$gte": desde}}},
+            {"$group": {"_id": "$ip", "tipos": {"$addToSet": "$tipo"}, "n": {"$sum": "$n"},
+                        "primeiro": {"$min": "$quando"}, "ultimo": {"$max": "$quando"}}}]
+    out = [{"ip": d["_id"], **{k: d[k] for k in ("tipos", "n", "primeiro", "ultimo")}}
+           async for d in db.ataques_sonicwall.aggregate(pipe)]
+    return sorted(out, key=lambda d: (-d["n"], d["ip"]))
+
+
+async def portas_bloqueadas(db, fw_id: str, desde: datetime) -> dict[str, list[str]]:
+    """{ip_externo: ["tcp/4433", ...]} das entradas bloqueadas (entradas_fw guarda só 7 dias)."""
+    pipe = [{"$match": {"fw_id": fw_id, "quando": {"$gte": desde}, "resultado": "bloqueado"}},
+            {"$group": {"_id": "$ip_externo", "portas": {"$addToSet": {"proto": "$proto", "porta": "$porta"}}}}]
+    return {d["_id"]: [f"{p['proto']}/{p['porta']}" for p in sorted(d["portas"], key=lambda p: (p["porta"], p["proto"]))]
+            async for d in db.entradas_fw.aggregate(pipe)}
+
+
 async def garantir_indice_unifi(db) -> None:
     await db.eventos.create_index("unifi_id", unique=True, name="unifi_id_unico",
                                   partialFilterExpression={"unifi_id": {"$exists": True}})

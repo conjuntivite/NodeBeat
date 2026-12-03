@@ -280,3 +280,36 @@ async def test_portas_liberado_para(client, db):
         {"nome": "My Rule", "origens": ["198.51.100.9"]}, {"nome": "RECPÇÃO DE ALARMES", "origens": None}]}})
     lib = {p["porta"]: p["liberado_para"] for p in (await client.get(f"/api/firewalls/{fw}/portas")).json()["portas"]}
     assert lib == {8811: ["198.51.100.9"], 9009: ["qualquer"], 3000: None}
+
+
+async def test_exportar_bloqueados_fw(client, db):
+    from datetime import UTC, datetime, timedelta
+    fw = await _novo(client)
+    agora = datetime.now(UTC)
+    await db.ataques_sonicwall.insert_many([
+        {"ip": "179.238.105.35", "tipo": "geoip", "n": 3, "quando": agora - timedelta(hours=2)},
+        {"ip": "179.238.105.35", "tipo": "geoip", "n": 2, "quando": agora - timedelta(minutes=5)},
+        {"ip": "77.91.71.30", "tipo": "botnet", "n": 1, "quando": agora - timedelta(minutes=1)},
+        {"ip": "77.91.71.31", "tipo": "botnet", "n": 9, "quando": agora - timedelta(hours=30)}])  # fora das 24 h
+    await db.entradas_fw.insert_many([
+        _ent(fw, 9009, "bloqueado", "179.238.105.35", 1), _ent(fw, 4433, "bloqueado", "179.238.105.35", 4),
+        _ent(fw, 8811, "conectou", "77.91.71.30", 1)])  # conectou não é porta atacada
+    resp = await client.get(f"/api/firewalls/{fw}/bloqueados.csv?horas=24")
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["content-type"].startswith("text/csv")
+    assert "attachment" in resp.headers["content-disposition"]
+    linhas = [l.split(";") for l in resp.content.decode("utf-8-sig").splitlines()]
+    assert linhas[0] == ["IP", "País", "Tipo", "Tentativas", "Primeira vez", "Última vez", "Portas atacadas"]
+    assert [l[0] for l in linhas[1:]] == ["179.238.105.35", "77.91.71.30"]  # mais tentativas primeiro
+    assert linhas[1][2:4] == ["GEO-IP", "5"] and linhas[1][6] == "tcp/4433, tcp/9009"
+    assert linhas[2][2:4] == ["BOTNET", "1"] and linhas[2][6] == ""
+    assert len(linhas[1][4]) == len("03/12/2026 14:00")
+    pdf = await client.get(f"/api/firewalls/{fw}/bloqueados.pdf?horas=720")
+    assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"
+    assert pdf.content.startswith(b"%PDF")
+    assert (await client.get(f"/api/firewalls/{fw}/bloqueados.csv?horas=721")).status_code == 422
+    assert (await client.get(f"/api/firewalls/{fw}/bloqueados.xls")).status_code in (404, 422)
+
+
+async def test_exportar_bloqueados_fw_exige_login(anon):
+    assert (await anon.get(f"/api/firewalls/{OUTRO}/bloqueados.csv")).status_code == 401

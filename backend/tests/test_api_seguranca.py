@@ -504,3 +504,21 @@ async def test_usuario_de_leitura_da_mk_nunca_e_achado(client, sessao):
     assert "usuario:leitor" not in {a["chave"] for a in (await client.get(f"/api/mks/{id}/seguranca")).json()["achados"]}
     assert (await client.post(f"/api/mks/{id}/correcoes/usuario:leitor")).status_code == 404
     assert not sessao["mk"].escritas("/remove")
+
+
+async def test_exportar_bloqueados_mks(client, r, bia):
+    a = await criar(client, nome="MK Beta", ip_tunel="10.8.0.3")
+    b = await criar(client, nome="MK Alfa", ip_tunel="10.8.0.2")
+    base = {"estado": "ok", "achados": [], "pendencias": [], "verificado_em": "2026-12-03T13:00:00+00:00", "erro": None}
+    await r.set(f"seg:{a}", json.dumps(base | {"bloqueados": ["77.91.71.30"], "bloqueados_info": [
+        {"ip": "77.91.71.30", "comentario": "NodeBeat (ana)", "criado": "2026-12-03 10:00:00"}]}))
+    await r.set(f"seg:{b}", json.dumps(base | {"bloqueados": ["179.238.105.35"]}))  # leitura antiga, sem info
+    resp = await bia.get("/api/seguranca/bloqueados.csv")  # não-admin também exporta
+    assert resp.status_code == 200, resp.text
+    linhas = [l.split(";") for l in resp.content.decode("utf-8-sig").splitlines()]
+    assert linhas[0] == ["IP", "País", "MK", "Bloqueado por", "Bloqueado em", "Lido em"]
+    assert [(l[0], l[2]) for l in linhas[1:]] == [("179.238.105.35", "MK Alfa"), ("77.91.71.30", "MK Beta")]
+    assert linhas[1][3:] == ["", "", "03/12/2026 10:00"]
+    assert linhas[2][3:] == ["ana", "2026-12-03 10:00:00", "03/12/2026 10:00"]
+    pdf = await client.get("/api/seguranca/bloqueados.pdf")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")

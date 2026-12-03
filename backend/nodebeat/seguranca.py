@@ -186,6 +186,13 @@ def bloqueados(leitura: dict) -> set[str]:
     return {str(e["address"]) for e in leitura["address_lists"] if e.get("list") == LISTA and e.get("address")}
 
 
+def bloqueados_info(leitura: dict) -> list[dict]:
+    """[{ip, comentario, criado}] da lista de bloqueio, por IP; o comentário diz quem bloqueou ("NodeBeat (ana)")."""
+    return sorted(({"ip": str(e["address"]), "comentario": e.get("comment"), "criado": e.get("creation-time")}
+                   for e in leitura["address_lists"] if e.get("list") == LISTA and e.get("address")),
+                  key=lambda x: x["ip"])
+
+
 def _expandir(entrada) -> list[str]:
     """Entrada de address-list/address do usuario ("ip", "ip/prefixo" ou "a-b") em prefixos; invalida vira []."""
     entrada = str(entrada or "").strip().removesuffix("/32")

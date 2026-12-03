@@ -732,3 +732,13 @@ def test_place_before_pula_regra_dinamica():
     assert api.chamadas[-1][1]["place-before"] == "*2"
     pares = seguranca.comandos({"tipo": "winbox_porta", "chave": "winbox_porta"}, mk_wan(filter=regras))
     assert pares[0][1]["place-before"] == "*2"
+
+
+def test_bloqueados_info():
+    l = leitura(address_lists=[
+        {"list": "nodebeat-bloqueio", "address": "203.0.113.9", "comment": "NodeBeat (ana)", "creation-time": "2026-12-03 10:00:00"},
+        {"list": "nodebeat-bloqueio", "address": "203.0.113.8"},
+        {"list": "outra", "address": "198.51.100.8"}])
+    assert seguranca.bloqueados_info(l) == [
+        {"ip": "203.0.113.8", "comentario": None, "criado": None},
+        {"ip": "203.0.113.9", "comentario": "NodeBeat (ana)", "criado": "2026-12-03 10:00:00"}]

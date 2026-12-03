@@ -16,6 +16,7 @@ dependencies = [
   "argon2-cffi",
   "httpx",
   "tzdata",
+  "fpdf2",  # exportação dos IPs bloqueados em PDF
 ]
 
 [project.optional-dependencies]

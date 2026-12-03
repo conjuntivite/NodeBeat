@@ -20,8 +20,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, fw_snmp, geoip, history, inventario, mapa, painel, routeros, seguranca, store, switch_painel, tv as tv_pub, unifi, webhook, worker
-from nodebeat.rules import LIMITE, Event, MkRef, _pct
+from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tv as tv_pub, unifi, webhook, worker
+from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
 T = TypeVar("T")
@@ -285,6 +285,20 @@ async def _vida(app: FastAPI):
     # geoip leva ~3 s para carregar: em segundo plano, sem segurar o boot nem a 1.ª consulta do painel
     app.state.geoip = asyncio.create_task(asyncio.to_thread(geoip.precarregar))
     yield
+
+
+def _hora(dt: datetime) -> str:
+    """dd/mm/aaaa hh:mm no horário de Brasília (o Mongo pode devolver sem fuso: é UTC)."""
+    return (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).astimezone(SP).strftime("%d/%m/%Y %H:%M")
+
+
+def _periodo(horas: int) -> str:
+    return f"últimas {horas} h" if horas < 48 else f"últimos {horas // 24} dias"
+
+
+def _nome_pais(ip: str) -> str | None:
+    p = geoip.pais(ip)
+    return p.nome if p else None
 
 
 def create_app(db, r, settings) -> FastAPI:
@@ -551,6 +565,13 @@ def create_app(db, r, settings) -> FastAPI:
         await history.record(r, Event("reinicio", "reinicio", MkRef(id, mk["nome"]), detalhe,
                                       datetime.now(UTC), None, None))
         return {"via": via}
+
+    async def _arquivo(formato: str, nome: str, titulo: str, subtitulo: str, colunas: list[str], linhas: list[list]):
+        if formato == "csv":
+            corpo, tipo = relatorio.csv_bytes(colunas, linhas), "text/csv; charset=utf-8"
+        else:  # PDF de 30 dias pode ter milhares de linhas: fora do event loop
+            corpo, tipo = await asyncio.to_thread(relatorio.pdf_bytes, titulo, subtitulo, colunas, linhas), "application/pdf"
+        return Response(corpo, media_type=tipo, headers={"Content-Disposition": f'attachment; filename="{nome}.{formato}"'})
 
     async def _registrar_alteracao(mk: dict, detalhe: str) -> None:
         await history.record(r, Event("alteracao", "alteracao", MkRef(mk["id"], mk["nome"]), detalhe,
@@ -1456,6 +1477,39 @@ def create_app(db, r, settings) -> FastAPI:
             o["pais"] = p.cc if p else None
             o["ultimo"] = o["ultimo"].isoformat()
         return out
+
+    @mks.get("/firewalls/{id}/bloqueados.{formato}")
+    async def exportar_bloqueados_fw(id: str, formato: Literal["csv", "pdf"],
+                                     horas: int = Query(24, ge=1, le=720)) -> Response:
+        """IPs que o SonicWall barrou (GEO-IP/BOTNET) no período, com as portas que tentaram."""
+        fw = await _fw(id)
+        desde = datetime.now(UTC) - timedelta(hours=horas)
+        # shortcut: ataques_sonicwall não guarda fw_id (só existe o SonicWall da sede); com um 2º firewall, gravar fw_id lá
+        ips = await store.bloqueados_sonicwall(db, desde)
+        portas = await store.portas_bloqueadas(db, id, desde)
+        linhas = [[d["ip"], _nome_pais(d["ip"]), ", ".join(sorted(t.upper().replace("GEOIP", "GEO-IP") for t in d["tipos"])),
+                   d["n"], _hora(d["primeiro"]), _hora(d["ultimo"]), ", ".join(portas.get(d["ip"], []))] for d in ips]
+        return await _arquivo(
+            formato, f"ips-bloqueados-firewall-{datetime.now(SP):%Y-%m-%d}", "IPs bloqueados pelo firewall",
+            f"{fw['nome']} · {_periodo(horas)} · {len(linhas)} IPs · gerado em {_hora(datetime.now(UTC))}",
+            ["IP", "País", "Tipo", "Tentativas", "Primeira vez", "Última vez", "Portas atacadas"], linhas)
+
+    @mks.get("/seguranca/bloqueados.{formato}")
+    async def exportar_bloqueados_mks(formato: Literal["csv", "pdf"]) -> Response:
+        """IPs na lista de bloqueio do NodeBeat em cada MK, na última verificação de segurança."""
+        linhas = []
+        for mk in sorted(await store.list_mks(db), key=lambda m: m["nome"].casefold()):
+            s = await history.ler_seguranca(r, mk["id"]) or {}
+            info = {b["ip"]: b for b in s.get("bloqueados_info", [])}  # leitura anterior ao campo: sem quem/quando
+            lido = _hora(datetime.fromisoformat(s["verificado_em"])) if s.get("verificado_em") else None
+            for ip in sorted(s.get("bloqueados", [])):
+                b = info.get(ip, {})
+                m = re.fullmatch(r"NodeBeat \((.+)\)", b.get("comentario") or "")
+                linhas.append([ip, _nome_pais(ip), mk["nome"], m[1] if m else b.get("comentario"), b.get("criado"), lido])
+        return await _arquivo(
+            formato, f"ips-bloqueados-mks-{datetime.now(SP):%Y-%m-%d}", "IPs bloqueados nas MKs",
+            f"lista nodebeat-bloqueio · {len(linhas)} bloqueios · gerado em {_hora(datetime.now(UTC))}",
+            ["IP", "País", "MK", "Bloqueado por", "Bloqueado em", "Lido em"], linhas)
 
     @mks.get("/firewalls/{id}/vpn")
     async def vpn_fw(id: str) -> list[dict]:

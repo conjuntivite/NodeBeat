@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/eventos.dart';
 import '../widgets/painel_portas.dart';
@@ -62,22 +63,44 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errorText(e))));
   }
 
-  Future<void> _renomear() async {
-    final ctrl = TextEditingController(text: _eq!.nome);
-    final nome = await showDialog<String>(
+  /// Manual edita nome, IP e community; descoberto só renomeia (o backend recusa o resto).
+  Future<void> _editar() async {
+    final eq = _eq!, manual = eq.origem == 'manual';
+    final nome = TextEditingController(text: eq.nome), ip = TextEditingController(text: eq.ip), comm = TextEditingController();
+    final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Renomear switch'),
-        content: SizedBox(width: 360, child: TextField(controller: ctrl, autofocus: true, decoration: const InputDecoration(labelText: 'Nome'))),
+        title: Text(manual ? 'Editar switch' : 'Renomear switch'),
+        content: SizedBox(
+          width: 360,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: nome, autofocus: true, decoration: const InputDecoration(labelText: 'Nome')),
+            if (manual) ...[
+              SizedBox(height: tokensOf(c).space4),
+              TextField(controller: ip, decoration: const InputDecoration(labelText: 'IP')),
+              SizedBox(height: tokensOf(c).space4),
+              TextField(
+                controller: comm,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Community', hintText: 'em branco = mantém a atual'),
+              ),
+            ],
+          ]),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(c, ctrl.text.trim()), child: const Text('Salvar')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Salvar')),
         ],
       ),
     );
-    if (nome == null || nome.isEmpty) return;
+    final n = nome.text.trim(), i = ip.text.trim(), cm = comm.text.trim();
+    nome.dispose();
+    ip.dispose();
+    comm.dispose();
+    if (ok != true || n.isEmpty) return;
     try {
-      await widget.api.atualizarEquipamento(widget.id, nome: nome);
+      await widget.api.atualizarEquipamento(widget.id,
+          nome: n, ip: manual && i.isNotEmpty && i != eq.ip ? i : null, community: manual && cm.isNotEmpty ? cm : null);
       await _load();
     } catch (e) {
       _erro(e);
@@ -122,6 +145,7 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
           : [
               eq.ip,
               eq.localNome ?? 'Sem local',
+              if (eq.provedor != null) 'Internet ${eq.provedor}',
               if (eq.estado?['detalhe'] != null) '${eq.estado!['detalhe']}',
               if (eq.unifi?.firmware != null) 'Firmware ${eq.unifi!.firmware}${eq.unifi!.atualizacao ? ' · atualização disponível' : ''}',
             ].join(' · '),
@@ -133,7 +157,7 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
                 padding: EdgeInsets.only(top: t.space2),
                 child: Selo(rel.isEmpty ? rotulo : '$rotulo · $rel', cor, ponto: true),
               ),
-              OutlinedButton(onPressed: _renomear, child: const Text('Renomear')),
+              OutlinedButton(onPressed: _editar, child: Text(eq.origem == 'manual' ? 'Editar' : 'Renomear')),
               if (eq.origem == 'manual')
                 OutlinedButton(
                   onPressed: _apagar,
@@ -143,7 +167,7 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
                 ),
             ],
       body: eq == null
-          ? Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!, style: TradeType.bodyMd.copyWith(color: t.negative)))
+          ? Center(child: _error == null ? const BarraCarregamento() : Text(_error!, style: TradeType.bodyMd.copyWith(color: t.negative)))
           : ListView(padding: margemPagina(context), children: [
               _indicadores(t, eq),
               SizedBox(height: t.space4),

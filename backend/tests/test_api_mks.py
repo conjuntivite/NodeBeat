@@ -384,15 +384,17 @@ async def test_reiniciar_falha_devolve_502_sem_janela(client, r, monkeypatch):
 
 async def test_preparar_mk_devolve_ips(db, r):
     from dataclasses import replace
-    app = create_app(db, r, replace(SET, ip_origem="10.9.9.9", ips_publicos_sede=["203.0.113.5", "198.51.100.7"]))
+    app = create_app(db, r, replace(SET, ip_origem="10.9.9.9", ips_publicos_sede=["203.0.113.5", "198.51.100.7"],
+                                    ip_lan_sede="192.168.60.29/24"))
     await store.insert_user(db, "ana", auth.hash_password(SENHA))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as c:
         await c.post("/api/auth/login", json={"usuario": "ana", "senha": SENHA})
-        assert (await c.get("/api/preparar-mk")).json() == {"ip_origem": "10.9.9.9", "ips_publicos_sede": ["203.0.113.5", "198.51.100.7"]}
+        assert (await c.get("/api/preparar-mk")).json() == {"ip_origem": "10.9.9.9", "ips_publicos_sede": ["203.0.113.5", "198.51.100.7"],
+                                                         "ip_lan_sede": "192.168.60.29/24"}
 
 
 async def test_preparar_mk_sem_env_devolve_null(client):
-    assert (await client.get("/api/preparar-mk")).json() == {"ip_origem": None, "ips_publicos_sede": []}
+    assert (await client.get("/api/preparar-mk")).json() == {"ip_origem": None, "ips_publicos_sede": [], "ip_lan_sede": None}
 
 
 async def test_preparar_mk_exige_login(anon):
@@ -494,3 +496,62 @@ async def test_na_mk_erro_nao_de_rede_nao_pula():
         await _na_mk(MK_CASC, _fake_chamar(hosts, routeros.RouterOsError("Login recusado (usuário ou senha)")))
     assert hosts == [("10.8.0.2", 8729)]
     assert e.value.detalhe == "Login recusado (usuário ou senha)"
+
+
+async def test_mk_interna_sem_ip_publico(client):
+    # MK na rede da sede, sem IPsec nem IP público: o acesso é pelo IP interno (campo do túnel)
+    id = await criar(client, ip_tunel="192.168.60.250", ip_publico="")
+    mk = (await client.get(f"/api/mks/{id}")).json()
+    assert mk["ip_tunel"] == "192.168.60.250" and not mk["ip_publico"]
+    assert (await client.put(f"/api/mks/{id}", json={**MK, "ip_tunel": "192.168.60.250", "ip_publico": ""})).status_code == 204
+
+
+async def test_sem_ipsec_exige_ip_publico(client):
+    resp = await client.post("/api/mks", json={**MK, "ip_tunel": "", "ip_publico": "", "sem_ipsec": True})
+    assert resp.status_code == 422 and "ip_publico" in resp.text
+
+
+async def test_mk_da_rede_da_sede(client):
+    # "Mesma rede da sede": acesso pelo IP interno, sem IPsec e sem IP público
+    id = await criar(client, interna=True, ip_tunel="192.168.60.250", ip_publico="8.8.4.4", sem_ipsec=True)
+    mk = (await client.get(f"/api/mks/{id}")).json()
+    assert mk["interna"] is True and mk["ip_tunel"] == "192.168.60.250"
+    assert mk["ip_publico"] == "" and mk["sem_ipsec"] is False  # descarta o que o modo não usa
+    resp = await client.put(f"/api/mks/{id}/ipsec/peers/*1", json={"endereco": "8.8.8.8"})
+    assert resp.status_code == 409
+
+
+async def test_mk_da_rede_da_sede_exige_ip_privado(client):
+    resp = await client.post("/api/mks", json={**MK, "interna": True, "ip_tunel": "8.8.8.8"})
+    assert resp.status_code == 422 and "ip_tunel" in resp.text
+    resp = await client.post("/api/mks", json={**MK, "interna": True, "ip_tunel": ""})
+    assert resp.status_code == 422 and "ip_tunel" in resp.text
+
+
+@pytest.fixture
+def provedores(monkeypatch):
+    from nodebeat import geoip
+    monkeypatch.setattr(geoip, "provedor", {"8.8.4.4": "EXEMPLO NET TELECOM"}.get)
+
+
+async def test_provedor_pelo_ip_publico(client, provedores):
+    id = await criar(client)
+    body = (await client.get(f"/api/mks/{id}")).json()
+    assert (body["provedor"], body["provedor_manual"]) == ("EXEMPLO NET TELECOM", "")
+    assert (await client.get("/api/status")).json()["mks"][0]["provedor"] == "EXEMPLO NET TELECOM"
+
+
+async def test_provedor_manual_vence_o_automatico(client, provedores):
+    id = await criar(client, provedor_manual="  Exemplonet ")
+    body = (await client.get(f"/api/mks/{id}")).json()
+    assert (body["provedor"], body["provedor_manual"]) == ("Exemplonet", "Exemplonet")
+    assert (await client.get("/api/status")).json()["mks"][0]["provedor"] == "Exemplonet"
+
+
+async def test_provedor_sem_ip_publico_e_nulo(client, provedores):
+    id = await criar(client, ip_publico="")
+    assert (await client.get(f"/api/mks/{id}")).json()["provedor"] is None
+
+
+async def test_provedor_manual_longo_rejeitado(client):
+    assert (await client.post("/api/mks", json={**MK, "provedor_manual": "x" * 61})).status_code == 422

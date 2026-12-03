@@ -288,7 +288,7 @@ async def ultimo_evento_id(db) -> ObjectId | None:
 
 
 def _filtro_unifi(desde: datetime) -> dict:
-    return {"mk_id": {"$regex": "^eq:"}, "origem": "unifi", "recebido_em": {"$gte": desde}}  # prefixo usa o índice (mk_id, recebido_em)
+    return {"mk_id": {"$regex": "^eq:"}, "origem": {"$in": ["unifi", "dell"]}, "recebido_em": {"$gte": desde}}  # prefixo usa o índice (mk_id, recebido_em)
 
 
 async def listar_eventos_unifi(db, desde: datetime, limite: int = 100) -> list[dict]:
@@ -488,3 +488,35 @@ async def amostras_fw(db, fw_id: str, desde: datetime, ate: datetime | None = No
 async def apagar_dados_fw(db, fw_id: str) -> None:
     for c in (db.alertas_fw, db.aparelhos, db.fw_amostras, db.eventos_fw):
         await c.delete_many({"fw_id": fw_id})
+
+
+async def get_conhecidos(db, mk_id: str) -> list[dict]:
+    d = await db.seguranca.find_one({"_id": mk_id})
+    return (d or {}).get("conhecidos", [])
+
+
+async def contar_menos2(db, mk_id: str, desde: datetime) -> int:
+    """Tentativas de login do usuário "-2" (sinal de SSH atacado) desde `desde`."""
+    return await db.eventos.count_documents(
+        {"mk_id": mk_id, "tipo": "login_falha", "campos.usuario": "-2", "recebido_em": {"$gte": desde}})
+
+
+async def set_conhecido(db, mk_id: str, tipo: str, alvo: str | None, sim: bool) -> None:
+    item = {"tipo": tipo, "alvo": alvo or ""}  # o diagnóstico compara (tipo, alvo or "")
+    await db.seguranca.update_one({"_id": mk_id}, {"$addToSet" if sim else "$pull": {"conhecidos": item}}, upsert=True)
+
+
+# anteriores: {hex(chave): anterior}; a chave tem "." e "$" possíveis, o hex vira nome de campo seguro e $set atômico
+async def get_anteriores(db, mk_id: str) -> dict[str, dict]:
+    d = await db.seguranca.find_one({"_id": mk_id})
+    return {bytes.fromhex(k).decode(): v for k, v in (d or {}).get("anteriores", {}).items()}
+
+
+async def get_anterior(db, mk_id: str, chave: str) -> dict | None:
+    return (await get_anteriores(db, mk_id)).get(chave)
+
+
+async def set_anterior(db, mk_id: str, chave: str, anterior: dict | None) -> None:
+    campo = "anteriores." + chave.encode().hex()
+    op = {"$unset": {campo: ""}} if anterior is None else {"$set": {campo: anterior}}
+    await db.seguranca.update_one({"_id": mk_id}, op, upsert=True)

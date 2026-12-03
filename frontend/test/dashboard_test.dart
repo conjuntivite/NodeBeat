@@ -176,6 +176,19 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('coluna Provedor mostra e ordena; sem provedor vira traço', (t) async {
+    final body = _status();
+    (body['mks'] as List)[0]['provedor'] = 'Zeta Net';
+    (body['mks'] as List)[2]['provedor'] = 'Alfa Telecom';
+    await _show(t, body);
+    expect(find.descendant(of: _rows().at(1), matching: find.text('—')), findsWidgets);
+    await t.tap(find.text('Provedor'));
+    await t.pump();
+    expect(find.descendant(of: _rows().first, matching: find.text('Alfa Telecom')), findsOneWidget);
+    expect(find.descendant(of: _rows().at(1), matching: find.text('Zeta Net')), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('401 volta ao login', (t) async {
     await _show(t, {'detail': 'x'}, status: 401);
     expect(find.text('LOGIN'), findsOneWidget);

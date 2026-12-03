@@ -25,8 +25,12 @@ class MkRow {
         ifacesOk = j['ifaces_ok'],
         ifacesTotal = j['ifaces_total'],
         alertas = List<String>.from(j['alertas']),
-        versao = j['versao'];
+        versao = j['versao'],
+        provedor = j['provedor'];
   final String id, nome;
+
+  /// Provedor de internet: o digitado no cadastro ou o dono do IP público; null sem IP público.
+  final String? provedor;
 
   /// no_ar | offline | vpn_caiu | erro_acesso | reiniciando | aguardando
   final String status;
@@ -98,6 +102,7 @@ class Equipamento {
         local = j['local'],
         localNome = j['local_nome'],
         origem = j['origem'],
+        provedor = j['provedor'],
         estado = j['estado'] as Map<String, dynamic>?,
         portasTotal = j['portas_total'] ?? 0,
         portasUp = j['portas_up'] ?? 0,
@@ -106,7 +111,8 @@ class Equipamento {
         unifi = j['unifi'] is Map ? UnifiSwitch.fromJson(Map<String, dynamic>.from(j['unifi'])) : null;
   final String id, tipo, nome, ip;
   final UnifiSwitch? unifi;
-  final String? local, localNome, origem;
+  /// Provedor do local (MK ou sede); só nos cadastrados à mão.
+  final String? local, localNome, origem, provedor;
   final Map<String, dynamic>? estado;
   final int portasTotal, portasUp;
   final List<PortaVista> portas;
@@ -278,22 +284,26 @@ class MkDetail {
         ipTunel = j['ip_tunel'],
         ipPublico = j['ip_publico'],
         semIpsec = j['sem_ipsec'] == true,
+        interna = j['interna'] == true,
         usuario = j['usuario'],
         interfacesVigiadas = List<String>.from(j['interfaces_vigiadas'] ?? []),
         certSha256 = j['cert_sha256'],
         temRw = j['tem_rw'] == true,
+        provedor = j['provedor'],
+        provedorManual = j['provedor_manual'] ?? '',
         estado = j['estado'] == null ? null : MkEstado.fromJson(j['estado']);
-  final String id, nome, ipTunel, ipPublico, usuario;
-  final bool semIpsec, temRw;
+  final String id, nome, ipTunel, ipPublico, usuario, provedorManual;
+  final String? provedor;
+  final bool semIpsec, interna, temRw;
   final List<String> interfacesVigiadas;
   final String? certSha256;
   final MkEstado? estado;
 }
 
 class MkInput {
-  MkInput({required this.nome, required this.ipTunel, required this.ipPublico, required this.usuario, this.semIpsec = false, this.senha, this.senhaRw, this.removerRw = false});
-  final String nome, ipTunel, ipPublico, usuario;
-  final bool semIpsec, removerRw;
+  MkInput({required this.nome, required this.ipTunel, required this.ipPublico, required this.usuario, this.semIpsec = false, this.interna = false, this.senha, this.senhaRw, this.removerRw = false, this.provedorManual = ''});
+  final String nome, ipTunel, ipPublico, usuario, provedorManual;
+  final bool semIpsec, interna, removerRw;
 
   /// null/vazio = manter a senha de alterações (nodebeat-rw).
   final String? senhaRw;
@@ -301,7 +311,8 @@ class MkInput {
   /// null na edição = manter a senha atual (o campo não é enviado).
   final String? senha;
   Map<String, dynamic> toJson() => {
-        'nome': nome, 'ip_tunel': ipTunel, 'ip_publico': ipPublico, 'usuario': usuario, 'sem_ipsec': semIpsec,
+        'nome': nome, 'ip_tunel': ipTunel, 'ip_publico': ipPublico, 'usuario': usuario, 'sem_ipsec': semIpsec, 'interna': interna,
+        'provedor_manual': provedorManual,
         if (senha != null) 'senha': senha,
         if (senhaRw != null) 'senha_rw': senhaRw,
         if (removerRw) 'remover_rw': true,
@@ -388,8 +399,9 @@ class HistEvent {
 class PrepararMkInfo {
   PrepararMkInfo.fromJson(Map<String, dynamic> j)
       : ipOrigem = j['ip_origem'],
-        ipsSede = List<String>.from(j['ips_publicos_sede'] ?? const []);
-  final String? ipOrigem;
+        ipsSede = List<String>.from(j['ips_publicos_sede'] ?? const []),
+        ipLanSede = j['ip_lan_sede'];
+  final String? ipOrigem, ipLanSede;
   final List<String> ipsSede;
 }
 
@@ -432,7 +444,8 @@ class ContaMk {
       : mkId = j['mk_id'],
         nome = j['nome'],
         n = (j['n'] as num).toInt();
-  final String mkId, nome;
+  final String? mkId; // a TV pública não recebe mk_id
+  final String nome;
   final int n;
 }
 
@@ -451,7 +464,7 @@ class Ataque {
   Ataque({
     required this.ip, this.pais, this.paisNome, this.lat, this.lon,
     required this.mkNome, required this.via, required this.n, required this.sucesso,
-    required this.quando, this.usuario,
+    required this.quando, this.usuario, this.mkId,
   });
   Ataque.fromJson(Map<String, dynamic> j)
       : ip = j['ip'],
@@ -464,13 +477,91 @@ class Ataque {
         n = (j['n'] as num).toInt(),
         sucesso = j['sucesso'] == true,
         quando = DateTime.parse(j['quando']),
-        usuario = j['usuario'];
+        usuario = j['usuario'],
+        mkId = j['mk_id']; // ausente na TV pública
   final String ip, mkNome, via;
-  final String? pais, paisNome, usuario;
+  final String? pais, paisNome, usuario, mkId;
   final double? lat, lon;
   final int n;
   final bool sucesso;
   final DateTime quando;
+}
+
+class BloqueioResultado {
+  BloqueioResultado.fromJson(Map<String, dynamic> j)
+      : bloqueados = List<String>.from(j['bloqueados'] ?? const []),
+        recusados = [for (final e in _lista(j['recusados'])) (ip: '${e['ip']}', motivo: '${e['motivo']}')];
+  final List<String> bloqueados;
+  final List<({String ip, String motivo})> recusados;
+}
+
+List<String> _textos(Object? l) => [for (final e in (l as List? ?? const [])) '$e'];
+
+class SegurancaResumo {
+  SegurancaResumo.fromJson(Map<String, dynamic> j)
+      : mkId = j['mk_id'],
+        nome = j['nome'],
+        estado = j['estado'] ?? 'desconhecido',
+        resumo = _textos(j['resumo']),
+        pendencias = _textos(j['pendencias']),
+        verificadoEm = j['verificado_em'],
+        erro = j['erro'];
+  final String mkId, nome, estado;
+  final List<String> resumo, pendencias;
+  final String? verificadoEm, erro;
+}
+
+class Achado {
+  Achado.fromJson(Map<String, dynamic> j)
+      : chave = j['chave'],
+        tipo = j['tipo'],
+        gravidade = j['gravidade'],
+        titulo = j['titulo'],
+        detalhe = j['detalhe'] ?? '',
+        alvo = j['alvo'] ?? '',
+        corrigivel = j['corrigivel'] == true,
+        nota = j['nota'],
+        comandos = _textos(j['comandos']);
+  final String chave, tipo, gravidade, titulo, detalhe, alvo;
+  final bool corrigivel;
+  final String? nota;
+  final List<String> comandos;
+}
+
+/// GET /mks/{id}/seguranca. Os atacantes (24 h) têm o formato do feed de ataques.
+class SegurancaMk {
+  SegurancaMk.fromJson(Map<String, dynamic> j)
+      : estado = j['estado'] ?? 'desconhecido',
+        achados = [for (final e in _lista(j['achados'])) Achado.fromJson(e)],
+        pendencias = _textos(j['pendencias']),
+        verificadoEm = j['verificado_em'],
+        erro = j['erro'],
+        rwPolicy = j['rw_policy'] == true,
+        bloqueados = _textos(j['bloqueados']),
+        corrigidas = [for (final e in _lista(j['corrigidas'])) '${e['chave']}'],
+        atacantes = [for (final e in _lista(j['atacantes'])) Ataque.fromJson(e)];
+  final String estado;
+  final List<Achado> achados;
+  final List<String> pendencias, bloqueados, corrigidas;
+  final String? verificadoEm, erro;
+  final bool rwPolicy;
+  final List<Ataque> atacantes;
+}
+
+class Limpeza {
+  Limpeza.fromJson(Map<String, dynamic> j)
+      : feitos = _textos(j['feitos']),
+        voltaram = j['voltaram'] == null ? null : _textos(j['voltaram']),
+        falhas = [for (final e in _lista(j['falhas'])) (chave: '${e['chave']}', detalhe: '${e['detalhe']}')],
+        bloqueados = _textos(j['bloqueados']),
+        recusados = [for (final e in _lista(j['recusados'])) (ip: '${e['ip']}', motivo: '${e['motivo']}')],
+        pedemConfirmacao = _textos(j['pedem_confirmacao']);
+  final List<String> feitos, bloqueados, pedemConfirmacao;
+
+  /// null: não deu para reler a MK depois de limpar (a tela não pode dizer que ficou limpa).
+  final List<String>? voltaram;
+  final List<({String chave, String detalhe})> falhas;
+  final List<({String ip, String motivo})> recusados;
 }
 
 class FeedAtaques {
@@ -518,8 +609,36 @@ class AtencaoItem {
       : mkId = j['mk_id'],
         nome = j['nome'],
         semaforo = j['semaforo'],
-        motivo = j['motivo'];
+        motivo = j['motivo'],
+        detalhes = [for (final d in j['detalhes'] ?? []) AtencaoDetalhe.fromJson(d)];
   final String mkId, nome, semaforo, motivo;
+  final List<AtencaoDetalhe> detalhes;
+}
+
+/// Um motivo do semáforo: o que fazer e os eventos que o dispararam (mais recentes primeiro).
+class AtencaoDetalhe {
+  AtencaoDetalhe.fromJson(Map<String, dynamic> j)
+      : motivo = j['motivo'],
+        tipo = j['tipo'],
+        semaforo = j['semaforo'],
+        comoCorrigir = j['como_corrigir'],
+        total = (j['total'] as num).toInt(),
+        ocorrencias = [for (final o in j['ocorrencias'] ?? []) Ocorrencia.fromJson(o)];
+  final String motivo, tipo, semaforo, comoCorrigir;
+  final int total; // ocorrências traz no máximo 20
+  final List<Ocorrencia> ocorrencias;
+}
+
+class Ocorrencia {
+  Ocorrencia.fromJson(Map<String, dynamic> j)
+      : quando = DateTime.parse(j['quando']),
+        tipo = j['tipo'],
+        evento = j['evento'],
+        ipOrigem = j['ip_origem'],
+        ipDestino = j['ip_destino'];
+  final DateTime quando;
+  final String tipo, evento;
+  final String? ipOrigem, ipDestino;
 }
 
 class Incidente {
@@ -877,12 +996,16 @@ class Eu {
   Eu.fromJson(Map<String, dynamic> j)
       : usuario = j['usuario'],
         admin = j['admin'] == true,
-        tema = j['tema'];
+        tema = j['tema'],
+        destaque = j['destaque'];
   final String usuario;
   final bool admin;
 
   /// 'claro' | 'escuro' | null (nunca escolheu).
   final String? tema;
+
+  /// Id de [destaques] (lib/theme/destaques.dart) ou null (nunca escolheu: grafite).
+  final String? destaque;
 }
 
 class Usuario {
@@ -943,6 +1066,8 @@ class ApiClient {
   Future<Eu> me() async => Eu.fromJson(await _send('GET', '/auth/me'));
 
   Future<void> salvarTema(String tema) => _send('PUT', '/auth/tema', body: {'tema': tema});
+
+  Future<void> salvarDestaque(String id) => _send('PUT', '/auth/destaque', body: {'destaque': id});
 
   Future<void> trocarSenha(String atual, String nova) => _send('PUT', '/auth/senha', body: {'atual': atual, 'nova': nova});
 
@@ -1117,6 +1242,33 @@ class ApiClient {
 
   Future<EventosSwitches> eventosSwitches(String periodo) async =>
       EventosSwitches.fromJson(await _send('GET', '/eventos/switches?periodo=${Uri.encodeQueryComponent(periodo)}'));
+
+  /// 409 "já entrou pelo Winbox" só passa com [confirmarWinbox] (depois de o usuário confirmar).
+  Future<BloqueioResultado> bloquear(String mkId, List<String> ips, {bool confirmarWinbox = false}) async =>
+      BloqueioResultado.fromJson(await _send('POST', '/mks/$mkId/bloqueios', body: {'ips': ips, 'confirmar_winbox': confirmarWinbox}));
+
+  Future<List<SegurancaResumo>> listaSeguranca() async =>
+      [for (final j in await _send('GET', '/seguranca')) SegurancaResumo.fromJson(j)];
+
+  Future<SegurancaMk> seguranca(String id) async => SegurancaMk.fromJson(await _send('GET', '/mks/$id/seguranca'));
+
+  Future<List<SegurancaResumo>> verificarSeguranca({String? mkId}) async =>
+      [for (final j in await _send('POST', '/seguranca/verificar', body: {'mk_id': mkId})) SegurancaResumo.fromJson(j)];
+
+  Future<void> desbloquear(String id, String ip) => _send('DELETE', '/mks/$id/bloqueios/${Uri.encodeComponent(ip)}');
+
+  // a chave tem "|", ":" e "/": sempre codificada
+  /// Devolve o `revert` da rede de segurança: "desarmado", "pendente" ou null.
+  Future<String?> aplicarCorrecao(String id, String chave) async =>
+      (await _send('POST', '/mks/$id/correcoes/${Uri.encodeComponent(chave)}'))['revert'] as String?;
+
+  Future<void> desfazerCorrecao(String id, String chave) => _send('DELETE', '/mks/$id/correcoes/${Uri.encodeComponent(chave)}');
+
+  Future<Limpeza> limparInvasao(String id, List<String> chaves) async =>
+      Limpeza.fromJson(await _send('POST', '/mks/$id/limpar', body: {'chaves': chaves}));
+
+  Future<void> marcarNosso(String id, String tipo, String alvo, bool nosso) =>
+      _send('PUT', '/mks/$id/conhecidos', body: {'tipo': tipo, 'alvo': alvo, 'nosso': nosso});
 
   Future<void> esquecerIp(String id, String ip) => _send('DELETE', '/mks/$id/ips/$ip');
 

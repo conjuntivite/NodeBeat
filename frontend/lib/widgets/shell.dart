@@ -16,13 +16,15 @@ const itensNav = <ItemNav>[
   (chave: 'switch', rotulo: 'Switch', icone: Icons.lan_outlined),
   (chave: 'firewall', rotulo: 'Firewall', icone: Icons.shield_outlined),
   (chave: 'eventos', rotulo: 'Eventos', icone: Icons.insights_outlined),
+  (chave: 'ataques', rotulo: 'Ataques', icone: Icons.public),
+  (chave: 'seguranca', rotulo: 'Segurança', icone: Icons.security_outlined),
   (chave: 'faixas', rotulo: 'Faixas de IP', icone: Icons.account_tree_outlined),
   (chave: 'preparar', rotulo: 'Preparar MK', icone: Icons.terminal),
   (chave: 'usuarios', rotulo: 'Usuários', icone: Icons.group_outlined), // só admin
 ];
 
 const _abas = {'mk': 0, 'switch': 1, 'firewall': 2};
-const _rotas = {'eventos': '/eventos', 'faixas': '/faixas', 'preparar': '/preparar-mk', 'usuarios': '/usuarios'};
+const _rotas = {'eventos': '/eventos', 'ataques': '/ataques', 'seguranca': '/seguranca', 'faixas': '/faixas', 'preparar': '/preparar-mk', 'usuarios': '/usuarios'};
 
 /// Navega pela barra lateral. O painel fica sempre na base da pilha (ele toca o som);
 /// aberto por link direto, sem painel por baixo, a tela pedida substitui a atual.
@@ -99,7 +101,10 @@ class AppShell extends StatelessWidget {
     ];
     Widget itens(BuildContext c, {required bool comRotulo}) => ValueListenableBuilder<Eu?>(
       valueListenable: usuarioAtual,
-      builder: (_, eu, _) => Column(
+      // janela baixa: a barra rola em vez de estourar; alta: o Spacer empurra o tema para o fim
+      builder: (_, eu, _) => LayoutBuilder(builder: (_, cs) => SingleChildScrollView(child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: cs.maxHeight),
+      child: IntrinsicHeight(child: Column(
       crossAxisAlignment: comRotulo ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
       children: [
         for (final i in itensNav)
@@ -119,11 +124,11 @@ class AppShell extends StatelessWidget {
         const Spacer(),
         Row(
           mainAxisAlignment: comRotulo ? MainAxisAlignment.start : MainAxisAlignment.center,
-          children: [if (comRotulo) ...[...rodape, const ThemeToggle(), ...conta(c, true), ...fim]],
+          children: [if (comRotulo) ...[...rodape, const ThemeToggle(), const DestaqueMenu(), ...conta(c, true), ...fim]],
         ),
-        if (!comRotulo) ...[...rodape, const ThemeToggle(), ...conta(c, false), ...fim],
+        if (!comRotulo) ...[...rodape, const ThemeToggle(), const DestaqueMenu(), ...conta(c, false), ...fim],
       ],
-    ));
+    ))))));
     final lateral = Container(
       padding: EdgeInsets.symmetric(vertical: t.space3, horizontal: t.space2),
       decoration: BoxDecoration(
@@ -436,7 +441,7 @@ class Indicador extends StatelessWidget {
   }
 }
 
-/// Abas em pílula (Tabs do design system): fundo surface-200, ativa em pink.
+/// Abas em pílula (Tabs do design system): fundo surface-200, ativa na cor de destaque.
 class AbasPilula extends StatelessWidget {
   const AbasPilula({super.key, required this.itens, required this.valor, required this.aoMudar, this.desabilitados = const {}, this.dicaDesabilitado});
   final List<String> itens;

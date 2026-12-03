@@ -170,7 +170,7 @@ def test_porta_nao_numerica_e_parametros_nulos():
 
 
 def test_grupos_cobrem_tipos():
-    assert {*TIPOS.values(), "outro"} == set(GRUPOS)
+    assert {*TIPOS.values(), "outro", "login", "logout", "login_falha"} == set(GRUPOS)  # os 3 do Dell
 
 
 def test_mensagens_sem_cliente_porta_admin():

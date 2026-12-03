@@ -23,6 +23,27 @@ NORMAIS = {"login_ok", "ok"}  # subtipos que aparecem nos blocos mas não entram
 _FALHA_LOGIN = re.compile(r"login failure for user (\S*) from ([\d.]+) via (\S+)")
 _VPN_FALHA = re.compile(r"fail|error|invalid|no suitable|timed? ?out|mismatch|not found", re.I)
 _LINK_FISICO = re.compile(r"collision|duplex mismatch", re.I)
+_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+OCORRENCIAS_MAX = 20  # por motivo, as mais recentes: o total vai à parte
+
+# O que fazer em cada motivo do semáforo (texto para o operador, mostrado no detalhe do "Atenção agora").
+COMO_CORRIGIR = {
+    "login_externo": "Confirme com o dono do usuário se o acesso foi dele. Se não foi: troque a senha, desative o "
+                     "usuário e restrinja o serviço (IP > Services > Available From) à rede da sede e à VPN.",
+    "reboot": "Veja a energia (fonte, nobreak), a temperatura e o uptime em System > Resources. Confira também se "
+              "algum script ou o watchdog está reiniciando a MK (System > Scheduler e System > Watchdog).",
+    "oscilacao": "Cabo, conector ou porta com defeito, ou falha na negociação: troque o cabo, teste outra porta e, "
+                 "se continuar, fixe velocidade e duplex nos dois lados.",
+    "vpn": "Confira se o outro lado está no ar e se o IP público dele mudou. Compare as propostas das fases 1 e 2 "
+           "(criptografia, hash, grupo DH) e a chave nos dois lados.",
+    "pppoe": "Quedas de vários PPPoE ao mesmo tempo costumam vir do link ou do concentrador: fale com a operadora "
+             "e veja a energia do equipamento de acesso.",
+    "nunca": "Ligue o envio de logs da MK para o NodeBeat (botão \"Ligar eventos\" no detalhe da MK).",
+    "silencio": "Veja se a MK está no ar e se ela alcança o NodeBeat pelo túnel. Confira o envio remoto em "
+                "System > Logging (action remote).",
+    "usuario_novo": "Confirme se alguém da equipe criou este usuário. Se não: remova-o e troque as senhas de admin.",
+    "habitual": "Veja os eventos abaixo: o tipo que mais aparece aponta o serviço ou a porta com problema.",
+}
 
 
 @dataclass
@@ -187,12 +208,14 @@ def montar(eventos: list[dict], mks: list[dict], ctx: Ctx, agora: datetime, peri
     por_ev: dict[str, list[dict]] = defaultdict(list)
     for ev in sorted(eventos, key=lambda x: x["recebido_em"]):
         por_ev[ev["mk_id"]].append(ev)
-    semaforo, novos_por_mk = {}, {}
+    ip_mk = {m["id"]: m.get("ip_tunel") for m in mks}
+    semaforo, novos_por_mk, detalhes = {}, {}, {}
     for i in nomes:
-        verm, amar, novos = _regras(por_ev[i], ctx, agora)
-        semaforo[i] = ("vermelho" if verm else "amarelo" if amar else "verde", verm + amar)
+        verm, amar, novos = _regras(por_ev[i], ctx, agora, ip_mk.get(i))
+        detalhes[i] = [{**m, "semaforo": "vermelho"} for m in verm] + [{**m, "semaforo": "amarelo"} for m in amar]
+        semaforo[i] = ("vermelho" if verm else "amarelo" if amar else "verde", [m["motivo"] for m in detalhes[i]])
         novos_por_mk[i] = novos
-    atencao = sorted(({"mk_id": i, "nome": nomes[i], "semaforo": c, "motivo": "; ".join(m)}
+    atencao = sorted(({"mk_id": i, "nome": nomes[i], "semaforo": c, "motivo": "; ".join(m), "detalhes": detalhes[i]}
                       for i, (c, m) in semaforo.items() if c != "verde"),
                      key=lambda a: a["semaforo"] != "vermelho")
     incidentes = [{"inicio": x["inicio"].isoformat(), "fim": x["fim"].isoformat(), "sintoma": x["sintoma"],
@@ -260,35 +283,56 @@ def _sintoma(c: str, st: str) -> str | None:
         "vpn_falha" if (c, st) == ("vpn", "falha") else None)
 
 
+def _ocorrencia(ev: dict, ip_mk: str | None) -> dict:
+    f = falha_login(ev)
+    origem = ev["campos"].get("ip") or (f and f[1]) or next(
+        (ip for ip in _IPV4.findall(ev["mensagem"]) if ip != ip_mk), None)
+    return {"quando": ev["recebido_em"].isoformat(), "tipo": ev["tipo"], "evento": ev["mensagem"],
+            "ip_origem": origem, "ip_destino": ip_mk}
+
+
+def _motivo(texto: str, tipo: str, evs: list[dict], ip_mk: str | None) -> dict:
+    """Motivo do semáforo com os eventos que o dispararam (`evs` em ordem crescente) e o que fazer."""
+    return {"motivo": texto, "tipo": tipo, "como_corrigir": COMO_CORRIGIR[tipo], "total": len(evs),
+            "ocorrencias": [_ocorrencia(e, ip_mk) for e in evs[::-1][:OCORRENCIAS_MAX]]}
+
+
 def _usuario(ev: dict) -> str | None:
     return ev["campos"].get("usuario") if ev["tipo"] in ("config", "login", "logout") else None
 
 
-def _regras(evs: list[dict], ctx: Ctx, agora: datetime) -> tuple[list[str], list[str], set[str]]:
-    """(motivos vermelhos, motivos amarelos, usuários novos) de uma MK; `evs` em ordem crescente."""
+def _regras(evs: list[dict], ctx: Ctx, agora: datetime,
+            ip_mk: str | None = None) -> tuple[list[dict], list[dict], set[str]]:
+    """(motivos vermelhos, motivos amarelos, usuários novos) de uma MK; `evs` em ordem crescente.
+
+    Cada motivo é um dict de `_motivo`: texto, tipo, como corrigir e os eventos que o dispararam."""
     d24, d15, h1 = agora - timedelta(hours=24), timedelta(minutes=15), timedelta(hours=1)
     verm, amar = [], []
     rec = [(e, categoria(e, ctx)) for e in evs if e["recebido_em"] >= d24]
-    login = next(((e, c) for e, c in rec if c == ("acesso", "login_externo_ok")), None)
-    if login:
-        cp = login[0]["campos"]
-        verm.append(f"Login de fora: {cp.get('usuario')} de {cp.get('ip')} via {cp.get('via')}")
-    reboots = sum(1 for _, c in rec if c == ("erros", "reboot"))
-    if reboots >= REBOOTS_24H:
-        verm.append(f"Reinícios repetidos ({reboots} em 24 h)")
-    downs: dict[str, list[datetime]] = defaultdict(list)
-    for e, c in rec:
-        if c == ("erros", "interface_down"):
-            downs[e["mensagem"].split(" ", 1)[0]].append(e["recebido_em"])
-    verm += [f"Oscilação em {i}" for i, t in downs.items() if _rajada(t, FLAP_N, h1)]
-    if _rajada([e["recebido_em"] for e, c in rec if c == ("vpn", "falha")], VPN_FALHAS_N, h1):
-        verm.append("Falhas de VPN repetidas")
-    if _rajada([e["recebido_em"] for e, c in rec if c == ("erros", "pppoe")], PPPOE_MASSA_N, d15):
-        verm.append("Queda em massa de PPPoE")
+    so = lambda alvo: [e for e, c in rec if c == alvo]  # noqa: E731
+    logins = so(("acesso", "login_externo_ok"))
+    if logins:
+        cp = logins[0]["campos"]
+        verm.append(_motivo(f"Login de fora: {cp.get('usuario')} de {cp.get('ip')} via {cp.get('via')}",
+                            "login_externo", logins, ip_mk))
+    reboots = so(("erros", "reboot"))
+    if len(reboots) >= REBOOTS_24H:
+        verm.append(_motivo(f"Reinícios repetidos ({len(reboots)} em 24 h)", "reboot", reboots, ip_mk))
+    downs: dict[str, list[dict]] = defaultdict(list)
+    for e in so(("erros", "interface_down")):
+        downs[e["mensagem"].split(" ", 1)[0]].append(e)
+    verm += [_motivo(f"Oscilação em {i}", "oscilacao", d, ip_mk)
+             for i, d in downs.items() if _rajada([e["recebido_em"] for e in d], FLAP_N, h1)]
+    vpn = so(("vpn", "falha"))
+    if _rajada([e["recebido_em"] for e in vpn], VPN_FALHAS_N, h1):
+        verm.append(_motivo("Falhas de VPN repetidas", "vpn", vpn, ip_mk))
+    pppoe = so(("erros", "pppoe"))
+    if _rajada([e["recebido_em"] for e in pppoe], PPPOE_MASSA_N, d15):
+        verm.append(_motivo("Queda em massa de PPPoE", "pppoe", pppoe, ip_mk))
     if not evs:
-        amar.append("Nunca mandou eventos")
+        amar.append(_motivo("Nunca mandou eventos", "nunca", [], ip_mk))
     elif evs[-1]["recebido_em"] < agora - timedelta(hours=SILENCIO_H):
-        amar.append("Sem eventos há mais de 24 h")
+        amar.append(_motivo("Sem eventos há mais de 24 h", "silencio", evs[-1:], ip_mk))  # o último que chegou
     primeira: dict[str, datetime] = {}
     for e in evs:
         u = _usuario(e)
@@ -296,14 +340,16 @@ def _regras(evs: list[dict], ctx: Ctx, agora: datetime) -> tuple[list[str], list
             primeira.setdefault(u, e["recebido_em"])
     antigo = any(t < d24 for t in primeira.values())
     novos = {u for u, t in primeira.items() if antigo and t >= d24}
-    amar += [f"Usuário novo: {u}" for u in sorted(novos)]
+    amar += [_motivo(f"Usuário novo: {u}", "usuario_novo", [e for e, _ in rec if _usuario(e) == u], ip_mk)
+             for u in sorted(novos)]
     # Acesso externo e PPPoE-auth ficam de fora: são ruído constante da internet/sondas.
     conta = lambda e, c: c and c[0] in ("vpn", "erros") or c == ("autenticacao", "falha_interna")  # noqa: E731
-    n24 = sum(1 for e, c in rec if conta(e, c))
+    contados = [e for e, c in rec if conta(e, c)]
+    n24 = len(contados)
     antes = sum(1 for e in evs if agora - timedelta(hours=24 + 168) <= e["recebido_em"] < d24
                 and conta(e, categoria(e, ctx)))
     if n24 >= HABITUAL_MIN and n24 > HABITUAL_FATOR * antes / 7:
-        amar.append(f"Acima do habitual ({n24} em 24 h, média {antes / 7:.0f}/dia)")
+        amar.append(_motivo(f"Acima do habitual ({n24} em 24 h, média {antes / 7:.0f}/dia)", "habitual", contados, ip_mk))
     return verm, amar, novos
 
 

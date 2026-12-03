@@ -5,6 +5,7 @@ import '../api/client.dart';
 import '../mk_script.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/shell.dart';
 
@@ -60,7 +61,7 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
       body: i == null
           ? Center(
               child: _error == null
-                  ? const CircularProgressIndicator()
+                  ? const BarraCarregamento()
                   : Text(_error!, style: TradeType.bodyMd.copyWith(color: t.negative)))
           : ListView(padding: margemPagina(context), children: [
               _novaMk(context, t, i),
@@ -91,7 +92,7 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
         ]),
       );
     }
-    final script = scriptPreparar(ipOrigem: i.ipOrigem!, ipsSede: i.ipsSede, senha: _senha);
+    final script = scriptPreparar(ipOrigem: i.ipOrigem!, ipsSede: i.ipsSede, senha: _senha, ipLanSede: i.ipLanSede);
     Widget passo(String n, String s) => Padding(
           padding: EdgeInsets.only(bottom: t.space2),
           child: Text('$n. $s', style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),
@@ -176,7 +177,7 @@ class _PrepararMkScreenState extends State<PrepararMkScreen> {
         Text(titulo, style: TradeType.heading4.copyWith(color: t.fgPrimary)),
         SizedBox(height: t.space3),
         Text(
-            'Cria o usuário nodebeat-rw, que o NodeBeat usa para alterar dados da MK: liberar portas (port forward) e trocar o peer do IPsec. '
+            'Cria o usuário nodebeat-rw, que o NodeBeat usa para alterar dados da MK: liberar portas, trocar o peer do IPsec e remover usuários e chaves de invasores. '
             'O usuário monitor continua só leitura. Depois de colar, preencha a senha em Editar MK → Senha de alterações. '
             'Rodar de novo troca a senha.',
             style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),

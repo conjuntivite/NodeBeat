@@ -78,7 +78,8 @@ async def current_user(request: Request) -> dict:
     u = await store.get_user(request.app.state.db, usuario) if usuario else None
     if not u:
         raise HTTPException(401, "Não autenticado")
-    return {"usuario": usuario, "admin": u.get("admin", True), "tema": u.get("tema"), "token": token}
+    return {"usuario": usuario, "admin": u.get("admin", True), "tema": u.get("tema"), "destaque": u.get("destaque"),
+            "token": token}
 
 
 async def admin_user(user: dict = Depends(current_user)) -> dict:

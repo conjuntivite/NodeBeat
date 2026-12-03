@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/shell.dart';
 import '../widgets/heartbeat.dart';
@@ -14,6 +15,7 @@ import '../widgets/alteracoes.dart';
 import '../widgets/inventario.dart';
 import '../widgets/mapa.dart';
 import '../widgets/painel_portas.dart';
+import 'seguranca.dart';
 
 class MkDetailScreen extends StatefulWidget {
   const MkDetailScreen({super.key, required this.api, required this.id, this.chooseInterfaces = false});
@@ -216,7 +218,7 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
       body: mk == null
           ? Center(
               child: _error == null
-                  ? const CircularProgressIndicator()
+                  ? const BarraCarregamento()
                   : Text(_error!, style: TradeType.bodyMd.copyWith(color: t.negative)))
           : ListView(padding: margemPagina(context), children: [
               if (mk.estado != null && mk.estado!.portas.isNotEmpty) ...[
@@ -238,12 +240,13 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
               SizedBox(height: t.space4),
               IpsCard(key: ValueKey('i$_inv'), api: widget.api, id: widget.id),
               SizedBox(height: t.space4),
-              if (!mk.semIpsec) ...[
+              if (!mk.semIpsec && !mk.interna) ...[
                 IpsecCard(key: ValueKey('ipsec$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw, ipsSede: _ipsSede),
                 SizedBox(height: t.space4),
               ],
               PortasLiberadasCard(key: ValueKey('pl$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw),
               SizedBox(height: t.space4),
+              SegurancaResumoCard(key: ValueKey('s$_inv'), api: widget.api, id: widget.id), // espaço próprio: some sem leitura
               EventosCard(key: ValueKey('e$_inv'), api: widget.api, id: widget.id, ipTunel: mk.ipTunel, semIpsec: mk.semIpsec),
               SizedBox(height: t.space4),
               _history(t),
@@ -302,8 +305,14 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
           metric('Memória', e?.mem == null ? '—' : '${e!.mem!.round()}%'),
           metric('Uptime', e?.uptime ?? '—'),
           metric('Versão', e?.versao ?? '—'),
-          if (!mk.semIpsec) metric('IP no túnel', mk.ipTunel, copiavel: true) else metric('Acesso', 'IP público (sem IPsec)'),
-          metric('IP público', mk.ipPublico, copiavel: true),
+          if (mk.interna)
+            metric('IP interno', mk.ipTunel, copiavel: true)
+          else if (!mk.semIpsec)
+            metric('IP no túnel', mk.ipTunel, copiavel: true)
+          else
+            metric('Acesso', 'IP público (sem IPsec)'),
+          if (!mk.interna) metric('IP público', mk.ipPublico, copiavel: true),
+          if (mk.provedor != null) metric('Provedor', mk.provedor!),
           metric('Usuário', mk.usuario),
         ]),
         SizedBox(height: t.space6),

@@ -17,9 +17,10 @@ Color corVia(PaletaMapa p, String via) {
 
 /// Lista ao vivo embaixo do mapa da TV: as tentativas mais recentes, a mais nova no topo.
 class ListaAoVivo extends StatelessWidget {
-  const ListaAoVivo({super.key, required this.recentes, required this.paleta});
+  const ListaAoVivo({super.key, required this.recentes, required this.paleta, this.aoTocar});
   final List<Ataque> recentes;
   final PaletaMapa paleta;
+  final void Function(Ataque)? aoTocar; // admin: toque abre o bloqueio
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +78,8 @@ class ListaAoVivo extends StatelessWidget {
         if (recentes.isEmpty)
           Text('Aguardando tentativas', style: TradeType.bodySm.copyWith(color: t.fgMuted))
         else
-          for (final a in recentes) linha(a),
+          for (final a in recentes)
+            aoTocar == null ? linha(a) : InkWell(onTap: () => aoTocar!(a), child: linha(a)),
       ]),
     );
   }
@@ -116,11 +118,10 @@ class ColunaTops extends StatelessWidget {
             corpo,
           ]),
         );
-    Widget item(String? cc, String nome, int n) => Padding(
+    Widget item(String? cc, String nome, int n, {bool bandeira = true}) => Padding(
           padding: EdgeInsets.symmetric(vertical: t.space1),
           child: Row(children: [
-            Bandeira(cc),
-            SizedBox(width: t.space2),
+            if (bandeira) ...[Bandeira(cc), SizedBox(width: t.space2)],
             Expanded(child: Text(nome, overflow: TextOverflow.ellipsis, style: TradeType.bodyMd.copyWith(color: t.fgPrimary))),
             Text('$n', style: dataStyle(context, TradeType.dataSm)),
           ]),
@@ -142,6 +143,9 @@ class ColunaTops extends StatelessWidget {
             dados: [for (final e in vias.take(5)) (e.key.toUpperCase(), e.value)],
             cores: [for (final e in vias.take(5)) corVia(paleta, e.key)],
           )),
+          bloco('Top tentativas por MK', Column(children: [
+            for (final m in acesso.porMk.take(5)) item(null, m.nome, m.n, bandeira: false),
+          ])),
         ]),
       ),
     );

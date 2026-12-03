@@ -63,7 +63,30 @@ Map<String, dynamic> painelJson() => {
         {'mk_id': 'b', 'nome': 'Beta', 'semaforo': 'verde', 'motivos': [], 'contagens': {'acesso': 3}},
       ],
       'atencao': [
-        {'mk_id': 'a', 'nome': 'Alfa', 'semaforo': 'vermelho', 'motivo': 'Login de fora: admin de 203.0.113.9 via ssh'},
+        {
+          'mk_id': 'a',
+          'nome': 'Alfa',
+          'semaforo': 'vermelho',
+          'motivo': 'Login de fora: admin de 203.0.113.9 via ssh',
+          'detalhes': [
+            {
+              'motivo': 'Login de fora: admin de 203.0.113.9 via ssh',
+              'tipo': 'login_externo',
+              'semaforo': 'vermelho',
+              'como_corrigir': 'Troque a senha do usuário.',
+              'total': 1,
+              'ocorrencias': [
+                {
+                  'quando': '2026-03-05T13:04:05+00:00',
+                  'tipo': 'login',
+                  'evento': 'user admin logged in from 203.0.113.9 via ssh',
+                  'ip_origem': '203.0.113.9',
+                  'ip_destino': '10.9.0.2',
+                },
+              ],
+            },
+          ],
+        },
       ],
       'incidentes': [
         {'inicio': '2026-03-05T13:00:00+00:00', 'fim': '2026-03-05T13:10:00+00:00', 'sintoma': 'interface_down', 'mks': ['Alfa', 'Beta', 'Gama']},
@@ -102,6 +125,9 @@ void main() {
     expect(p.blocos['erros']!.interfaces.first['interface'], 'ether3');
     expect(p.blocos['vpn']!.ultimos.first['mensagem'], contains('ph2'));
     expect(p.atencao.first.motivo, startsWith('Login de fora'));
+    final d = p.atencao.first.detalhes.single;
+    expect((d.tipo, d.total, d.comoCorrigir), ('login_externo', 1, 'Troque a senha do usuário.'));
+    expect((d.ocorrencias.single.ipOrigem, d.ocorrencias.single.ipDestino), ('203.0.113.9', '10.9.0.2'));
     expect(p.incidentes.first.mks, ['Alfa', 'Beta', 'Gama']);
     expect(p.config.first.foraHorario, true);
     expect(p.config.first.usuarioNovo, true);

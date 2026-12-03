@@ -50,7 +50,8 @@ Map<String, dynamic> _unifi({int clientes30 = 30}) => {
     };
 
 Future<void> _show(WidgetTester t,
-    {String origem = 'manual', Map<String, dynamic>? unifi, double largura = 1400, Brightness brilho = Brightness.light}) async {
+    {String origem = 'manual', Map<String, dynamic>? unifi, double largura = 1400, Brightness brilho = Brightness.light,
+    List<http.Request>? puts}) async {
   t.view.physicalSize = Size(largura, 2000);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -59,7 +60,12 @@ Future<void> _show(WidgetTester t,
     for (var i = 1; i <= 4; i++) 'sfp$i': {'up': false, 'desde': null, 'caiu_em': null, 'velocidade': null},
   };
   portas['0/5'] = {'up': true, 'desde': '2026-01-01T10:00:00Z', 'caiu_em': null, 'velocidade': 100};
-  final mock = MockClient((req) async => switch (req.url.path) {
+  final mock = MockClient((req) async {
+    if (req.method == 'PUT') {
+      puts?.add(req);
+      return http.Response('', 204);
+    }
+    return switch (req.url.path) {
         '/api/equipamentos/s1' => _json({
             'id': 's1', 'tipo': 'switch', 'nome': 'sw-sede', 'ip': '10.0.0.9', 'local': 'sede', 'local_nome': 'Sede',
             'origem': origem, 'portas_total': 52, 'portas_up': 2,
@@ -69,7 +75,8 @@ Future<void> _show(WidgetTester t,
             'unifi': unifi,
           }),
         _ => _json([]),
-      });
+      };
+  });
   await t.pumpWidget(MaterialApp(theme: tradeTheme(brilho), home: SwitchDetailScreen(ApiClient(client: mock), 's1')));
   await t.pump();
   await t.pump();
@@ -114,7 +121,7 @@ void main() {
 
   testWidgets('manual tem Apagar (com confirmação); descoberto não tem', (t) async {
     await _show(t);
-    expect(find.text('Renomear'), findsOneWidget);
+    expect(find.text('Editar'), findsOneWidget);
     await t.tap(find.text('Apagar'));
     await t.pump();
     expect(find.text('Apagar sw-sede?'), findsOneWidget);
@@ -124,6 +131,26 @@ void main() {
     await _show(t, origem: 'descoberto');
     expect(find.text('Renomear'), findsOneWidget);
     expect(find.text('Apagar'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('manual edita IP e community; community em branco não vai', (t) async {
+    final puts = <http.Request>[];
+    await _show(t, puts: puts);
+    await t.tap(find.text('Editar'));
+    await t.pump();
+    final ip = find.widgetWithText(TextField, 'IP');
+    expect(t.widget<TextField>(ip).controller!.text, '10.0.0.9');
+    await t.enterText(ip, '10.0.0.10');
+    await t.tap(find.text('Salvar'));
+    await t.pump();
+    expect(jsonDecode(puts.single.body), {'nome': 'sw-sede', 'ip': '10.0.0.10'});
+    await t.tap(find.text('Editar'));
+    await t.pump();
+    await t.enterText(find.widgetWithText(TextField, 'Community'), 'nova');
+    await t.tap(find.text('Salvar'));
+    await t.pump();
+    expect(jsonDecode(puts.last.body)['community'], 'nova');
     await t.pumpWidget(const SizedBox());
   });
 

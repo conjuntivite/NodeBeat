@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
+import logging
 import re
 import time
 from collections import Counter
@@ -19,32 +20,15 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, fw_snmp, geoip, history, inventario, mapa, painel, routeros, store, switch_painel, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, fw_snmp, geoip, history, inventario, mapa, painel, routeros, seguranca, store, switch_painel, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
 T = TypeVar("T")
+log = logging.getLogger(__name__)
 
 
-async def _na_mk(mk: dict, chamar: Callable[..., T], publico_primeiro: bool = False) -> tuple[T, str]:
-    """Tenta túnel, IP público e porta alternativa; só SemConexao pula para o próximo caminho."""
-    passos = [("tunel", mk["ip_tunel"], {})]
-    if mk.get("ip_publico"):
-        passos += [("publico", mk["ip_publico"], {}), ("publico", mk["ip_publico"], {"porta": routeros.PORTA_API_ALT})]
-    if publico_primeiro:
-        passos.sort(key=lambda p: p[0] != "publico")
-    erros: dict[str, str] = {}
-    for rotulo, host, kw in passos:
-        try:
-            return await asyncio.to_thread(chamar, host, **kw), rotulo
-        except routeros.SemConexao as e:
-            erros[rotulo] = e.detalhe
-        except routeros.RouterOsError as e:
-            erros[rotulo] = e.detalhe
-            break
-    nomes = {"tunel": "Túnel", "publico": "IP público"}
-    raise routeros.RouterOsError(
-        ". ".join(f"{nomes[k]}: {v}" for k, v in erros.items()) if len(erros) > 1 else next(iter(erros.values())))
+_na_mk = routeros.na_mk  # o worker usa o mesmo caminho (túnel -> IP público -> porta alternativa)
 _MSG_SEM_RW = ("Para alterar esta MK pelo NodeBeat, aplique o script 'permitir alterações' da página "
                "Preparar MK e preencha a senha no cadastro.")
 
@@ -61,6 +45,11 @@ class LoginIn(BaseModel):
 
 class TemaIn(BaseModel):
     tema: Literal["claro", "escuro"]
+
+
+class DestaqueIn(BaseModel):
+    # mesmas ids de frontend/lib/theme/destaques.dart; sem vermelho, que se confunde com os alertas
+    destaque: Literal["grafite", "ciano", "indigo", "violeta"]
 
 
 class SenhaIn(BaseModel):
@@ -124,12 +113,19 @@ class PortaIn(BaseModel):
 class MkIn(BaseModel):
     nome: str = Field(min_length=1, max_length=80)
     ip_tunel: str = ""  # vazio quando sem_ipsec
-    ip_publico: str
+    ip_publico: str = ""  # vazio = MK sem IP público (ex.: na rede da sede, acessada pelo IP interno)
     sem_ipsec: bool = False  # MK sem VPN: o NodeBeat acessa pelo IP público (guardado também como ip_tunel)
+    interna: bool = False  # MK na rede da sede: acesso pelo IP interno (em ip_tunel), sem IPsec nem IP público
     usuario: str = Field(min_length=1)
     senha: str = ""
     senha_rw: str = ""  # senha do usuário nodebeat-rw (alterações); vazio = não mexe
     remover_rw: bool = False
+    provedor_manual: str = Field("", max_length=60)  # vazio = o da base de ASN pelo IP público
+
+    @field_validator("provedor_manual")
+    @classmethod
+    def _provedor(cls, v: str) -> str:
+        return v.strip()
 
     @field_validator("nome", "usuario")
     @classmethod
@@ -142,8 +138,8 @@ class MkIn(BaseModel):
     @field_validator("ip_tunel", "ip_publico")
     @classmethod
     def _ip(cls, v: str, info) -> str:
-        if not v and info.field_name == "ip_tunel":
-            return v  # o handler exige quando não é sem_ipsec
+        if not v:
+            return v  # o handler exige: ip_tunel com IPsec, ip_publico sem IPsec
         ip = ipaddress.IPv4Address(v)  # ValueError -> 422
         if info.field_name == "ip_tunel":  # faixa privada (ou redes extra) é checada no handler, que tem o settings
             ok = not (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast)
@@ -193,6 +189,53 @@ class ApelidoIn(BaseModel):
 class RotuloPortaIn(BaseModel):
     porta: str = Field(min_length=1, max_length=100)
     rotulo: str | None = Field(None, max_length=40)
+
+
+class VerificarIn(BaseModel):
+    mk_id: str | None = None
+
+
+class BloqueioIn(BaseModel):
+    ips: list[str] = Field(min_length=1, max_length=500)
+    confirmar_winbox: bool = False
+
+
+class LimparIn(BaseModel):
+    chaves: list[str]
+
+
+class ConhecidoIn(BaseModel):
+    tipo: str = Field(min_length=1)
+    alvo: str | None = None
+    nosso: bool
+
+
+_espera = time.sleep  # o limpar espera 5 s antes de reler (trocado nos testes)
+_MSG_POLICY = "Rode de novo o script 'permitir alterações' nesta MK"
+_MSG_FTP = ("Para apagar arquivo o nodebeat-rw precisa das policies ftp e sensitive (.backup). No terminal da MK: "
+            "/user group set nodebeat-rw policy=read,write,api,policy,ftp,sensitive")
+_MSG_WINBOX = "Esse IP já entrou pelo Winbox com sucesso. É você?"
+_ORDEM_SEG = {"invadida": 0, "exposta": 1, "desconhecido": 2, "ok": 3}
+
+
+class _Falha502(Exception):
+    """Falha da MK numa escrita de segurança: vira 502 {"detalhe"} (texto já seguro para mostrar)."""
+
+
+def _motivo(ip: str, protegidos: set[str]) -> str | None:
+    try:
+        v4 = ipaddress.ip_address(ip).version == 4
+    except ValueError:
+        v4 = False
+    return seguranca.motivo_recusa(ip, protegidos) if v4 else "IP inválido"  # a address-list é IPv4
+
+
+def _bloquear(api, protegidos: set[str], ips: list[str], comentario: str) -> tuple[list[str], list[str], list[dict]]:
+    """Filtra pelos protegidos ANTES de bloquear (seguranca.bloquear não confere); (aceitos, novos, recusados)."""
+    ips = list(dict.fromkeys(ips))
+    recusados = [{"ip": ip, "motivo": m} for ip in ips if (m := _motivo(ip, protegidos))]
+    ok = [ip for ip in ips if not _motivo(ip, protegidos)]
+    return ok, (seguranca.bloquear(api, ok, comentario) if ok else []), recusados
 
 
 class VigiadasIn(BaseModel):
@@ -247,6 +290,10 @@ def create_app(db, r, settings) -> FastAPI:
     app = FastAPI(lifespan=_vida)
     app.state.db, app.state.r, app.state.settings = db, r, settings
 
+    @app.exception_handler(_Falha502)
+    async def _falha502(request: Request, exc: _Falha502) -> JSONResponse:
+        return JSONResponse({"detalhe": exc.args[0]}, status_code=502)
+
     @app.exception_handler(RequestValidationError)
     async def _invalida(request: Request, exc: RequestValidationError) -> JSONResponse:
         # Só loc + texto fixo: nunca "input"/"ctx" (eco do corpo vazaria a senha).
@@ -281,11 +328,16 @@ def create_app(db, r, settings) -> FastAPI:
 
     @app.get("/api/auth/me")
     async def me(user: dict = Depends(auth.current_user)) -> dict:
-        return {k: user[k] for k in ("usuario", "admin", "tema")}
+        return {k: user[k] for k in ("usuario", "admin", "tema", "destaque")}
 
     @app.put("/api/auth/tema", status_code=204)
     async def tema(body: TemaIn, user: dict = Depends(auth.current_user)) -> Response:
         await store.atualizar_user(db, user["usuario"], {"tema": body.tema})
+        return Response(status_code=204)
+
+    @app.put("/api/auth/destaque", status_code=204)
+    async def destaque(body: DestaqueIn, user: dict = Depends(auth.current_user)) -> Response:
+        await store.atualizar_user(db, user["usuario"], {"destaque": body.destaque})
         return Response(status_code=204)
 
     @app.put("/api/auth/senha", status_code=204)
@@ -354,6 +406,9 @@ def create_app(db, r, settings) -> FastAPI:
             raise HTTPException(404, "MK não encontrada")
         return mk
 
+    def _provedor(mk: dict) -> str | None:
+        return mk.get("provedor_manual") or (geoip.provedor(mk["ip_publico"]) if mk.get("ip_publico") else None)
+
     async def _nome_livre(nome: str, ignorar: str | None = None) -> None:
         # ponytail: varre a coleção (dezenas de MKs); índice único com collation se crescer
         if any(m["nome"].casefold() == nome.casefold() and m["id"] != ignorar for m in await store.list_mks(db)):
@@ -380,7 +435,8 @@ def create_app(db, r, settings) -> FastAPI:
             linhas.append(({"id": mk["id"], "nome": mk["nome"], "status": s, "desde": (st or {}).get("desde"),
                             "cpu": (st or {}).get("cpu"), "mem": (st or {}).get("mem"),
                             "uptime": (st or {}).get("uptime"), "ifaces_ok": sum(ifaces.get(n) is True for n in vig),
-                            "ifaces_total": len(vig), "alertas": alertas, "versao": (st or {}).get("versao")},
+                            "ifaces_total": len(vig), "alertas": alertas, "versao": (st or {}).get("versao"),
+                            "provedor": _provedor(mk)},
                            s in FORA))
         linhas.sort(key=lambda x: (not x[1], not x[0]["alertas"], x[0]["nome"].casefold()))
         eng = await r.get("engine")
@@ -399,7 +455,13 @@ def create_app(db, r, settings) -> FastAPI:
     def _tunel_ok(body: MkIn) -> dict:
         """Campos a gravar; sem IPsec o IP de acesso (ip_tunel) é o público."""
         campos = body.model_dump(exclude={"senha", "senha_rw", "remover_rw"})
+        if body.interna:
+            if not body.ip_tunel or not ipaddress.IPv4Address(body.ip_tunel).is_private:
+                raise HTTPException(422, [{"loc": ["body", "ip_tunel"], "msg": "Use o IP interno (privado) da MK"}])
+            return campos | {"ip_publico": "", "sem_ipsec": False}
         if body.sem_ipsec:
+            if not body.ip_publico:
+                raise HTTPException(422, [{"loc": ["body", "ip_publico"], "msg": "Campo obrigatório"}])
             return campos | {"ip_tunel": body.ip_publico}
         if not body.ip_tunel:
             raise HTTPException(422, [{"loc": ["body", "ip_tunel"], "msg": "Campo obrigatório"}])
@@ -425,10 +487,11 @@ def create_app(db, r, settings) -> FastAPI:
     @mks.get("/mks/{id}")
     async def obter(id: str) -> dict:
         mk = await _achar(id)
-        tem_rw = bool(mk.get("senha_rw_cifrada"))
-        mk = {k: v for k, v in mk.items() if k in ("id", "nome", "ip_tunel", "ip_publico", "usuario", "sem_ipsec",
-                                                   "interfaces_vigiadas", "cert_sha256")}
-        mk["tem_rw"] = tem_rw
+        tem_rw, provedor = bool(mk.get("senha_rw_cifrada")), _provedor(mk)
+        mk = {k: v for k, v in mk.items() if k in ("id", "nome", "ip_tunel", "ip_publico", "usuario", "sem_ipsec", "interna",
+                                                   "interfaces_vigiadas", "cert_sha256", "provedor_manual")}
+        mk["tem_rw"], mk["provedor"] = tem_rw, provedor
+        mk.setdefault("provedor_manual", "")
         mk["estado"] = (await history.load_states(r)).get(id)
         return mk
 
@@ -508,7 +571,7 @@ def create_app(db, r, settings) -> FastAPI:
     @mks.put("/mks/{id}/ipsec/peers/{peer_id}")
     async def trocar_peer(id: str, peer_id: str, body: PeerIn, user: dict = Depends(auth.current_user)):
         mk = await _achar(id)
-        if mk.get("sem_ipsec"):
+        if mk.get("sem_ipsec") or mk.get("interna"):
             raise HTTPException(409, "MK sem IPsec")
         senha = _senha_rw(mk)
         escreveu = []
@@ -611,6 +674,220 @@ def create_app(db, r, settings) -> FastAPI:
                                    + (" pelo IP público" if via == "publico" else ""))
         return Response(status_code=204)
 
+    # --- Segurança: leitura para todo logado; toda escrita só admin, com o nodebeat-rw ---
+
+    async def _seg_atualizar(mk: dict) -> None:
+        try:
+            await worker.verificar_mk(db, r, settings, mk, datetime.now(UTC))
+        except Exception as e:  # a escrita já deu certo; o seg: se acerta na próxima vigilância
+            log.warning("mk %s: segurança: %s", mk["id"], type(e).__name__)
+
+    async def _rw(mk: dict, usar: Callable) -> tuple:
+        """usar(api) numa sessão nodebeat-rw; devolve (resultado, caminho) com o host/porta que funcionou."""
+        senha, caminho, entrou = _senha_rw(mk), {}, []
+
+        def usar_uma_vez(api):
+            entrou.append(1)
+            return usar(api)
+
+        def chamar(host, **kw):
+            if entrou:  # caiu no meio da escrita: refazer por outro caminho perderia os anteriores
+                raise routeros.RouterOsError("A conexão caiu no meio da alteração; confira a MK antes de repetir")
+            caminho.update(host=host, kw=kw)
+            return routeros.sessao(host, USUARIO_RW, senha, mk.get("cert_sha256"), usar_uma_vez, **kw)
+        try:
+            res, _ = await _na_mk(mk, chamar)
+        except HTTPException:
+            raise
+        except ValueError as e:  # recusa do seguranca (duas WANs, revert pendente, sem desfazer): texto próprio
+            raise HTTPException(409, str(e))
+        except routeros.RouterOsError as e:
+            raise _Falha502(e.detalhe)
+        except Exception as e:  # nunca ecoar str(e): pode conter segredo
+            log.warning("mk %s: escrita de segurança: %s", mk["id"], type(e).__name__)
+            raise _Falha502("Resposta inesperada da API")
+        return res, caminho
+
+    async def _contexto_seg(id: str) -> tuple[list[dict], int]:
+        return (await store.get_conhecidos(db, id),
+                await store.contar_menos2(db, id, datetime.now(UTC) - timedelta(days=30)))
+
+    async def _logins_externos(id: str) -> list[dict]:
+        """campos dos logins de fora aceitos nos últimos 30 dias (o mesmo critério no bloqueio e no limpar)."""
+        ctx = painel.Ctx(settings.sede_redes, settings.ips_publicos_sede)
+        evs = await store.listar_eventos_periodo(db, datetime.now(UTC) - timedelta(days=30), id)
+        return [ev["campos"] for ev in evs if painel.categoria(ev, ctx) == ("acesso", "login_externo_ok")]
+
+    @mks.get("/seguranca")
+    async def lista_seguranca() -> list[dict]:
+        out = []
+        for mk in await store.list_mks(db):
+            s = await history.ler_seguranca(r, mk["id"]) or {}
+            out.append({"mk_id": mk["id"], "nome": mk["nome"], "estado": s.get("estado", "desconhecido"),
+                        "resumo": [a["titulo"] for a in s.get("achados", [])], "pendencias": s.get("pendencias", []),
+                        "verificado_em": s.get("verificado_em"), "erro": s.get("erro")})
+        out.sort(key=lambda x: (_ORDEM_SEG.get(x["estado"], 2), x["nome"].casefold()))
+        return out
+
+    @mks.post("/seguranca/verificar")
+    async def verificar_seguranca(body: VerificarIn, _: dict = Depends(auth.admin_user)) -> list[dict]:
+        if body.mk_id:
+            await worker.verificar_mk(db, r, settings, await _achar(body.mk_id), datetime.now(UTC))
+        else:
+            await worker.run_seguranca(db, r, settings, datetime.now(UTC))
+        return await lista_seguranca()
+
+    @mks.get("/mks/{id}/seguranca")
+    async def seguranca_mk(id: str) -> dict:
+        mk = await _achar(id)
+        s = await history.ler_seguranca(r, id) or {"estado": "desconhecido", "achados": [], "pendencias": [],
+                                                   "verificado_em": None, "erro": None}
+        s.setdefault("bloqueados", [])
+        for a in s["achados"]:
+            a.setdefault("comandos", [])
+        # achado é sempre problema vivo; o que dá para desfazer é o corrigido que sumiu da leitura
+        vivos = {a["chave"] for a in s["achados"]}
+        s["corrigidas"] = [{"chave": c} for c in await store.get_anteriores(db, id) if c not in vivos]
+        evs = await store.listar_eventos_periodo(db, datetime.now(UTC) - timedelta(hours=24), id)
+        s["atacantes"], _ = ataques.agrupar(evs, {id: mk["nome"]},
+                                            painel.Ctx(settings.sede_redes, settings.ips_publicos_sede))
+        return s
+
+    @mks.post("/mks/{id}/bloqueios")
+    async def bloquear_ips(id: str, body: BloqueioIn, user: dict = Depends(auth.admin_user)):
+        mk = await _achar(id)
+        _senha_rw(mk)
+        winbox = {c["ip"] for c in await _logins_externos(id) if c.get("via") == "winbox"}
+        if not body.confirmar_winbox and winbox & set(body.ips):
+            return JSONResponse({"detalhe": _MSG_WINBOX}, status_code=409)
+
+        def usar(api):
+            prot = seguranca.protegidos(seguranca.ler(api), settings, mk.get("ip_publico"))
+            return _bloquear(api, prot, body.ips, f"NodeBeat ({user['usuario']})")
+        (ok, novos, recusados), _ = await _rw(mk, usar)
+        if novos:
+            await _registrar_alteracao(mk, f"Bloqueado {', '.join(novos)}, por {user['usuario']}")
+        await _seg_atualizar(mk)
+        return {"bloqueados": ok, "recusados": recusados}
+
+    @mks.delete("/mks/{id}/bloqueios/{ip}", status_code=204)
+    async def desbloquear_ip(id: str, ip: str, user: dict = Depends(auth.admin_user)) -> Response:
+        mk = await _achar(id)
+        achou, _ = await _rw(mk, lambda api: seguranca.desbloquear(api, ip))
+        if not achou:
+            raise HTTPException(404, "IP não está bloqueado nesta MK")
+        await _registrar_alteracao(mk, f"Desbloqueado {ip}, por {user['usuario']}")
+        await _seg_atualizar(mk)
+        return Response(status_code=204)
+
+    @mks.post("/mks/{id}/correcoes/{chave:path}")  # :path: o alvo de arquivo tem "/"
+    async def aplicar_correcao(id: str, chave: str, user: dict = Depends(auth.admin_user)) -> dict:
+        mk = await _achar(id)
+        conhecidos, menos2 = await _contexto_seg(id)
+
+        def usar(api):
+            leitura = seguranca.ler(api)
+            diag = seguranca.diagnosticar(leitura, conhecidos, menos2, mk.get("ip_publico"), mk["usuario"])
+            achado = next((a for a in diag["achados"] if a["chave"] == chave), None)
+            if achado is None:
+                raise HTTPException(404, "Achado não encontrado na MK")
+            if not achado["corrigivel"]:
+                raise HTTPException(409, achado["nota"] or "Esse achado não tem correção automática")
+            if achado["tipo"] in ("usuario", "chave_ssh") and not diag["rw_policy"]:
+                raise HTTPException(409, _MSG_POLICY)
+            if achado["tipo"] == "arquivo_export" and not (
+                    diag["rw_ftp"] and (diag["rw_sensitive"] or not chave.endswith(".backup"))):
+                raise HTTPException(409, _MSG_FTP)
+            return achado, seguranca.aplicar(api, achado, leitura, mk["usuario"])["anterior"]
+        (achado, anterior), caminho = await _rw(mk, usar)
+        if achado["tipo"] not in seguranca.SEM_DESFAZER:
+            await store.set_anterior(db, id, chave, anterior)
+        revert = None
+        if achado["tipo"] in seguranca.REDE:  # desarma por uma sessão nova, pelo mesmo caminho da correção
+            try:
+                await asyncio.to_thread(routeros.sessao, caminho["host"], USUARIO_RW, _senha_rw(mk), mk.get("cert_sha256"),
+                                        lambda api: seguranca.desarmar_revert(api, chave), **caminho["kw"])
+                revert = "desarmado"
+            except Exception as e:  # não voltou a falar com a MK: ela desfaz sozinha em 5 min
+                log.warning("mk %s: desarmar revert: %s", id, type(e).__name__)
+                revert = "pendente"
+        feito = (f"Removido usuário {achado['alvo']}" if achado["tipo"] == "usuario"
+                 else f"Correção {chave} aplicada") + f", por {user['usuario']}"
+        await _registrar_alteracao(mk, feito + (" (desfaz sozinha em 5 min)" if revert == "pendente" else ""))
+        await _seg_atualizar(mk)
+        return {"ok": True, "revert": revert}
+
+    @mks.delete("/mks/{id}/correcoes/{chave:path}", status_code=204)
+    async def desfazer_correcao(id: str, chave: str, user: dict = Depends(auth.admin_user)) -> Response:
+        mk = await _achar(id)
+        if (tipo := chave.split(":", 1)[0]) in seguranca.SEM_DESFAZER:
+            raise HTTPException(409, f"{tipo} não tem desfazer")
+        anterior = await store.get_anterior(db, id, chave)
+        if anterior is None:
+            raise HTTPException(409, "Nada a desfazer: essa correção não foi aplicada pelo NodeBeat")
+
+        def usar(api):
+            seguranca.desfazer(api, chave, anterior)
+            if chave.split(":", 1)[0] in seguranca.REDE:  # senão o revert armado recusa um novo aplicar por 5 min
+                seguranca.desarmar_revert(api, chave)
+        await _rw(mk, usar)
+        await store.set_anterior(db, id, chave, None)
+        await _registrar_alteracao(mk, f"Correção {chave} desfeita, por {user['usuario']}")
+        await _seg_atualizar(mk)
+        return Response(status_code=204)
+
+    @mks.post("/mks/{id}/limpar")
+    async def limpar_invasao(id: str, body: LimparIn, user: dict = Depends(auth.admin_user)) -> dict:
+        mk = await _achar(id)
+        conhecidos, menos2 = await _contexto_seg(id)
+        logins = await _logins_externos(id)
+        # quem entrou pelo Winbox pode ser o operador: nunca bloqueia calado, a tela pede confirmação
+        winbox = list(dict.fromkeys(c["ip"] for c in logins if c.get("via") == "winbox"))
+        entraram = [c["ip"] for c in logins if c["ip"] not in winbox]
+        marcadas = set(body.chaves)
+
+        def usar(api):
+            leitura = seguranca.ler(api)
+            diag = seguranca.diagnosticar(leitura, conhecidos, menos2, mk.get("ip_publico"), mk["usuario"])
+            res = seguranca.limpar(api, [a for a in diag["achados"] if a["chave"] in marcadas], leitura, conhecidos,
+                                   menos2, mk.get("ip_publico"), espera=_espera, leitor=mk["usuario"])
+            res["bloqueados"], res["recusados"], res["pedem_confirmacao"] = [], [], winbox
+            try:  # uma falha aqui não pode perder os anteriores do que já foi limpo
+                prot = seguranca.protegidos(leitura, settings, mk.get("ip_publico"))
+                res["pedem_confirmacao"] = [ip for ip in winbox if not _motivo(ip, prot)]
+                _, res["bloqueados"], res["recusados"] = _bloquear(api, prot, entraram, f"NodeBeat ({user['usuario']})")
+            except Exception as e:
+                log.warning("mk %s: bloqueio na limpeza: %s", id, type(e).__name__)
+                res["falhas"].append({"chave": "bloqueio", "detalhe": "Não consegui bloquear os IPs que entraram"})
+            return res
+        res, _ = await _rw(mk, usar)
+        for chave, anterior in res["anteriores"].items():
+            if chave.split(":", 1)[0] not in seguranca.SEM_DESFAZER:
+                await store.set_anterior(db, id, chave, anterior)
+        n, volta = len(res["feitos"]), res["voltaram"]
+        texto = f"Limpeza de invasão: {n} {'item' if n == 1 else 'itens'}"
+        if volta is None:
+            texto += ", não foi possível reler"
+        elif volta:
+            texto += f", {len(volta)} {'voltou' if len(volta) == 1 else 'voltaram'} ({', '.join(volta)})"
+        if falhas := [f for f in res["falhas"] if f["chave"] != "releitura"]:  # a releitura já foi dita acima
+            texto += f", {len(falhas)} falha(s)"
+        await _registrar_alteracao(mk, texto + f", por {user['usuario']}")
+        if res["bloqueados"]:
+            await _registrar_alteracao(mk, f"Bloqueado {', '.join(res['bloqueados'])}, por {user['usuario']}")
+        await _seg_atualizar(mk)
+        return res
+
+    @mks.put("/mks/{id}/conhecidos", status_code=204)
+    async def marcar_conhecido(id: str, body: ConhecidoIn, user: dict = Depends(auth.admin_user)) -> Response:
+        mk = await _achar(id)
+        await store.set_conhecido(db, id, body.tipo, body.alvo, body.nosso)
+        item = f"{body.tipo} {body.alvo}" if body.alvo else body.tipo
+        await _registrar_alteracao(mk, f"{'Marcado' if body.nosso else 'Desmarcado'} como nosso: {item}, "
+                                       f"por {user['usuario']}")
+        await _seg_atualizar(mk)
+        return Response(status_code=204)
+
     @mks.put("/mks/{id}/interfaces-vigiadas", status_code=204)
     async def vigiar(id: str, body: VigiadasIn) -> Response:
         await _achar(id)
@@ -662,7 +939,8 @@ def create_app(db, r, settings) -> FastAPI:
 
     @mks.get("/preparar-mk")
     async def preparar_mk() -> dict:
-        return {"ip_origem": settings.ip_origem, "ips_publicos_sede": settings.ips_publicos_sede}
+        return {"ip_origem": settings.ip_origem, "ips_publicos_sede": settings.ips_publicos_sede,
+                "ip_lan_sede": settings.ip_lan_sede}
 
     @mks.post("/faixas/atualizar", status_code=202)
     async def pedir_atualizacao() -> Response:
@@ -884,15 +1162,25 @@ def create_app(db, r, settings) -> FastAPI:
             raise HTTPException(404, "Equipamento não encontrado")
         return eq
 
-    async def _linha(eq: dict, estado: dict | None, nomes: dict[str, str]) -> dict:
+    def _provedor_local(local: str, mks_: dict[str, dict]) -> str | None:
+        """O switch sai pela internet do local: a MK onde está ou os links da sede."""
+        if local != "sede":
+            return _provedor(mks_[local]) if local in mks_ else None
+        nomes = dict.fromkeys(filter(None, map(geoip.provedor, settings.ips_publicos_sede)))
+        return " / ".join(nomes) or None
+
+    async def _linha(eq: dict, estado: dict | None, mks_: dict[str, dict]) -> dict:
         portas = (estado or {}).get("portas") or {}
+        local = mks_.get(eq["local"])
         return {"id": eq["id"], "tipo": eq["tipo"], "nome": eq["nome"], "ip": eq["ip"], "local": eq["local"],
-                "local_nome": "Sede" if eq["local"] == "sede" else nomes.get(eq["local"], eq["local"]),
+                "local_nome": "Sede" if eq["local"] == "sede" else (local or {}).get("nome", eq["local"]),
+                # só os cadastrados: os achados na varredura da rede ficam sem provedor
+                "provedor": _provedor_local(eq["local"], mks_) if eq["origem"] == "manual" else None,
                 "origem": eq["origem"], "estado": estado, "portas_total": len(portas),
                 "portas_up": sum(p.get("up") is True for p in portas.values())}
 
-    async def _nomes_mks() -> dict[str, str]:
-        return {m["id"]: m["nome"] for m in await store.list_mks(db)}
+    async def _mks_por_id() -> dict[str, dict]:
+        return {m["id"]: m for m in await store.list_mks(db)}
 
     def _ip_ok(ip: str) -> str:
         try:
@@ -907,8 +1195,8 @@ def create_app(db, r, settings) -> FastAPI:
 
     @mks.get("/equipamentos")
     async def listar_eqs(tipo: str | None = None) -> list[dict]:
-        estados, nomes = await history.load_eq_states(r), await _nomes_mks()
-        linhas = [await _linha(e, estados.get(e["id"]), nomes) for e in await store.listar_equipamentos(db, tipo)]
+        estados, mks_ = await history.load_eq_states(r), await _mks_por_id()
+        linhas = [await _linha(e, estados.get(e["id"]), mks_) for e in await store.listar_equipamentos(db, tipo)]
         linhas.sort(key=lambda x: (x["local"] != "sede", x["local_nome"].casefold(), x["nome"].casefold()))
         return linhas
 
@@ -939,7 +1227,7 @@ def create_app(db, r, settings) -> FastAPI:
     async def obter_eq(id: str) -> dict:
         eq = await _eq(id)
         estado = (await history.load_eq_states(r)).get(id)
-        return await _linha(eq, estado, await _nomes_mks()) | {"uplinks": (estado or {}).get("uplinks") or {},
+        return await _linha(eq, estado, await _mks_por_id()) | {"uplinks": (estado or {}).get("uplinks") or {},
                                                                "unifi": await _unifi_eq(id, estado)}
 
     @mks.put("/equipamentos/{id}", status_code=204)

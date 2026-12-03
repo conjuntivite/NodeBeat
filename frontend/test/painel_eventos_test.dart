@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,8 +9,9 @@ import 'package:nodebeat/api/client.dart';
 import 'package:nodebeat/screens/painel_eventos.dart';
 import 'package:nodebeat/theme/theme.dart';
 import 'package:nodebeat/theme/tokens.g.dart';
+import 'package:nodebeat/widgets/barra_carregamento.dart';
 import 'package:nodebeat/widgets/mapa_ataques.dart';
-import 'package:nodebeat/widgets/common.dart' show TradeCard;
+import 'package:nodebeat/widgets/painel_cards.dart' show DetalheAtencao;
 
 import 'painel_api_test.dart' show painelJson;
 
@@ -211,12 +213,40 @@ void main() {
     expect(urls.last.queryParameters['mk'], 'b');
   });
 
-  testWidgets('tocar numa MK da faixa de atenção abre o detalhe', (t) async {
+  testWidgets('tocar numa MK da faixa de atenção mostra os eventos, os IPs e o que fazer; Abrir MK leva à MK', (t) async {
     await _show(t);
     await t.tap(find.byKey(const Key('atencao-a')));
     await t.pumpAndSettle();
+    final janela = find.byType(DetalheAtencao);
+    expect(janela, findsOneWidget);
+    for (final txt in ['user admin logged in from 203.0.113.9 via ssh', '203.0.113.9', '10.9.0.2', 'Login · Login de fora: admin de 203.0.113.9 via ssh']) {
+      expect(find.descendant(of: janela, matching: find.text(txt)), findsOneWidget, reason: txt);
+    }
+    expect(find.descendant(of: janela, matching: find.textContaining('Troque a senha do usuário.', findRichText: true)), findsOneWidget);
+    expect(find.text('detalhe da MK a'), findsNothing); // não pula mais direto para a MK
+    await t.tap(find.text('Abrir MK'));
+    await t.pumpAndSettle();
     expect(find.text('detalhe da MK a'), findsOneWidget);
   });
+
+  testWidgets('detalhe da atenção fecha no X', (t) async {
+    await _show(t);
+    await t.tap(find.byKey(const Key('atencao-a')));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byType(DetalheAtencao), matching: find.byTooltip('Fechar')));
+    await t.pumpAndSettle();
+    expect(find.byType(DetalheAtencao), findsNothing);
+  });
+
+  for (final b in Brightness.values) {
+    testWidgets('detalhe da atenção em 360 px sem overflow (${b.name})', (t) async {
+      await _show(t, largura: 360, b: b);
+      await t.tap(find.byKey(const Key('atencao-a')));
+      await t.pumpAndSettle();
+      expect(find.byType(DetalheAtencao), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
 
   testWidgets('sem eventos mostra Tudo certo e o aviso dos gráficos', (t) async {
     await _show(t, corpo: _zerado());
@@ -422,33 +452,62 @@ String _hora(String iso) {
 }
 
 void popupAcesso() {
-  testWidgets('popupAcessoCienteNaoFicaCobertoPelosBotoes', (t) async {
+  testWidgets('Acessos não tem mais mapa nem tela cheia', (t) async {
     await _show(t, altura: 4200);
     await t.tap(find.text('Ver detalhes →').first);
     await t.pump();
     await t.pump(const Duration(milliseconds: 600));
-    final aviso = find.textContaining('Login de fora aceito');
-    expect(aviso, findsOneWidget);
-    expect(find.text('ao vivo').hitTestable(), findsOneWidget);
-    await t.tap(find.text('Ciente').hitTestable());
-    await t.pump();
-    expect(find.byType(MapaAtaques), findsOneWidget); // o toque não caiu no "Fechar"
-    expect(aviso, findsNothing);
-  });
-  testWidgets('popupAcessoTemMapaEBotao', (t) async {
-    await _show(t, altura: 4200);
-    await t.tap(find.text('Ver detalhes →').first);
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 600));
-    expect(find.byType(MapaAtaques), findsOneWidget);
-    expect(find.byTooltip('Abrir em tela cheia'), findsOneWidget);
-    await t.tap(find.byTooltip('Fechar'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 600));
-    final cardVpn = find.ancestor(of: find.byKey(const Key('total-vpn')), matching: find.byType(TradeCard));
-    await t.tap(find.descendant(of: cardVpn, matching: find.text('Ver detalhes →')));
-    await t.pumpAndSettle();
     expect(find.byType(MapaAtaques), findsNothing);
     expect(find.byTooltip('Abrir em tela cheia'), findsNothing);
+    expect(find.byTooltip('Fechar'), findsOneWidget);
+    await t.tap(find.byTooltip('Fechar'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Fechar'), findsNothing);
+  });
+
+  testWidgets('barraDeCarregamentoNaAberturaENaTrocaDePeriodoEMk', (t) async {
+    t.view.physicalSize = const Size(1100, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    var gate = Completer<void>();
+    final api = ApiClient(
+      client: MockClient((req) async {
+        if (req.url.path == '/api/eventos/switches') return _json(_switches());
+        await gate.future; // painel das MKs só responde quando o teste libera
+        return _json(painelJson());
+      }),
+    );
+    final barra = find.descendant(of: find.byType(BarraCarregamento), matching: find.byType(LinearProgressIndicator));
+    await t.pumpWidget(MaterialApp(theme: tradeTheme(Brightness.light), home: PainelEventosScreen(api: api)));
+    await t.pump();
+    expect(find.byType(BarraCarregamento), findsOneWidget);
+    expect(find.text('0%'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    gate.complete();
+    await t.pump();
+    expect(find.text('100%'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 500));
+    expect(barra, findsNothing);
+
+    gate = Completer<void>();
+    await t.tap(find.text('7 dias'));
+    await t.pump(const Duration(seconds: 2));
+    expect(barra, findsOneWidget);
+    expect(find.text('Quem mais recebe eventos'), findsOneWidget); // dados anteriores seguem na tela
+    gate.complete();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(barra, findsNothing);
+
+    gate = Completer<void>();
+    await t.tap(find.byType(DropdownButton<String?>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Beta').last);
+    await t.pump();
+    expect(barra, findsOneWidget);
+    gate.complete();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(barra, findsNothing);
   });
 }

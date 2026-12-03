@@ -27,6 +27,8 @@ class Settings:
     unifi_url: str | None = None  # controlador UniFi Network (opcional)
     unifi_api_key: str | None = None  # segredo: nunca logar
     fw_captura: bool = False  # NODEBEAT_FW_CAPTURA=1: guarda toda linha do firewall (amostra real)
+    ip_lan_sede: str | None = None  # IP/máscara do NodeBeat na rede da sede: o Preparar MK libera esse IP nas MKs dela
+    seguranca_s: int = 3600  # intervalo da leitura de segurança das MKs (somente leitura)
 
 
 def _req(nome: str) -> str:
@@ -50,6 +52,18 @@ def _ip_opcional(nome: str) -> str | None:
         return None
     try:
         return str(ipaddress.IPv4Address(v))
+    except ValueError:
+        raise RuntimeError(f"{nome} inválida") from None
+
+
+def _iface_opcional(nome: str) -> str | None:
+    v = (os.environ.get(nome) or "").strip()
+    if not v:
+        return None
+    try:
+        if "/" not in v:
+            raise ValueError
+        return str(ipaddress.IPv4Interface(v))
     except ValueError:
         raise RuntimeError(f"{nome} inválida") from None
 
@@ -83,4 +97,5 @@ def load_settings() -> Settings:
         or ["public"], _dias("NODEBEAT_SWITCH_S", 600),
         (os.environ.get("NODEBEAT_UNIFI_URL") or "").strip() or None,
         (os.environ.get("NODEBEAT_UNIFI_API_KEY") or "").strip() or None,
-        (os.environ.get("NODEBEAT_FW_CAPTURA") or "").strip() == "1")
+        (os.environ.get("NODEBEAT_FW_CAPTURA") or "").strip() == "1",
+        _iface_opcional("NODEBEAT_IP_LAN_SEDE"), seguranca_s=_dias("NODEBEAT_SEGURANCA_S", 3600))

@@ -24,8 +24,26 @@ void main() {
 
   test('detecta MK sem IPsec e orienta o cadastro sem VPN', () {
     expect(s, contains(r':local semIpsec ([:len [/ip ipsec policy find where !template]] = 0)'));
-    expect(s, contains("marque 'Sem IPsec' no cadastro"));
+    expect(s, contains("escolha 'IP publico' no cadastro"));
     expect(s, contains(r':if (!$semIpsec) do={')); // a regra monitor-api (so via IPsec) nao entra
+  });
+
+  test('rede da sede: sem NODEBEAT_IP_LAN_SEDE a detecção fica desligada', () {
+    expect(s, contains(':local ipLan ""'));
+    expect(s, contains(r':local naSede ([:len $ipInterno] > 0)'));
+  });
+
+  test('rede da sede: libera o IP do NodeBeat na LAN e orienta o cadastro', () {
+    final l = scriptPreparar(ipOrigem: '10.9.9.9', ipsSede: ['203.0.113.5'], senha: 'Abc', ipLanSede: '192.168.60.29/24');
+    expect(l, contains(':local ipLan "192.168.60.29"'));
+    expect(l, contains('network=[:toip "192.168.60.0"]'));
+    expect(l, contains(r':if ($naSede) do={:set lista ($lista . "," . $ipLan . "/32")}'));
+    expect(l, contains(r'dst-port=8729 src-address=$ipLan action=accept'));
+    expect(l, contains("MK NA REDE DA SEDE: escolha 'Rede da sede' no cadastro"));
+    expect(l, isNot(contains('@')));
+    // a rede sai da máscara, octeto a octeto
+    expect(scriptPreparar(ipOrigem: 'x', ipsSede: [], senha: 'a', ipLanSede: '10.20.130.7/18'),
+        contains('network=[:toip "10.20.128.0"]'));
   });
 
   test('descobre todas as WANs (duas rotas padrão ativas) e aplica as regras em cada uma', () {
@@ -403,7 +421,8 @@ void main() {
 
     test('cria grupo e usuário com write, depois de checar o monitor', () {
       expect(r, contains(':error "Usuario monitor nao existe'));
-      expect(r.indexOf('policy=read,write,api'), greaterThan(r.indexOf(':error "Usuario monitor nao existe')));
+      expect(r.indexOf('policy=read,write,api,policy,ftp,sensitive'), greaterThan(r.indexOf(':error "Usuario monitor nao existe')));
+      expect('policy=read,write,api,policy,ftp,sensitive'.allMatches(r).length, 2);
       expect(r, contains('name=nodebeat-rw'));
       expect(r, contains('address=\$lista'));
       expect(r, contains('Abc123'));

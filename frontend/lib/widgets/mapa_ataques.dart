@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -22,7 +23,7 @@ final Future<List<List<Offset>>> _terra = rootBundle.load('assets/ataques/terra.
         [for (final c in p as List) Offset((c[0] as num).toDouble(), (c[1] as num).toDouble())],
     ]);
 
-typedef _Aviso = ({String mk, String? usuario, String ip, String via, String quando, String? pais});
+typedef _Aviso = ({String? mkId, String mk, String? usuario, String ip, String via, String quando, String? pais});
 
 // "Ciente" vale para a aba inteira: sobrevive a fechar e reabrir o mapa.
 final _cientes = <String>{};
@@ -43,6 +44,7 @@ class MapaAtaques extends StatefulWidget {
     this.intervaloRodape = const Duration(seconds: 60),
     this.visivel = abaVisivel,
     this.paleta,
+    this.aoBloquear,
   });
   final ApiClient api;
   final bool tv;
@@ -50,6 +52,8 @@ class MapaAtaques extends StatefulWidget {
   final Duration intervalo, intervaloRodape;
   final bool Function() visivel; // aba oculta: não consulta
   final PaletaMapa? paleta; // nula: cinza no claro, ardósia no escuro
+  /// Bloqueia [ip] na MK; devolve true se bloqueou. Nulo (TV, não admin): sem botão nem toque.
+  final Future<bool> Function(String mkId, String mkNome, String ip)? aoBloquear;
 
   @override
   State<MapaAtaques> createState() => MapaAtaquesState();
@@ -72,6 +76,7 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
   List<Ataque> _recentes = const [];
   final _rotulos = <String>[];
   final _textos = <String, TextPainter>{};
+  final _bandeiras = <String, ui.Image?>{}; // null: carregando ou sem asset
 
   // Relógio do ticker: avança com os quadros (e com o pump nos testes).
   DateTime get _agora => _t0.add(_decorrido);
@@ -83,6 +88,21 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
   /// Lista ao vivo da TV: mais novo primeiro, no máximo 8.
   @visibleForTesting
   List<Ataque> get recentes => _recentes;
+
+  // Bandeira do país para o canvas: carrega o asset uma vez por país.
+  ui.Image? _bandeira(String? cc) {
+    if (cc == null || cc.isEmpty) return null;
+    final c = cc.toLowerCase();
+    if (!_bandeiras.containsKey(c)) {
+      _bandeiras[c] = null;
+      rootBundle
+          .load('assets/bandeiras/$c.png')
+          .then((d) => ui.instantiateImageCodec(d.buffer.asUint8List()))
+          .then((codec) => codec.getNextFrame())
+          .then((f) => mounted ? _bandeiras[c] = f.image : f.image.dispose(), onError: (_) {}); // sem asset: só o nome
+    }
+    return _bandeiras[c];
+  }
 
   @override
   void initState() {
@@ -114,6 +134,9 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
     for (final p in _textos.values) {
       p.dispose();
     }
+    for (final i in _bandeiras.values) {
+      i?.dispose();
+    }
     super.dispose();
   }
 
@@ -143,7 +166,7 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
       final limite = DateTime.now().toUtc().subtract(const Duration(hours: 24));
       _avisosFeed.removeWhere((_, a) => DateTime.parse(a.quando).isBefore(limite));
       for (final a in r.ataques.where((a) => a.sucesso)) {
-        final v = (mk: a.mkNome, usuario: a.usuario, ip: a.ip, via: a.via, quando: a.quando.toUtc().toIso8601String(), pais: a.paisNome);
+        final v = (mkId: a.mkId, mk: a.mkNome, usuario: a.usuario, ip: a.ip, via: a.via, quando: a.quando.toUtc().toIso8601String(), pais: a.paisNome);
         _avisosFeed[_chave(v)] = v;
       }
       setState(() => _ultimoOk = _decorrido);
@@ -166,7 +189,7 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
         _acesso = b;
         _avisosPainel = [
           for (final l in b?.loginsExternos ?? const <Map<String, dynamic>>[])
-            (mk: '${l['nome']}', usuario: l['usuario'], ip: '${l['ip']}', via: '${l['via']}', quando: _utc(l['quando']), pais: l['pais_nome']),
+            (mkId: l['mk_id'] as String?, mk: '${l['nome']}', usuario: l['usuario'], ip: '${l['ip']}', via: '${l['via']}', quando: _utc(l['quando']), pais: l['pais_nome']),
         ];
       });
     } catch (e) {
@@ -190,7 +213,7 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
             aspectRatio: 360 / 142,
             child: Stack(fit: StackFit.expand, children: [
               RepaintBoundary(child: CustomPaint(painter: _Terra(_poligonos, paleta.terra, paleta.borda))),
-              RepaintBoundary(child: CustomPaint(painter: _Linhas(_fila, () => _agora, paleta, _quadro, _textos, _rotulos))),
+              RepaintBoundary(child: CustomPaint(painter: _Linhas(_fila, () => _agora, paleta, _quadro, _textos, _rotulos, _bandeira))),
             ]),
           ),
         ),
@@ -244,6 +267,12 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
         ConstrainedBox(
           constraints: BoxConstraints(maxHeight: alturaTotal * 0.4),
           child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: ListaAoVivo(recentes: _recentes, paleta: paleta)),
+        )
+      else if (widget.aoBloquear != null)
+        // admin: a lista também aparece fora da TV, para tocar num ataque e bloquear o IP
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: alturaTotal * 0.4),
+          child: SingleChildScrollView(child: ListaAoVivo(recentes: _recentes, paleta: paleta, aoTocar: _bloquearAtaque)),
         ),
     ]);
     final centro = LayoutBuilder(builder: (_, c) => centroDe(c.maxHeight));
@@ -277,9 +306,26 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
               style: TradeType.bodyMd.copyWith(color: t.negative, fontWeight: FontWeight.w500),
             ),
           ),
+          if (widget.aoBloquear != null && a.mkId != null)
+            TextButton(
+              onPressed: () async {
+                if (await widget.aoBloquear!(a.mkId!, a.mk, a.ip) && mounted) setState(() => _cientes.add(chave));
+              },
+              child: const Text('Bloquear'),
+            ),
           TextButton(onPressed: () => setState(() => _cientes.add(chave)), child: const Text('Ciente')),
         ]),
       );
+
+  // Toque na lista: bloqueado, o login aceito desse IP nessa MK vira ciente.
+  Future<void> _bloquearAtaque(Ataque a) async {
+    if (a.mkId == null || !await widget.aoBloquear!(a.mkId!, a.mkNome, a.ip) || !mounted) return;
+    setState(() {
+      for (final v in [..._avisosPainel, ..._avisosFeed.values].where((v) => v.mkId == a.mkId && v.ip == a.ip)) {
+        _cientes.add(_chave(v));
+      }
+    });
+  }
 
   Widget _resumo(TradeTokens t, int n, Iterable<String> chaves) => Container(
         margin: EdgeInsets.fromLTRB(t.space4, t.space2, t.space4, 0),
@@ -323,15 +369,16 @@ class _Terra extends CustomPainter {
 
 // Camada das linhas: repinta a cada quadro do ticker (via [repaint]).
 class _Linhas extends CustomPainter {
-  _Linhas(this.fila, this.agora, this.paleta, Listenable repaint, this.textos, this.rotulos) : super(repaint: repaint);
+  _Linhas(this.fila, this.agora, this.paleta, Listenable repaint, this.textos, this.rotulos, this.bandeira) : super(repaint: repaint);
   final FilaAtaques fila;
   final DateTime Function() agora;
   final PaletaMapa paleta;
   final Map<String, TextPainter> textos; // cache por nome + cor
   final List<String> rotulos; // o que foi desenhado no último quadro (testes)
+  final ui.Image? Function(String? cc) bandeira;
 
-  // Nome da MK centrado acima de [p]; opacidade em 10 degraus para o cache valer.
-  void _rotulo(Canvas canvas, String nome, Offset p, double opacidade) {
+  // Nome da MK centrado acima de [p], com a bandeira do país de origem em cima; opacidade em 10 degraus para o cache valer.
+  void _rotulo(Canvas canvas, String nome, String? pais, Offset p, double opacidade) {
     final cor = paleta.texto.withValues(alpha: (opacidade * 10).round() / 10);
     if (cor.a == 0) return;
     if (textos.length > 300) {
@@ -344,8 +391,19 @@ class _Linhas extends CustomPainter {
           text: TextSpan(text: nome, style: TradeType.bodySm.copyWith(color: cor)),
           textDirection: TextDirection.ltr,
         )..layout());
-    tp.paint(canvas, p - Offset(tp.width / 2, tp.height + 6));
+    final topo = p - Offset(tp.width / 2, tp.height + 6);
+    tp.paint(canvas, topo);
     rotulos.add(nome);
+    final img = bandeira(pais);
+    if (img == null) return;
+    // 20x15 como o widget Bandeira, borda 1 px para faixas brancas não sumirem no fundo claro
+    final r = Rect.fromLTWH(p.dx - 10, topo.dy - 17, 20, 15);
+    canvas.drawImageRect(img, Offset.zero & Size(img.width.toDouble(), img.height.toDouble()), r,
+        Paint()..color = Color.fromRGBO(0, 0, 0, cor.a)..filterQuality = FilterQuality.medium);
+    canvas.drawRect(r, Paint()
+      ..color = paleta.borda.withValues(alpha: cor.a)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1);
   }
 
   @override
@@ -377,7 +435,7 @@ class _Linhas extends CustomPainter {
         ..strokeWidth = l.ataque.sucesso ? 3 : 1.5);
       canvas.drawCircle(a, 2, Paint()..color = cor);
       final cabeca = pontoNoArco(a, c, b, f.cabeca);
-      if (f.cabeca < 1 || identical(l, cheiaRecente)) _rotulo(canvas, l.ataque.mkNome, cabeca, f.opacidade); // na cabeça; no destino quando cheia
+      if (f.cabeca < 1 || identical(l, cheiaRecente)) _rotulo(canvas, l.ataque.mkNome, l.ataque.pais, cabeca, f.opacidade); // na cabeça; no destino quando cheia
       if (f.cabeca < 1) {
         canvas.drawCircle(cabeca, 3, Paint()..color = cor);
       } else {

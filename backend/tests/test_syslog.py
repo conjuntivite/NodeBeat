@@ -221,3 +221,13 @@ def test_firewall_visto_mesmo_sem_seguranca_e_ips_sede():
     rec.datagram_received(b'm=29 msg="Administrator login allowed" src=198.51.100.9:1:X1 dst=203.0.113.1:443:X1',
                           ("10.0.0.1", 1))
     assert fila.get_nowait()["interno_ip"] == "203.0.113.1"
+
+
+async def test_equipamento_usa_parser_do_dell():
+    rec, fila, _, t = await montar({"127.0.0.1": "eq:d1"})
+    await enviar(t, b"<189> Dec  2 04:20:00 h-1 TRAPMGR[trapTask]: traputil.c(721) 1 %% Link Down: Gi1/0/5\x00",
+                 b"<190> Dec  2 04:20:00 h-1 DNS_CLI[dnsTask]: d.c(723) 2 %% DNS Client: Failed\x00")
+    ev = fila.get_nowait()
+    assert ev["origem"] == "dell" and ev["tipo"] == "cliente_desconectou"
+    assert fila.empty()  # o ruído não entra
+    t.close()

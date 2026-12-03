@@ -12,7 +12,10 @@ String gerarSenha([Random? rng]) {
 /// Cole inteiro no terminal da MK (Winbox → New Terminal). Um bloco `{}` só: sem ele as `:local` somem a cada linha.
 /// Só ASCII. Tudo que pode falhar é checado antes da primeira alteração (`:error` aborta o bloco).
 /// [ipsSede]: todas as saídas públicas da sede (load balance), liberadas para ping numa address-list.
-String scriptPreparar({required String ipOrigem, required List<String> ipsSede, required String senha}) => _modelo
+/// [ipLanSede]: IP/máscara do NodeBeat na rede da sede; MK com endereço nessa rede é "da sede" e libera esse IP.
+String scriptPreparar({required String ipOrigem, required List<String> ipsSede, required String senha, String? ipLanSede}) => _modelo
+    .replaceAll('@IP_LAN@', ipLanSede?.split('/').first ?? '')
+    .replaceAll('@NET_LAN@', ipLanSede == null ? '' : _rede(ipLanSede))
     .replaceAll('@EVENTOS@', _eventos.replaceAll('@DST@', _dstPreparar))
     .replaceAll('@TRAVA_WAN@', _travaWan)
     .replaceAll('@NAT_MOVE@', _natMove)
@@ -66,6 +69,14 @@ const _eventos = r''':local dst @DST@
   /system logging add topics=$t action=nodebeat
 }
 ''';
+
+/// "192.168.60.29/24" -> "192.168.60.0". Octeto a octeto: no web os inteiros de 32 bits do JS estragam o `<<` grande.
+String _rede(String iface) {
+  final [ip, p] = iface.split('/');
+  final bits = int.parse(p);
+  final o = ip.split('.').map(int.parse).toList();
+  return [for (var i = 0; i < 4; i++) o[i] & ((0xFF << (8 - (bits - 8 * i).clamp(0, 8))) & 0xFF)].join('.');
+}
 
 /// `:local lista` com o NodeBeat e as saídas da sede (/32), em linhas curtas: a cópia do terminal quebra linha longa.
 String _lista(String ipOrigem, List<String> ipsSede) => [
@@ -148,7 +159,7 @@ $_natAlt
 ''';
 
 
-/// MK já cadastrada: cria o usuário nodebeat-rw (grupo com write), com que o NodeBeat altera dados da MK (port forward,
+/// MK já cadastrada: cria o usuário nodebeat-rw (grupo com write, policy, ftp e sensitive: remover invasores e apagar arquivos, inclusive .backup), com que o NodeBeat altera dados da MK (port forward,
 /// peer do IPsec). Não mexe no usuário monitor, nem em serviço, certificado ou firewall. Rodar de novo troca a senha.
 String scriptLiberarAlteracoes({required String ipOrigem, required List<String> ipsSede, required String senha}) => '''{
 :if ([:len [/user find where name="monitor"]] = 0) do={
@@ -157,9 +168,9 @@ String scriptLiberarAlteracoes({required String ipOrigem, required List<String> 
 :local senha "$senha"
 ${_lista(ipOrigem, ipsSede)}
 :if ([:len [/user group find where name="nodebeat-rw"]] = 0) do={
-  /user group add name=nodebeat-rw policy=read,write,api
+  /user group add name=nodebeat-rw policy=read,write,api,policy,ftp,sensitive
 } else={
-  /user group set nodebeat-rw policy=read,write,api
+  /user group set nodebeat-rw policy=read,write,api,policy,ftp,sensitive
 }
 :local trocou false
 :if ([:len [/user find where name="nodebeat-rw"]] = 0) do={
@@ -275,6 +286,16 @@ const _modelo = r'''{
 :if ([:len $ipTunel] = 0) do={:set ipTunel "nao encontrado (veja /ip ipsec policy e /ip address)"}
 # sem nenhuma politica IPsec: MK sem VPN, o NodeBeat acessa pelo IP publico
 :local semIpsec ([:len [/ip ipsec policy find where !template]] = 0)
+# MK na rede da sede (endereco na rede do NodeBeat): o NodeBeat chega pelo IP interno, vindo do IP dele nessa rede
+:local ipLan "@IP_LAN@"
+:local ipInterno ""
+:if ([:len $ipLan] > 0) do={
+  :foreach a in=[/ip address find where network=[:toip "@NET_LAN@"]] do={
+    :local s [/ip address get $a address]
+    :set ipInterno [:pick $s 0 [:find $s "/"]]
+  }
+}
+:local naSede ([:len $ipInterno] > 0)
 
 # monitor de outra ferramenta (Dude, Zabbix...): nao tomar posse.
 :local u [/user find where name="monitor"]
@@ -288,14 +309,19 @@ const _modelo = r'''{
 :put ""
 :put ("RouterOS " . $ver . " | WAN " . $wanTxt)
 :put "Cadastro no NodeBeat:"
+:if ($naSede) do={
+  :put "  MK NA REDE DA SEDE: escolha 'Rede da sede' no cadastro"
+  :put ("  IP interno:   " . $ipInterno)
+} else={
 :if ($semIpsec) do={
-  :put "  MK SEM IPSEC (sem VPN): marque 'Sem IPsec' no cadastro"
+  :put "  MK SEM IPSEC (sem VPN): escolha 'IP publico' no cadastro"
   :put "  IP do tunel:  (nao se aplica)"
 } else={
   :put ("  IP do tunel:  " . $ipTunel)
 }
 :put ("  IP publico:   " . $ipPub)
 :if ([:len $wans] > 1) do={:put "  (duas WANs: cadastre o IP publico pelo qual voce acessa a MK)"}
+}
 :put "  Usuario:      monitor"
 :put ("  Senha:        " . $senha)
 
@@ -323,6 +349,7 @@ const _modelo = r'''{
 
 # api-ssl e usuario monitor aceitam o NodeBeat (tunel) e as saidas da sede (IP publico, para o Reiniciar)
 @LISTA_API@
+:if ($naSede) do={:set lista ($lista . "," . $ipLan . "/32")}
 :if ($novo) do={
   [[:parse ("/ip service set api-ssl certificate=monitor-api disabled=no available-from=" . $lista)]]
 } else={
@@ -358,6 +385,9 @@ const _modelo = r'''{
 :if (!$semIpsec) do={
   /ip firewall filter add chain=input protocol=tcp dst-port=8729 src-address=$ipOrigem ipsec-policy=in,ipsec action=accept place-before=[:pick [find where comment="monitor-icmp"] 0] comment="monitor-api"
 }
+:if ($naSede) do={
+  /ip firewall filter add chain=input protocol=tcp dst-port=8729 src-address=$ipLan action=accept place-before=[:pick [find where comment="monitor-icmp"] 0] comment="monitor-api"
+}
 # a sede tambem chega na api-ssl pela WAN (botao Reiniciar com o tunel caido)
 @TRAVA_WAN@
 # operadora que bloqueia a 8729: o NodeBeat tenta a 18729 pelo IP publico e esta regra leva a 8729
@@ -386,6 +416,7 @@ const _modelo = r'''{
 :if ($novo) do={:set modo "available-from"}
 :put ""
 :put ("OK. API-SSL (" . $modo . ") liberada para " . $ipOrigem . " e para a lista nodebeat-sede | ping liberado para a lista nodebeat-sede")
+:if ($naSede) do={:put ("API-SSL tambem liberada para " . $ipLan . " (NodeBeat na rede da sede)")}
 :if ($trocou) do={:put "ATENCAO: o usuario monitor ja existia e a senha foi trocada. Se a MK ja esta no NodeBeat, atualize a senha no cadastro (Editar)."}
 :put "Winbox: porta 8291, ou 18291 pelo IP publico se a operadora bloquear a 8291"
 }

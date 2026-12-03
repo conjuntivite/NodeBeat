@@ -5,6 +5,7 @@ import '../api/client.dart';
 import '../mk_script.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import 'barra_carregamento.dart';
 import 'common.dart';
 
 const _filtros = [
@@ -21,7 +22,8 @@ const _filtros = [
 ];
 
 /// Rótulo do selo de cada tipo (o id cru fica só na API).
-const _rotulos = {
+/// Nome de cada tipo de evento do syslog, para mostrar na tela.
+const rotulosEvento = {
   'login': 'Login',
   'login_falha': 'Falha de login',
   'logout': 'Logout',
@@ -85,7 +87,7 @@ class _EventosCardState extends State<EventosCard> with Carrega<EventosCard, Eve
       );
 
   int _seq = 0; // respostas de uma geração anterior são descartadas
-  bool _buscandoMais = false;
+  bool _buscandoMais = false, _carregando = false;
 
   @override
   Future<EventosPagina> buscar() => _pedir();
@@ -95,6 +97,8 @@ class _EventosCardState extends State<EventosCard> with Carrega<EventosCard, Eve
   Future<void> carregar() async {
     final s = ++_seq;
     _buscandoMais = false;
+    _carregando = true;
+    if (s > 1) setState(() {}); // a 1ª vem do initState, onde setState é proibido: o build já vem a seguir
     try {
       final p = await buscar();
       if (!mounted || s != _seq) return;
@@ -107,6 +111,8 @@ class _EventosCardState extends State<EventosCard> with Carrega<EventosCard, Eve
     } catch (e) {
       if (!mounted || s != _seq || sessionExpired(context, e)) return;
       setState(() => erro = errorText(e));
+    } finally {
+      if (mounted && s == _seq) setState(() => _carregando = false);
     }
   }
 
@@ -199,6 +205,7 @@ class _EventosCardState extends State<EventosCard> with Carrega<EventosCard, Eve
           ),
         ]),
         SizedBox(height: t.space4),
+        BarraCarregamento(ativo: _carregando),
         if (erro != null) Text(erro!, style: TradeType.bodyMd.copyWith(color: t.negative)),
         if (p != null && !p.syslogAtivo && eventos.isEmpty)
           Wrap(spacing: t.space3, runSpacing: t.space2, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -212,7 +219,7 @@ class _EventosCardState extends State<EventosCard> with Carrega<EventosCard, Eve
             padding: EdgeInsets.symmetric(vertical: t.space1),
             child: Wrap(spacing: t.space3, runSpacing: t.space1, crossAxisAlignment: WrapCrossAlignment.center, children: [
               Text(formatEventoHora(e.recebidoEm), style: dataStyle(context, TradeType.dataSm)),
-              Selo(_rotulos[e.tipo] ?? e.tipo, _corSelo(t, e.tipo)),
+              Selo(rotulosEvento[e.tipo] ?? e.tipo, _corSelo(t, e.tipo)),
               Text(e.mensagem, style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),
             ]),
           ),

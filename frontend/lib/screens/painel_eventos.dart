@@ -1,14 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
-import '../ataques/aba.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/shell.dart';
 import '../widgets/eventos.dart' show formatEventoHora;
 import '../widgets/graficos.dart';
-import '../widgets/mapa_ataques.dart';
 import '../widgets/painel_cards.dart';
 import '../widgets/painel_textos.dart';
 import 'painel_switches.dart';
@@ -57,6 +56,7 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
   int _pedido = 0;
   EventosSwitches? _sw;
   String? _swErro;
+  bool _carregandoMks = false, _carregandoSw = false;
 
   @override
   void initState() {
@@ -76,6 +76,8 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
     } catch (e) {
       if (!mounted || meu != _pedido || sessionExpired(context, e)) return;
       setState(() => _swErro = errorText(e));
+    } finally {
+      if (mounted && meu == _pedido) setState(() => _carregandoSw = false);
     }
   }
 
@@ -86,9 +88,11 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
       _erro = null;
       _sw = null;
       _swErro = null;
+      _carregandoSw = true;
+      _carregandoMks = _periodo != '1h'; // só os switches têm 1h: não pede ao painel das MKs
     });
     _carregarSwitches(meu);
-    if (_periodo == '1h') return; // só os switches têm 1h: não pede ao painel das MKs
+    if (_periodo == '1h') return;
     try {
       final d = await widget.api.painelEventos(_periodo, mkId: _mk);
       if (!mounted || meu != _pedido) return;
@@ -99,6 +103,8 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
     } catch (e) {
       if (!mounted || meu != _pedido || sessionExpired(context, e)) return;
       setState(() => _erro = errorText(e));
+    } finally {
+      if (mounted && meu == _pedido) setState(() => _carregandoMks = false);
     }
   }
 
@@ -114,13 +120,16 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
           : 'O que as ${_mks.isEmpty ? '' : '${_mks.length} '}MKs registraram e o que merece sua atenção.',
       acoes: [_abas(), _pilulasPeriodo(t)],
       body: ListView(padding: margemPagina(context), children: [
+        // uma barra por aba: trocar de aba não reinicia a contagem da outra
+        if (_aba == 1)
+          BarraCarregamento(key: const ValueKey('sw'), ativo: _carregandoSw)
+        else
+          BarraCarregamento(key: const ValueKey('mks'), ativo: _carregandoMks),
         if (_aba == 1)
           _abaSwitches(t)
         else if (_erro != null)
           _falha(t)
-        else if (d == null)
-          const Center(child: CircularProgressIndicator())
-        else
+        else if (d != null)
           ..._conteudo(context, t, d),
       ]),
     );
@@ -140,7 +149,7 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
     final d = _sw;
     if (d != null) return PainelSwitches(dados: d, periodo: _periodo);
     if (_swErro != null) return TradeCard(child: Text(_swErro!, style: TradeType.bodyMd.copyWith(color: t.negative)));
-    return const Center(child: CircularProgressIndicator());
+    return const SizedBox.shrink(); // a barra de carregamento fica acima
   }
 
   Widget _pilulasPeriodo(TradeTokens t) {
@@ -289,54 +298,51 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
 
   /// Janela por cima da tela com o detalhe da categoria (mantém período e filtro de MK).
   void _abrirDetalhe(BuildContext context, TradeTokens t, PainelEventos d, String cat) {
-    final acesso = cat == 'acesso'; // só o Acesso ganha mapa: janela quase do tamanho da tela
     showDialog<void>(
       context: context,
       builder: (ctx) {
-        final tela = MediaQuery.sizeOf(ctx);
-        final botoes = Row(mainAxisSize: MainAxisSize.min, children: [
-          if (acesso)
-            IconButton(
-              tooltip: 'Abrir em tela cheia',
-              icon: const Icon(Icons.open_in_new, size: 20),
-              color: t.fgSecondary,
-              onPressed: abrirMapaEmNovaAba,
-            ),
-          IconButton(
-            tooltip: 'Fechar',
-            icon: const Icon(Icons.close, size: 20),
-            color: t.fgSecondary,
-            onPressed: () => Navigator.of(ctx).pop(),
-          ),
-        ]);
+        final botoes = IconButton(
+          tooltip: 'Fechar',
+          icon: const Icon(Icons.close, size: 20),
+          color: t.fgSecondary,
+          onPressed: () => Navigator.of(ctx).pop(),
+        );
         return Dialog(
           backgroundColor: Colors.transparent,
           elevation: 0,
-          insetPadding: acesso ? EdgeInsets.symmetric(horizontal: tela.width * .04, vertical: tela.height * .04) : EdgeInsets.all(t.space4),
-          child: acesso
-              ? SizedBox(
-                  width: tela.width * .92,
-                  height: tela.height * .92,
-                  // botões numa faixa própria acima do mapa: por cima, cobriam o "Ciente" e o "ao vivo"
-                  child: Column(children: [
-                    Container(
-                      color: t.bgSurface,
-                      alignment: Alignment.centerRight,
-                      padding: EdgeInsets.symmetric(horizontal: t.space2),
-                      child: botoes,
-                    ),
-                    SizedBox(height: tela.height * .92 * .6, child: MapaAtaques(api: widget.api)),
-                    SizedBox(height: t.space4),
-                    Expanded(child: SingleChildScrollView(child: _detalheDe(t, d, cat))),
-                  ]),
-                )
-              : ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 760),
-                  child: SingleChildScrollView(
-                      child: Stack(children: [_detalheDe(t, d, cat), Positioned(top: t.space2, right: t.space2, child: botoes)])),
-                ),
+          insetPadding: EdgeInsets.all(t.space4),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: SingleChildScrollView(
+                child: Stack(children: [_detalheDe(t, d, cat), Positioned(top: t.space2, right: t.space2, child: botoes)])),
+          ),
         );
       },
+    );
+  }
+
+  void _abrirAtencao(BuildContext context, AtencaoItem a) {
+    final t = tokensOf(context);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: EdgeInsets.all(t.space4),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: SingleChildScrollView(
+            child: DetalheAtencao(
+              item: a,
+              aoFechar: () => Navigator.of(ctx).pop(),
+              aoAbrirMk: () {
+                Navigator.of(ctx).pop();
+                Navigator.of(context).pushNamed('/mk/${a.mkId}');
+              },
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -415,7 +421,7 @@ class _PainelEventosScreenState extends State<PainelEventosScreen> {
       amarelas: n('amarelo'),
       vermelhas: n('vermelho'),
     );
-    final atencao = PainelAtencao(itens: d.atencao, aoAbrir: (id) => Navigator.of(context).pushNamed('/mk/$id'));
+    final atencao = PainelAtencao(itens: d.atencao, aoAbrir: (a) => _abrirAtencao(context, a));
     return LayoutBuilder(builder: (context, c) {
       if (c.maxWidth >= 900) {
         return IntrinsicHeight(

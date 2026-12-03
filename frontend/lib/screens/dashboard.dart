@@ -7,6 +7,7 @@ import '../audio/monitor_sound.dart';
 import '../sessao.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/contagem.dart';
 import '../widgets/heartbeat.dart';
@@ -44,6 +45,8 @@ num _severity(MkRow m) => isFora(m.status)
 
 final _cols = <_Col>[
   (label: 'Condomínio', flex: 3, num: null, text: (m) => m.nome.toLowerCase()),
+  // sem provedor (sem IP público) vai para o fim na ordem crescente
+  (label: 'Provedor', flex: 2, num: null, text: (m) => m.provedor?.toLowerCase() ?? '\u{10FFFF}'),
   (label: 'Status', flex: 3, num: _severity, text: null),
   (label: 'CPU', flex: 1, num: (m) => m.cpu ?? -1, text: null),
   (label: 'Mem', flex: 1, num: (m) => m.mem ?? -1, text: null),
@@ -347,7 +350,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     return d == null
             ? Center(
                 child: _error == null
-                    ? const CircularProgressIndicator()
+                    ? const BarraCarregamento()
                     : Text(
                         _error!,
                         style: TradeType.bodyMd.copyWith(color: t.negative),
@@ -406,7 +409,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       builder: (_, box) => SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: SizedBox(
-          width: box.maxWidth < 920 ? 920 : box.maxWidth,
+          width: box.maxWidth < 1050 ? 1050 : box.maxWidth,
           child: Container(
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
@@ -492,6 +495,14 @@ class _DashboardScreenState extends State<DashboardScreen>
                       style: TradeType.bodyMd.copyWith(color: t.fgSecondary),
                     ),
                 ],
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text(
+                m.provedor ?? '—',
+                overflow: TextOverflow.ellipsis,
+                style: TradeType.bodyMd.copyWith(color: t.fgSecondary),
               ),
             ),
             Expanded(

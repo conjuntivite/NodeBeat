@@ -76,6 +76,35 @@ void main() {
             200);
       });
 
+  for (final (manual, auto, dica, enviado) in [
+    ('Hypernet', 'HYPER NET', null, 'Hypernet'),
+    ('', 'HYPER NET', 'automático: HYPER NET', ''),
+  ]) {
+    testWidgets('edição mantém o provedor digitado (manual="$manual")', (t) async {
+      Map<String, dynamic>? sent;
+      await _show(
+          t,
+          MockClient((req) async {
+            if (req.method == 'PUT') {
+              sent = jsonDecode(req.body);
+              return http.Response('', 204);
+            }
+            return http.Response(
+                jsonEncode({
+                  'id': 'x', 'nome': 'cliente-v7', 'ip_tunel': '10.0.0.2', 'ip_publico': '203.0.113.9',
+                  'usuario': 'monitor', 'interfaces_vigiadas': [], 'cert_sha256': null, 'estado': null,
+                  'provedor': manual.isEmpty ? auto : manual, 'provedor_manual': manual,
+                }),
+                200);
+          }),
+          id: 'x');
+      if (dica != null) expect(find.text(dica), findsOneWidget);
+      await t.tap(find.text('Salvar'));
+      await t.pumpAndSettle();
+      expect(sent!['provedor_manual'], enviado);
+    });
+  }
+
   testWidgets('senha de alterações vazia não envia senha_rw nem remover_rw', (t) async {
     Map<String, dynamic>? sent;
     await _show(t, editMock(true, (b) => sent = b), id: 'x');
@@ -120,6 +149,33 @@ void main() {
     await t.tap(find.text('Salvar'));
     await t.pumpAndSettle();
     expect(find.text('Requisição inválida'), findsOneWidget);
+  });
+
+  testWidgets('Rede da sede: só pede o IP interno; IP público continua exigindo o público', (t) async {
+    final posts = <Map<String, dynamic>>[];
+    await _show(t, MockClient((req) async {
+      posts.add(jsonDecode(req.body) as Map<String, dynamic>);
+      return http.Response(jsonEncode({'id': 'novo'}), 201);
+    }));
+    await t.enterText(_field('Condomínio'), 'mk-sede');
+    await t.enterText(_field('Usuário da API'), 'monitor');
+    await t.enterText(_field('Senha da API'), 'segredo');
+    await t.tap(find.text('IP público').first); // segmento
+    await t.pumpAndSettle();
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    expect(find.text('Obrigatório'), findsOneWidget); // sem IPsec o IP público é o acesso
+    expect(posts, isEmpty);
+    await t.tap(find.text('Rede da sede'));
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'IP público'), findsNothing);
+    await t.enterText(_field('IP interno da MK'), '192.168.60.250');
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    expect(posts.single, containsPair('interna', true));
+    expect(posts.single, containsPair('sem_ipsec', false));
+    expect(posts.single['ip_publico'], '');
+    expect(posts.single['ip_tunel'], '192.168.60.250');
   });
 
   test('MkInput sem senha → senha null', () {

@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 import redis.asyncio
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from . import sonicwall, store
+from . import dell, sonicwall, store
 from .config import load_settings
 from .eventos import evento, ruido
 
@@ -83,9 +83,14 @@ class Receptor(asyncio.DatagramProtocol):
                 self.descartes["limite_fw", fw_id] += 1
                 return
         else:
-            ev = evento(data, mk_id, datetime.now(UTC))
-            if ruido(ev, self.ip_origem):
-                return
+            if mk_id.startswith("eq:"):  # só o Dell manda syslog; o UniFi vem pela API
+                ev = dell.evento(data, mk_id, datetime.now(UTC))
+                if ev is None:
+                    return
+            else:
+                ev = evento(data, mk_id, datetime.now(UTC))
+                if ruido(ev, self.ip_origem):
+                    return
             if not self._cabe(mk_id, self.limite_por_s):
                 self.descartes["limite", mk_id] += 1
                 return

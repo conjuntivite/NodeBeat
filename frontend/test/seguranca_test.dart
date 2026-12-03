@@ -128,8 +128,10 @@ void main() {
   testWidgets('lista ordena invadida, exposta, ok', (t) async {
     final s = _Srv(_seg());
     await _abrir(t, SegurancaScreen(api: s.api));
-    final y = [for (final n in ['MK Beta', 'MK Gama', 'MK Alfa']) t.getTopLeft(find.text(n)).dy];
-    expect(y[0] < y[1] && y[1] < y[2], true);
+    // grade: ordem de leitura (linha, depois coluna)
+    final pos = [for (final n in ['MK Beta', 'MK Gama', 'MK Alfa']) t.getTopLeft(find.text(n))];
+    bool antes(Offset a, Offset b) => a.dy < b.dy || (a.dy == b.dy && a.dx < b.dx);
+    expect(antes(pos[0], pos[1]) && antes(pos[1], pos[2]), true);
     for (final p in ['Invadida', 'Exposta', 'OK']) {
       expect(find.text(p), findsOneWidget);
     }
@@ -142,6 +144,29 @@ void main() {
     await _toque(t, find.text('Ver detalhes').first);
     await t.pumpAndSettle();
     expect(find.text('ROTA /seguranca/m1'), findsOneWidget);
+  });
+
+  testWidgets('indicadores e filtro mostra só expostas', (t) async {
+    final s = _Srv(_seg());
+    await _abrir(t, SegurancaScreen(api: s.api));
+    expect(find.text('2/3'), findsOneWidget); // expostas ou invadidas
+    expect(find.text('Pendências'), findsOneWidget);
+    await _toque(t, find.text('Expostas · 1'));
+    expect(find.text('MK Gama'), findsOneWidget);
+    expect(find.text('MK Beta'), findsNothing);
+    expect(find.text('MK Alfa'), findsNothing);
+    await _toque(t, find.text('Todas · 3'));
+    expect(find.text('MK Alfa'), findsOneWidget);
+  });
+
+  testWidgets('filtro vazio avisa', (t) async {
+    final s = _Srv(_seg());
+    final antiga = List.of(_lista);
+    _lista.removeAt(0); // sem invadida
+    addTearDown(() => _lista..clear()..addAll(antiga));
+    await _abrir(t, SegurancaScreen(api: s.api));
+    await _toque(t, find.text('Invadidas · 0'));
+    expect(find.text('Nenhuma MK neste filtro.'), findsOneWidget);
   });
 
   testWidgets('não admin não vê botões de ação', (t) async {

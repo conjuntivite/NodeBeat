@@ -7,6 +7,7 @@ import '../theme/tokens.g.dart';
 import '../widgets/barra_carregamento.dart';
 import '../widgets/bloqueio.dart';
 import '../widgets/common.dart';
+import '../widgets/grade.dart';
 import '../widgets/shell.dart';
 
 export 'seguranca_mk.dart';
@@ -273,6 +274,13 @@ class SegurancaScreen extends StatefulWidget {
 }
 
 class _SegurancaScreenState extends State<SegurancaScreen> with Carrega<SegurancaScreen, List<SegurancaResumo>> {
+  int _filtro = 0;
+  static final _filtros = <(String, bool Function(SegurancaResumo))>[
+    ('Todas', (_) => true),
+    ('Invadidas', (m) => m.estado == 'invadida'),
+    ('Expostas', (m) => m.estado == 'exposta'),
+    ('Protegidas', (m) => m.estado == 'ok'),
+  ];
   bool _verificando = false;
   String? _aviso;
 
@@ -327,18 +335,73 @@ class _SegurancaScreenState extends State<SegurancaScreen> with Carrega<Seguranc
                 child: erro == null ? const BarraCarregamento() : Text(erro!, style: TradeType.bodyMd.copyWith(color: t.negative)))
             : ListView(padding: margemPagina(context), children: [
                 if (_aviso != null) Aviso(_aviso!, cor: t.negative),
-                if (lista.isEmpty) Text('Nenhuma MK cadastrada.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-                for (final m in lista) ...[
-                  _cartao(context, t, m, eu?.admin == true),
+                if (lista.isEmpty)
+                  Text('Nenhuma MK cadastrada.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
+                else ...[
+                  _indicadores(t, lista),
+                  SizedBox(height: t.space6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: AbasPilula(
+                      itens: [for (final f in _filtros) '${f.$1} · ${lista.where(f.$2).length}'],
+                      valor: _filtro,
+                      aoMudar: (i) => setState(() => _filtro = i),
+                    ),
+                  ),
                   SizedBox(height: t.space4),
+                  if (!lista.any(_filtros[_filtro].$2))
+                    Text('Nenhuma MK neste filtro.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
+                  else
+                    Grade(minLargura: 320, children: [
+                      for (final m in lista.where(_filtros[_filtro].$2)) _cartao(context, t, m, eu?.admin == true),
+                    ]),
                 ],
               ]),
       ),
     );
   }
 
+  /// Card de marca (situação geral) + verificadas, expostas e pendências, todos da mesma altura.
+  Widget _indicadores(TradeTokens t, List<SegurancaResumo> lista) {
+    final expostas = lista.where((m) => m.estado == 'exposta' || m.estado == 'invadida').length;
+    final invadidas = lista.where((m) => m.estado == 'invadida').length;
+    final fg = t.fgOnBrand;
+    return Grade(minLargura: 200, maxColunas: 5, largos: const {0}, children: [
+      Container(
+        padding: EdgeInsets.all(t.space6),
+        decoration: BoxDecoration(color: t.bgBrand, borderRadius: BorderRadius.circular(t.radiusXl)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          eyebrow('Situação geral', cor: fg),
+          SizedBox(height: t.space2),
+          Text('$expostas/${lista.length}', style: dataStyle(context, TradeType.dataXl).copyWith(color: fg)),
+          Text(
+            invadidas > 0
+                ? 'MKs expostas ou invadidas · $invadidas com invasão'
+                : 'MKs expostas ou invadidas',
+            style: TradeType.bodySm.copyWith(color: fg),
+          ),
+        ]),
+      ),
+      Indicador(rotulo: 'Verificadas', valor: '${lista.where((m) => m.verificadoEm != null).length}', dica: 'de ${lista.length} MKs'),
+      Indicador(rotulo: 'Expostas', valor: '$expostas', corValor: expostas > 0 ? t.warning : null, dica: 'exposta ou invadida'),
+      Indicador(rotulo: 'Pendências', valor: '${lista.fold(0, (a, m) => a + m.pendencias.length)}', dica: 'fora do NodeBeat'),
+    ]);
+  }
+
   Widget _cartao(BuildContext context, TradeTokens t, SegurancaResumo m, bool admin) {
     final fraco = TradeType.bodySm.copyWith(color: t.fgSecondary);
+    final cor = switch (m.estado) { 'invadida' => t.negative, 'exposta' => t.warning, 'ok' => t.positive, _ => t.borderSubtle };
+    // faixa de gravidade no topo, presa dentro do raio do card
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(t.radiusLg),
+      child: Stack(children: [
+        _cartaoCorpo(context, t, m, admin, fraco),
+        Positioned(left: 0, right: 0, top: 0, child: Container(height: 4, color: cor)),
+      ]),
+    );
+  }
+
+  Widget _cartaoCorpo(BuildContext context, TradeTokens t, SegurancaResumo m, bool admin, TextStyle fraco) {
     return TradeCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Wrap(spacing: t.space3, runSpacing: t.space2, crossAxisAlignment: WrapCrossAlignment.center, children: [

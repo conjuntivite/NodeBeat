@@ -48,7 +48,7 @@ class _FakeEngine extends SoundEngine {
   void stop() => flat = false;
 }
 
-Future<void> _show(WidgetTester t, Map<String, dynamic> body, {int status = 200, SoundEngine? sound, String? abrir}) async {
+Future<void> _show(WidgetTester t, Map<String, dynamic> body, {int status = 200, SoundEngine? sound, String? abrir, bool lista = true}) async {
   t.view.physicalSize = const Size(1400, 900);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -69,6 +69,11 @@ Future<void> _show(WidgetTester t, Map<String, dynamic> body, {int status = 200,
   ));
   await t.pump();
   await t.pump();
+  // blocos são o padrão; a maioria dos testes confere a tabela
+  if (lista && find.text('Lista').evaluate().isNotEmpty) {
+    await t.tap(find.text('Lista'));
+    await t.pump();
+  }
 }
 
 Map<String, dynamic> _status({int fila = 0, bool sede = true, bool dados = true}) => {
@@ -121,13 +126,45 @@ void main() {
 
   testWidgets('cards 1/1/1, primeira linha é a que está fora, banner da fila', (t) async {
     await _show(t, _status(fila: 3));
-    for (final k in ['resumo-no_ar', 'resumo-alerta', 'resumo-fora']) {
+    expect(find.descendant(of: find.byKey(const Key('resumo-no_ar')), matching: find.text('1/3')), findsOneWidget);
+    for (final k in ['resumo-alerta', 'resumo-fora']) {
       expect(find.descendant(of: find.byKey(Key(k)), matching: find.text('1')), findsOneWidget, reason: k);
     }
     expect(find.descendant(of: _rows().first, matching: find.text('cliente-v7')), findsOneWidget);
     expect(find.text('3 eventos aguardando envio'), findsOneWidget);
     expect(find.text('Sem conexão da sede — dados congelados'), findsNothing);
     expect(find.text('2/3'), findsNWidgets(3));
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('painel mostra faixa de status e saúde da rede', (t) async {
+    final body = _status();
+    body['resumo'] = {'no_ar': 3, 'com_alerta': 0, 'fora': 0};
+    await _show(t, body);
+    expect(find.text('3/3'), findsOneWidget);
+    expect(find.text('Rede estável'), findsOneWidget);
+    expect(find.text('Sede ok'), findsOneWidget);
+    expect(find.text('Interfaces de pé 6/9'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await _show(t, _status());
+    expect(find.text('2 com problema'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('blocos é o padrão e lista mostra a tabela', (t) async {
+    await _show(t, _status(), lista: false);
+    expect(find.byKey(const ValueKey('bloco-a')), findsOneWidget);
+    expect(find.text('Batimento'), findsNothing);
+    await t.tap(find.byKey(const ValueKey('bloco-b')));
+    await t.pumpAndSettle();
+    expect(find.text('DETALHE /mk/b'), findsOneWidget);
+  });
+
+  testWidgets('blocos cabem em 360 px', (t) async {
+    await _show(t, _status(), lista: false);
+    t.view.physicalSize = const Size(360, 800);
+    await t.pump();
+    expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -196,9 +233,9 @@ void main() {
 
   testWidgets('som salvo como ligado mas suspenso: aviso e destrava no primeiro clique', (t) async {
     final e = _FakeEngine();
-    await _show(t, _status(), sound: e);
+    await _show(t, _status(), sound: e, lista: false);
     expect(find.text('Clique para ativar o som'), findsOneWidget);
-    await t.tap(find.text('Condomínio'));
+    await t.tap(find.text('Lista'));
     await t.pump(const Duration(milliseconds: 200));
     expect(e.unlocks, 1);
     expect(find.text('Clique para ativar o som'), findsNothing);
@@ -206,7 +243,7 @@ void main() {
   });
 
   testWidgets('som desligado: sem aviso', (t) async {
-    await _show(t, _status(), sound: _FakeEngine(on: false));
+    await _show(t, _status(), sound: _FakeEngine(on: false), lista: false);
     expect(find.text('Clique para ativar o som'), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
@@ -357,7 +394,7 @@ void main() {
     Navigator.of(t.element(find.text('DETALHE /mk/a'))).pop();
     await t.pump();
     await t.pump(const Duration(seconds: 1));
-    expect(find.byKey(const ValueKey('row-c')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bloco-c')), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 }

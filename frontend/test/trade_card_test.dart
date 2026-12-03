@@ -12,7 +12,7 @@ void main() {
     await tester.pumpWidget(_app(const TradeCard(titulo: 'Título', recolhivel: true, resumo: [Text('resumo')], child: Text('corpo'))));
     expect(find.text('corpo'), findsNothing);
     expect(find.text('resumo'), findsOneWidget);
-    expect(tester.getSemantics(find.byKey(const Key('recolher-Título'))), containsSemantics(isButton: true, hasExpandedState: true, isExpanded: false));
+    expect(tester.getSemantics(find.byKey(const Key('recolher-Título'))), isSemantics(isButton: true, hasExpandedState: true, isExpanded: false));
     h.dispose();
   });
 

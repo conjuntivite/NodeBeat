@@ -9,7 +9,9 @@ import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
+import '../widgets/cartao_mk.dart';
 import '../widgets/contagem.dart';
+import '../widgets/grade.dart';
 import '../widgets/heartbeat.dart';
 import '../widgets/shell.dart';
 import 'firewall.dart';
@@ -92,6 +94,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   double _lastBeat = 0;
   int? _sortCol;
   bool _asc = true;
+  bool _blocos = true; // MKs em blocos (padrão) ou na tabela ordenável
 
   Timer?
   _beepTimer; // só com movimento reduzido: sem animação, o bip segue num timer
@@ -372,34 +375,65 @@ class _DashboardScreenState extends State<DashboardScreen>
                     ),
                   if (_error != null)
                     Aviso('Falha ao atualizar: $_error', cor: t.negative),
-                  Wrap(
-                    spacing: t.space4,
-                    runSpacing: t.space4,
-                    children: [
-                      _Summary(
-                        const Key('resumo-no_ar'),
-                        'No ar',
-                        d.noAr,
-                        t.positive,
-                      ),
-                      _Summary(
-                        const Key('resumo-alerta'),
-                        'Com alerta',
-                        d.comAlerta,
-                        t.warning,
-                      ),
-                      _Summary(
-                        const Key('resumo-fora'),
-                        'Fora',
-                        d.fora,
-                        t.negative,
-                      ),
-                    ],
-                  ),
+                  _faixaStatus(t, d),
+                  SizedBox(height: t.space4),
+                  Grade(minLargura: 220, maxColunas: 4, largos: const {0}, children: [
+                    _saudeRede(t, d),
+                    _Summary(const Key('resumo-alerta'), 'Com alerta', d.comAlerta, t.warning),
+                    _Summary(const Key('resumo-fora'), 'Fora do ar', d.fora, t.negative),
+                  ]),
                   SizedBox(height: t.space6),
-                  _table(context, t, _sorted(d.mks)),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: AbasPilula(itens: const ['Blocos', 'Lista'], valor: _blocos ? 0 : 1, aoMudar: (i) => setState(() => _blocos = i == 0)),
+                  ),
+                  SizedBox(height: t.space4),
+                  if (_blocos)
+                    Grade(minLargura: 280, children: [for (final m in _sorted(d.mks)) CartaoMk(mk: m, aoAbrir: () => _abrir(m.id))])
+                  else
+                    _table(context, t, _sorted(d.mks)),
                 ],
               );
+  }
+
+  /// Uma linha de selos com a situação geral: rede, monitor, sede e firewall.
+  Widget _faixaStatus(TradeTokens t, StatusData d) {
+    final problemas = d.fora + d.comAlerta;
+    return Wrap(spacing: t.space2, runSpacing: t.space2, children: [
+      Selo(problemas == 0 ? 'Rede estável' : '$problemas com problema', problemas == 0 ? t.positive : t.negative, ponto: true),
+      Selo(d.dadosOk ? 'Monitor ok' : 'Monitor parado', d.dadosOk ? t.positive : t.negative, ponto: true),
+      Selo(d.sedeOk ? 'Sede ok' : 'Sem conexão da sede', d.sedeOk ? t.positive : t.warning, ponto: true),
+      Selo(d.alertasFw == 0 ? 'Firewall sem alertas' : 'Firewall · ${d.alertasFw} alertas', d.alertasFw == 0 ? t.fgSecondary : t.warning, ponto: true),
+    ]);
+  }
+
+  /// Card de marca (o único da tela): MKs no ar, batimento da rede e interfaces de pé.
+  Widget _saudeRede(TradeTokens t, StatusData d) {
+    final total = d.mks.length;
+    final ok = d.mks.fold(0, (a, m) => a + m.ifacesOk);
+    final todas = d.mks.fold(0, (a, m) => a + m.ifacesTotal);
+    final fg = t.fgOnBrand;
+    return Container(
+      key: const Key('resumo-no_ar'),
+      padding: EdgeInsets.all(t.space6),
+      decoration: BoxDecoration(color: t.bgBrand, borderRadius: BorderRadius.circular(t.radiusXl)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        eyebrow('Saúde da rede · agora', cor: fg),
+        SizedBox(height: t.space2),
+        Wrap(spacing: t.space6, runSpacing: t.space2, crossAxisAlignment: WrapCrossAlignment.end, children: [
+          Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text('${d.noAr}/$total', style: dataStyle(context, TradeType.dataXl).copyWith(color: fg)),
+            Text('MKs no ar', style: TradeType.bodySm.copyWith(color: fg)),
+          ]),
+          if (todas > 0) Text('Interfaces de pé $ok/$todas', style: dataStyle(context, TradeType.dataSm).copyWith(color: fg)),
+        ]),
+        SizedBox(height: t.space3),
+        IconTheme(
+          data: IconThemeData(color: fg),
+          child: HeartbeatLine(status: d.fora > 0 ? 'offline' : 'no_ar', alert: d.comAlerta > 0, beat: _beat, width: double.infinity, height: 32),
+        ),
+      ]),
+    );
   }
 
   Widget _table(BuildContext context, TradeTokens t, List<MkRow> rows) {
@@ -561,8 +595,6 @@ class _Summary extends StatelessWidget {
   final Color color;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-        width: 220,
-        child: Indicador(rotulo: label, valor: '$value', dica: value == 1 ? '1 MK' : '$value MKs', corDica: color),
-      );
+  Widget build(BuildContext context) =>
+      Indicador(rotulo: label, valor: '$value', dica: value == 1 ? '1 MK' : '$value MKs', corDica: color);
 }

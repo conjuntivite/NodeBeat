@@ -86,7 +86,7 @@ void main() {
       expect(find.byKey(Key('nav-$k')), findsOneWidget);
     }
     expect(find.text('MKs'), findsOneWidget); // título da página
-    expect(find.text('No ar'), findsOneWidget); // resumo da aba MK visível
+    expect(find.text('MKs no ar'), findsOneWidget); // resumo da aba MK visível
     expect(find.descendant(of: find.byKey(const Key('contador-mk')), matching: find.text('2')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('contador-switch')), matching: find.text('1')), findsOneWidget);
     await t.pumpWidget(const SizedBox());
@@ -134,7 +134,7 @@ void main() {
 
   testWidgets('falha ao carregar switches mostra erro na aba Switch e não afeta a aba MK', (t) async {
     await _show(t, eqStatus: 500);
-    expect(find.text('No ar'), findsOneWidget);
+    expect(find.text('MKs no ar'), findsOneWidget);
     await _abaSwitch(t);
     expect(find.text('Não foi possível carregar os switches.'), findsOneWidget);
     expect(find.text('Nenhum switch ainda.'), findsNothing);

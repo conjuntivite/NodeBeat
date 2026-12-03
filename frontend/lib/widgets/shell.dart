@@ -421,7 +421,6 @@ class Indicador extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = tokensOf(context);
     return Container(
-      constraints: const BoxConstraints(minWidth: 160),
       padding: EdgeInsets.all(t.space4),
       decoration: BoxDecoration(
         color: t.bgSurface,
@@ -434,7 +433,8 @@ class Indicador extends StatelessWidget {
           Text(rotulo, style: TradeType.label.copyWith(color: t.fgSecondary)),
           SizedBox(height: t.space1),
           Text(valor, style: corValor == null ? dataStyle(context, TradeType.dataXl) : dataStyle(context, TradeType.dataXl).copyWith(color: corValor)),
-          if (dica != null) Text(dica!, style: TradeType.bodySm.copyWith(color: corDica ?? t.fgSecondary)),
+          // sempre reserva a linha da dica: indicadores lado a lado ficam da mesma altura
+          Text(dica ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TradeType.bodySm.copyWith(color: corDica ?? t.fgSecondary)),
         ],
       ),
     );

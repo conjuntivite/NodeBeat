@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import '../api/client.dart';
 import '../theme/theme.dart';
@@ -130,16 +131,88 @@ String errorText(Object e) => e is ApiError ? e.message : 'Não foi possível co
 
 /// Cartão do design system: surface-100, borda sutil, radius-lg, padding space-4, sombra leve.
 /// Com [titulo], cabeçalho h3 (e [acoes] à direita) antes do corpo.
-class TradeCard extends StatelessWidget {
-  const TradeCard({super.key, required this.child, this.titulo, this.acoes = const []});
+/// Com [recolhivel], começa fechado: o cabeçalho (título + [resumo]) abre e fecha o corpo.
+/// [abertoGrupo] abre/fecha junto com os outros cards da tela ("Expandir todos").
+class TradeCard extends StatefulWidget {
+  const TradeCard({
+    super.key,
+    required this.child,
+    this.titulo,
+    this.acoes = const [],
+    this.recolhivel = false,
+    this.resumo = const [],
+    this.abertoGrupo,
+  }) : assert(!recolhivel || titulo != null, 'card recolhível precisa de título');
   final Widget child;
   final String? titulo;
   final List<Widget> acoes;
+  final bool recolhivel;
+  final List<Widget> resumo;
+  final ValueListenable<bool>? abertoGrupo;
+
+  @override
+  State<TradeCard> createState() => _TradeCardState();
+}
+
+class _TradeCardState extends State<TradeCard> {
+  bool _aberto = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.abertoGrupo?.addListener(_doGrupo);
+  }
+
+  @override
+  void didUpdateWidget(TradeCard old) {
+    super.didUpdateWidget(old);
+    if (old.abertoGrupo != widget.abertoGrupo) {
+      old.abertoGrupo?.removeListener(_doGrupo);
+      widget.abertoGrupo?.addListener(_doGrupo);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.abertoGrupo?.removeListener(_doGrupo);
+    super.dispose();
+  }
+
+  void _doGrupo() => setState(() => _aberto = widget.abertoGrupo!.value);
 
   @override
   Widget build(BuildContext context) {
     final t = tokensOf(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final w = widget;
+    final aberto = !w.recolhivel || _aberto;
+    Widget cabecalho = Row(children: [
+      Flexible(child: Text(w.titulo ?? '', style: TradeType.heading3.copyWith(color: t.fgPrimary))),
+      if (w.resumo.isNotEmpty) ...[
+        SizedBox(width: t.space3),
+        Expanded(child: Wrap(spacing: t.space2, runSpacing: t.space1, crossAxisAlignment: WrapCrossAlignment.center, children: w.resumo)),
+      ] else
+        const Spacer(),
+      ...w.acoes,
+      if (w.recolhivel)
+        AnimatedRotation(
+          turns: _aberto ? .5 : 0,
+          duration: const Duration(milliseconds: 150),
+          child: Icon(Icons.expand_more, size: 20, color: t.fgSecondary),
+        ),
+    ]);
+    if (w.recolhivel) {
+      cabecalho = Semantics(
+        button: true,
+        expanded: _aberto,
+        child: InkWell(
+          key: Key('recolher-${w.titulo}'),
+          borderRadius: BorderRadius.circular(t.radiusMd),
+          onTap: () => setState(() => _aberto = !_aberto),
+          child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: cabecalho),
+        ),
+      );
+    }
     return Container(
       padding: EdgeInsets.all(t.space4),
       decoration: BoxDecoration(
@@ -148,15 +221,11 @@ class TradeCard extends StatelessWidget {
         border: Border.all(color: t.borderSubtle),
         boxShadow: [BoxShadow(color: dark ? const Color(0x66000000) : t.fgPrimary.withValues(alpha: .10), blurRadius: 2, offset: const Offset(0, 1))],
       ),
-      child: titulo == null
-          ? child
+      child: w.titulo == null
+          ? w.child
           : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-              Row(children: [
-                Expanded(child: Text(titulo!, style: TradeType.heading3.copyWith(color: t.fgPrimary))),
-                ...acoes,
-              ]),
-              SizedBox(height: t.space4),
-              child,
+              cabecalho,
+              if (aberto) ...[SizedBox(height: t.space4), w.child],
             ]),
     );
   }

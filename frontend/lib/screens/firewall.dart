@@ -10,6 +10,7 @@ import '../widgets/ataques_tv.dart' show rotuloVia, viasSonicwall;
 import '../widgets/graficos.dart';
 import '../widgets/grade.dart';
 import '../widgets/shell.dart' show Indicador;
+import '../widgets/paginador.dart';
 
 const rotuloEventoFw = {
   'botnet': 'Botnet', 'malware': 'Malware', 'ips': 'IPS', 'geoip': 'Geo-IP', 'login_admin': 'Login admin',
@@ -182,7 +183,7 @@ class _FirewallTabState extends State<FirewallTab> {
             child: _alertas.isEmpty
                 ? Text('Nenhum alerta aberto.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
                 : Column(children: [
-                    for (final a in _alertas) _LinhaAlerta(a, aoVer: () => _acao(() => api.marcarVisto(fw.id, a.id))),
+                    Paginado(itens: [for (final a in _alertas) _LinhaAlerta(a, aoVer: () => _acao(() => api.marcarVisto(fw.id, a.id)))]),
                   ]),
           ),
           _Saude(saude: _saude, vpn: _vpn),
@@ -444,7 +445,7 @@ class _Aparelhos extends StatelessWidget {
         SizedBox(height: t.space2),
         if (aparelhos.isEmpty)
           Text('A lista vem da tabela ARP do SonicWall pelo SNMP.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-        for (final a in lista)
+        Paginado(itens: [for (final a in lista)
           Padding(
             padding: EdgeInsets.symmetric(vertical: t.space2),
             child: Row(children: [
@@ -468,7 +469,7 @@ class _Aparelhos extends StatelessWidget {
                 onPressed: () => aoApelidar(a),
               ),
             ]),
-          ),
+          )]),
       ]),
     );
   }
@@ -521,7 +522,7 @@ class _Eventos extends StatelessWidget {
         SizedBox(height: t.space2),
         if (eventos.isEmpty)
           Text('Nenhum evento de segurança.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-        for (final e in eventos)
+        Paginado(itens: [for (final e in eventos)
           Padding(
             padding: EdgeInsets.symmetric(vertical: t.space2),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -538,7 +539,7 @@ class _Eventos extends StatelessWidget {
                 ),
               ),
             ]),
-          ),
+          )]),
       ]),
     );
   }

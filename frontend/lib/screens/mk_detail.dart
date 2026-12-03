@@ -17,6 +17,7 @@ import '../widgets/inventario.dart';
 import '../widgets/mapa.dart';
 import '../widgets/painel_portas.dart';
 import 'seguranca.dart';
+import '../widgets/paginador.dart';
 
 class MkDetailScreen extends StatefulWidget {
   const MkDetailScreen({super.key, required this.api, required this.id, this.chooseInterfaces = false});
@@ -389,7 +390,7 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
         resumo: [Selo('${_hist.length} eventos', t.fgSecondary)],
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (_hist.isEmpty) Text('Sem eventos.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-          for (final h in _hist)
+          Paginado(itens: [for (final h in _hist)
             Padding(
               padding: EdgeInsets.symmetric(vertical: t.space1),
               child: Text(
@@ -402,7 +403,7 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
                 ].where((x) => x.isNotEmpty).join(' · '),
                 style: TradeType.bodyMd.copyWith(color: t.fgPrimary),
               ),
-            ),
+            )]),
         ]),
       );
 }

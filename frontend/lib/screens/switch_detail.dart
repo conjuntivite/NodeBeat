@@ -9,6 +9,7 @@ import '../widgets/eventos.dart';
 import '../widgets/painel_portas.dart';
 import '../widgets/grade.dart';
 import '../widgets/shell.dart';
+import '../widgets/paginador.dart';
 
 /// Velocidade em Mbps: 1000 -> "1 Gbps", 100 -> "100 Mbps".
 String velocidadeTxt(int mbps) => mbps >= 1000 ? '${mbps % 1000 == 0 ? mbps ~/ 1000 : mbps / 1000} Gbps' : '$mbps Mbps';
@@ -354,7 +355,7 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
         resumo: [Selo('${_hist.length} eventos', t.fgSecondary)],
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (_hist.isEmpty) Text('Sem eventos.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-          for (final h in _hist)
+          Paginado(itens: [for (final h in _hist)
             Padding(
               padding: EdgeInsets.symmetric(vertical: t.space1),
               child: Text(
@@ -367,7 +368,7 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
                 ].where((x) => x.isNotEmpty).join(' · '),
                 style: TradeType.bodyMd.copyWith(color: t.fgPrimary),
               ),
-            ),
+            )]),
         ]),
       );
 
@@ -377,11 +378,11 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
         resumo: [Selo('${_eventos.length} mensagens', t.fgSecondary)],
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (_eventos.isEmpty) Text('Sem eventos.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-          for (final e in _eventos.map((j) => Evento.fromJson(j as Map<String, dynamic>)))
+          Paginado(itens: [for (final e in _eventos.map((j) => Evento.fromJson(j as Map<String, dynamic>)))
             Padding(
               padding: EdgeInsets.symmetric(vertical: t.space1),
               child: Text('${formatEventoHora(e.recebidoEm)} · ${e.mensagem}', style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),
-            ),
+            )]),
         ]),
       );
 }

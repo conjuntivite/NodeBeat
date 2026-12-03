@@ -223,7 +223,7 @@ void main() {
     pend[1].complete(resp([_ev('2026-03-05T12:00:00+00:00', 'login', 'extra')]));
     await t.pump();
     await t.pump();
-    expect(find.text('extra'), findsOneWidget);
+    expect(find.text('1–15 de 201'), findsOneWidget); // a linha nova entra no fim, na última página
   });
 
   for (final b in Brightness.values) {

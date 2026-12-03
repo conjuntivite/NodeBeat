@@ -7,6 +7,7 @@ import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import 'barra_carregamento.dart';
 import 'common.dart';
+import 'paginador.dart';
 
 const _filtros = [
   ('Todos', null),
@@ -218,7 +219,7 @@ class _EventosCardState extends State<EventosCard> with Carrega<EventosCard, Eve
           ])
         else if (p != null && eventos.isEmpty)
           Text('Nenhum evento no período.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-        for (final e in eventos)
+        Paginado(itens: [for (final e in eventos)
           Padding(
             padding: EdgeInsets.symmetric(vertical: t.space1),
             child: Wrap(spacing: t.space3, runSpacing: t.space1, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -226,7 +227,7 @@ class _EventosCardState extends State<EventosCard> with Carrega<EventosCard, Eve
               Selo(rotulosEvento[e.tipo] ?? e.tipo, _corSelo(t, e.tipo)),
               Text(e.mensagem, style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),
             ]),
-          ),
+          )]),
         if (_temMais)
           Padding(
             padding: EdgeInsets.only(top: t.space3),

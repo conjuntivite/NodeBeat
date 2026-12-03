@@ -230,7 +230,7 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
               final ok = mk.interfacesVigiadas.where((n) => e?.ifaces[n] == true).length;
               final conteudo = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (e != null && e.portas.isNotEmpty) ...[
-                  PainelPortas(portas: [
+                  PainelPortas(emLinha: true, portas: [
                     for (final p in e.portas)
                       PortaVista(
                           nome: p.nome, estado: p.estado, velocidade: p.velocidade, desde: p.desde,

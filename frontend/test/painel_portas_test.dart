@@ -66,4 +66,60 @@ void main() {
     await tester.tap(find.byKey(const Key('porta-0/1')));
     expect(tocada?.nome, '0/1');
   });
+
+  Widget larg(double w, Widget c) => _app(Align(alignment: Alignment.topLeft, child: SizedBox(width: w, child: c)));
+  double dir(WidgetTester t, String n) => t.getTopRight(find.byKey(Key('porta-$n'))).dx;
+  double larguraPorta(WidgetTester t, String n) => t.getSize(find.byKey(Key('porta-$n'))).width;
+
+  testWidgets('em linha: ether1..ether5 na mesma fileira, em ordem', (tester) async {
+    await tester.pumpWidget(larg(800, PainelPortas(emLinha: true, portas: [for (final i in [3, 1, 5, 2, 4]) _p('ether$i')])));
+    Offset at(String n) => tester.getTopLeft(find.byKey(Key('porta-$n')));
+    for (var i = 2; i <= 5; i++) {
+      expect(at('ether$i').dy, at('ether1').dy);
+      expect(at('ether$i').dx, greaterThan(at('ether${i - 1}').dx));
+    }
+  });
+
+  testWidgets('em linha: SFP à direita, encostada no fim', (tester) async {
+    await tester.pumpWidget(larg(800, PainelPortas(emLinha: true, portas: [_p('sfp1'), for (var i = 1; i <= 5; i++) _p('ether$i')])));
+    expect(dir(tester, 'sfp1'), closeTo(800, 1));
+  });
+
+  testWidgets('switch 24 portas em 1000 px ocupa a largura', (tester) async {
+    tester.view.physicalSize = const Size(1400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(larg(1000, PainelPortas(portas: [for (var i = 1; i <= 24; i++) _p('0/$i')])));
+    expect(dir(tester, '0/24'), closeTo(1000, 1));
+    expect(larguraPorta(tester, '0/1'), greaterThan(24));
+  });
+
+  testWidgets('porta presa em 64 px', (tester) async {
+    tester.view.physicalSize = const Size(1400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(larg(1200, PainelPortas(emLinha: true, portas: [for (var i = 1; i <= 3; i++) _p('ether$i')])));
+    expect(larguraPorta(tester, 'ether1'), 64);
+  });
+
+  testWidgets('360 px com 24 ether + 2 sfp em linha não estoura', (tester) async {
+    await tester.pumpWidget(larg(360, PainelPortas(emLinha: true, portas: [
+      for (var i = 1; i <= 24; i++) _p('ether$i'), _p('sfp1'), _p('sfp2'),
+    ])));
+    expect(tester.takeException(), isNull);
+    for (final n in [for (var i = 1; i <= 24; i++) 'ether$i', 'sfp1', 'sfp2']) {
+      expect(dir(tester, n), lessThanOrEqualTo(360));
+    }
+  });
+
+  testWidgets('switch 48 portas em 360 px não estoura', (tester) async {
+    await tester.pumpWidget(larg(360, PainelPortas(portas: [for (var i = 1; i <= 48; i++) _p('0/$i')])));
+    expect(tester.takeException(), isNull);
+    expect(dir(tester, '0/48'), lessThanOrEqualTo(360));
+  });
+
+  testWidgets('vazio não quebra', (tester) async {
+    await tester.pumpWidget(larg(400, const PainelPortas(portas: [])));
+    expect(tester.takeException(), isNull);
+  });
 }

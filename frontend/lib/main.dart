@@ -3,7 +3,6 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import 'api/client.dart';
 import 'screens/ataques.dart';
-import 'screens/ataques_sede.dart';
 import 'screens/login.dart';
 import 'screens/dashboard.dart';
 import 'screens/faixas.dart';
@@ -48,7 +47,7 @@ class NodeBeatApp extends StatelessWidget {
       ['tv', 'sonicwall'] => MapaAtaquesTvScreen(api: api, titulo: 'Ataques à Sede · SonicWall', fonte: '/tv/sonicwall'),
       ['faixas'] => FaixasScreen(api: api),
       ['ataques'] => AtaquesScreen(api: api),
-      ['ataques', 'sede'] => AtaquesSedeScreen(api: api),
+      ['ataques', 'sede'] => AtaquesScreen(api: api, sede: true), // link antigo do mapa da sede
       ['seguranca'] => SegurancaScreen(api: api),
       ['seguranca', final id] => SegurancaMkScreen(api: api, id: id),
       ['eventos'] => PainelEventosScreen(api: api),

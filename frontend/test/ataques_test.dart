@@ -131,7 +131,9 @@ Future<List<http.Request>> _abrirAtaques(
   WidgetTester t,
   String quando, {
   bool admin = true,
+  bool sede = false,
   http.Response? Function(http.Request)? bloqueio,
+  Set<String>? caminhos,
 }) async {
   t.view.physicalSize = const Size(1400, 1000);
   t.view.devicePixelRatio = 1;
@@ -140,6 +142,12 @@ Future<List<http.Request>> _abrirAtaques(
   final posts = <http.Request>[];
   final api = ApiClient(
     client: MockClient((req) async {
+      caminhos?.add(req.url.path);
+      if (req.url.path == '/api/tv/sonicwall/ataques') {
+        return _res({'cursor': 'c', 'descartados': 0, 'ataques': [
+          {..._feedAtaque(quando), 'mk_id': null, 'mk_nome': 'Sede', 'via': 'GEO-IP', 'usuario': null, 'ip': '203.0.113.50'},
+        ]});
+      }
       if (req.url.path == '/api/eventos/ataques') {
         return _res({'cursor': 'c', 'ataques': [_feedAtaque(quando)], 'descartados': 0});
       }
@@ -150,7 +158,7 @@ Future<List<http.Request>> _abrirAtaques(
       return http.Response('', 404);
     }),
   );
-  await t.pumpWidget(MaterialApp(theme: tradeTheme(Brightness.light), home: AtaquesScreen(api: api)));
+  await t.pumpWidget(MaterialApp(theme: tradeTheme(Brightness.light), home: AtaquesScreen(api: api, sede: sede)));
   await t.pump();
   await t.pump();
   return posts;
@@ -165,7 +173,31 @@ void bloqueioNoMapa() {
     await _abrirAtaques(t, '2026-12-01T10:00:00+00:00');
     expect(find.byType(MapaAtaques), findsOneWidget);
     expect(find.byKey(const Key('nav-ataques')), findsOneWidget);
-    expect(find.byTooltip('Abrir em tela cheia'), findsOneWidget);
+    expect(find.byTooltip('TV das MKs'), findsOneWidget);
+    expect(find.byTooltip('TV da sede'), findsOneWidget);
+    expect(find.byKey(const Key('nav-ataques-sede')), findsNothing); // a sede virou opção desta aba
+  });
+
+  testWidgets('seletor troca para a sede: feed do SonicWall, sem Bloquear', (t) async {
+    final caminhos = <String>{};
+    await _abrirAtaques(t, '2026-12-01T10:00:10+00:00', caminhos: caminhos);
+    expect(find.text('Tentativas de acesso às MKs, ao vivo'), findsOneWidget);
+    expect(find.text('Bloquear'), findsOneWidget);
+    await t.tap(find.text('Sede (firewall)'));
+    await t.pump();
+    await t.pump();
+    expect(caminhos, contains('/api/tv/sonicwall/ataques'));
+    expect(find.text('Tentativas barradas pelo firewall da sede, ao vivo'), findsOneWidget);
+    expect(find.text('Bloquear'), findsNothing);
+    expect(find.byKey(const Key('nav-ataques')), findsOneWidget);
+  });
+
+  testWidgets('sede: true abre já na sede e não lê o feed das MKs', (t) async {
+    final caminhos = <String>{};
+    await _abrirAtaques(t, '2026-12-01T10:00:20+00:00', sede: true, caminhos: caminhos);
+    expect(caminhos, contains('/api/tv/sonicwall/ataques'));
+    expect(caminhos.where((c) => c.startsWith('/api/eventos')), isEmpty);
+    expect(find.text('Tentativas barradas pelo firewall da sede, ao vivo'), findsOneWidget);
   });
 
   testWidgets('faixa tem Bloquear para admin e não para não admin', (t) async {

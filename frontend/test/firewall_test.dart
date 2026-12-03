@@ -122,6 +122,7 @@ void main() {
     expect(find.text('782'), findsOneWidget);
     expect(find.text('GEO-IP 605 · BOTNET 127'), findsOneWidget);
     expect(find.text('Alertas abertos'), findsWidgets);
+    expect(find.text('Portas de entrada'), findsOneWidget);
     expect(find.text('Visto'), findsNothing);
     await t.tap(find.byKey(const Key('recolher-Alertas abertos')));
     await t.pump();

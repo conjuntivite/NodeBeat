@@ -198,6 +198,54 @@ class SaudeFw {
   final List<({String ip, List<String> macs, String vistoEm})> conflitosIp;
 }
 
+/// Uma porta que recebe entrada pela WAN (GET /firewalls/{id}/portas).
+class PortaEntrada {
+  PortaEntrada.fromJson(Map<String, dynamic> j)
+      : proto = '${j['proto']}',
+        porta = j['porta'] as int,
+        destinos = [
+          for (final d in j['destinos'] ?? const [])
+            (ipInterno: '${d['ip_interno']}', portaInterna: d['porta_interna'] as int?, regra: d['regra'] as String?, proprioFw: d['proprio_fw'] == true),
+        ],
+        conectou = j['conectou'] ?? 0,
+        semResposta = j['sem_resposta'] ?? 0,
+        bloqueado = j['bloqueado'] ?? 0,
+        bytes = j['bytes'] ?? 0,
+        origens = j['origens'] ?? 0,
+        paises = [for (final p in j['paises'] ?? const []) '$p'],
+        liberadoPara = j['liberado_para'] == null ? null : [for (final o in j['liberado_para']) '$o'];
+  final String proto;
+  final int porta, conectou, semResposta, bloqueado, bytes, origens;
+  final List<({String ipInterno, int? portaInterna, String? regra, bool proprioFw})> destinos;
+  final List<String> paises;
+
+  /// Origem permitida pela regra (API do SonicOS); null = sem leitura.
+  final List<String>? liberadoPara;
+}
+
+class PortasFw {
+  PortasFw.fromJson(Map<String, dynamic> j)
+      : resumo = {for (final e in (j['resumo'] as Map? ?? const {}).entries) '${e.key}': (e.value as num).toInt()},
+        portas = [for (final p in j['portas'] ?? const []) PortaEntrada.fromJson(p)];
+
+  /// portas, conectou, sem_resposta, bloqueado, origens.
+  final Map<String, int> resumo;
+  final List<PortaEntrada> portas;
+}
+
+class OrigemPorta {
+  OrigemPorta.fromJson(Map<String, dynamic> j)
+      : ipExterno = '${j['ip_externo']}',
+        pais = j['pais'],
+        conectou = j['conectou'] ?? 0,
+        semResposta = j['sem_resposta'] ?? 0,
+        bloqueado = j['bloqueado'] ?? 0,
+        ultimo = '${j['ultimo']}';
+  final String ipExterno, ultimo;
+  final String? pais;
+  final int conectou, semResposta, bloqueado;
+}
+
 class UsuarioVpn {
   UsuarioVpn.fromJson(Map<String, dynamic> j)
       : usuario = j['usuario'],
@@ -1148,6 +1196,10 @@ class ApiClient {
 
   Future<void> marcarVisto(String fwId, String alertaId) => _send('POST', '/firewalls/$fwId/alertas/$alertaId/visto');
 
+  Future<PortasFw> portasFw(String fwId, {int horas = 24}) async =>
+      PortasFw.fromJson(await _send('GET', '/firewalls/$fwId/portas?horas=$horas'));
+  Future<List<OrigemPorta>> origensPorta(String fwId, String proto, int porta, {int horas = 24}) async =>
+      [for (final o in await _send('GET', '/firewalls/$fwId/portas/$proto/$porta?horas=$horas')) OrigemPorta.fromJson(o)];
   Future<SaudeFw> saudeFw(String fwId) async => SaudeFw.fromJson(await _send('GET', '/firewalls/$fwId/saude'));
 
   Future<List<UsuarioVpn>> vpnFw(String fwId) async =>

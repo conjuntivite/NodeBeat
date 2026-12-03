@@ -11,6 +11,7 @@ import '../widgets/graficos.dart';
 import '../widgets/grade.dart';
 import '../widgets/shell.dart' show Indicador;
 import '../widgets/paginador.dart';
+import '../widgets/portas_entrada.dart';
 
 const rotuloEventoFw = {
   'botnet': 'Botnet', 'malware': 'Malware', 'ips': 'IPS', 'geoip': 'Geo-IP', 'login_admin': 'Login admin',
@@ -174,6 +175,8 @@ class _FirewallTabState extends State<FirewallTab> {
         }),
         SizedBox(height: t.space4),
         _destaques(t, fw),
+        SizedBox(height: t.space4),
+        PortasEntradaCard(api: api, fwId: fw.id),
         SizedBox(height: t.space4),
         DuasColunas(children: [
           TradeCard(

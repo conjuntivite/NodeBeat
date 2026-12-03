@@ -19,6 +19,9 @@ log = logging.getLogger(__name__)
 
 MAX_DESCONHECIDOS = 50  # IPs distintos contados por minuto; o resto vai para "outros"
 MAX_CHAVES_SONICWALL = 5000  # (tipo, IP) distintos por lote: varredura distribuída não estoura a memória
+MAX_CHAVES_ENTRADA = 5000  # chaves de entrada da WAN por lote de 1 min (portas de entrada)
+MAX_BLOQUEIOS_RECENTES = 20_000  # (IP, porta de origem) bloqueados lembrados para não contar o 537 que vem junto
+LEMBRA_BLOQUEIO_S = 60
 PORTA = 5514  # o compose publica 514 -> 5514 (container não-root, sem cap)
 
 
@@ -56,6 +59,10 @@ class Receptor(asyncio.DatagramProtocol):
         self.visto: dict[str, datetime] = {}  # fw_id -> último datagrama (de segurança ou não): vigia do firewall mudo
         self.descartes: Counter = Counter()
         self.sonicwall: Counter = Counter()  # (tipo, IP de origem) -> n desde o último lote (gravar_sonicwall)
+        # (fw_id, proto, porta, ip_publico, ip_interno, porta_interna, ip_externo, regra, resultado) -> n / bytes
+        self.entradas_n: Counter = Counter()
+        self.entradas_bytes: Counter = Counter()
+        self.bloqueios_recentes: dict[tuple, float] = {}  # ordem de inserção: o mais antigo sai primeiro
         self._janela: dict[str, tuple[int, int]] = {}
 
     def datagram_received(self, data: bytes, addr) -> None:
@@ -77,6 +84,7 @@ class Receptor(asyncio.DatagramProtocol):
         if mk_id.startswith("fw:"):
             fw_id = mk_id[3:]
             self.visto[fw_id] = datetime.now(UTC)
+            self._entrada(fw_id, data)
             m = sonicwall.codigo(data)
             if m in sonicwall.AGREGADOS or (m in sonicwall.RUIDO and not self.captura):
                 if (a := sonicwall.ataque(data)) is None:
@@ -109,6 +117,29 @@ class Receptor(asyncio.DatagramProtocol):
             self.fila.put_nowait(ev)
         except asyncio.QueueFull:
             self.descartes["fila_cheia", ""] += 1
+
+    def _entrada(self, fw_id: str, data: bytes) -> None:
+        """Soma a linha de entrada da WAN; o 537 sem resposta que ecoa um bloqueio recente não conta."""
+        e = sonicwall.entrada(data)
+        if e is None:
+            return
+        agora, origem = self.relogio(), (e["ip_externo"], e["src_porta"])
+        if e["resultado"] == "bloqueado":
+            self.bloqueios_recentes.pop(origem, None)
+            if len(self.bloqueios_recentes) >= MAX_BLOQUEIOS_RECENTES:
+                del self.bloqueios_recentes[next(iter(self.bloqueios_recentes))]
+            self.bloqueios_recentes[origem] = agora
+        elif e["resultado"] == "sem_resposta":
+            visto = self.bloqueios_recentes.pop(origem, None)
+            if visto is not None and agora - visto <= LEMBRA_BLOQUEIO_S:
+                return
+        chave = (fw_id, e["proto"], e["porta"], e["ip_publico"], e["ip_interno"], e["porta_interna"],
+                 e["ip_externo"], e["regra"], e["resultado"])
+        if chave not in self.entradas_n and len(self.entradas_n) >= MAX_CHAVES_ENTRADA:
+            self.descartes["entrada_teto", ""] += 1
+            return
+        self.entradas_n[chave] += 1
+        self.entradas_bytes[chave] += e["bytes"]
 
     def _cabe(self, dono: str, limite: int) -> bool:
         # ponytail: janela fixa; token bucket se rajada legítima se perder
@@ -152,6 +183,24 @@ async def gravar_sonicwall(db, rec: Receptor, intervalo_s: float = 10.0) -> None
             log.warning("gravação dos ataques do SonicWall falhou: %s", type(e).__name__)
 
 
+_CAMPOS_ENTRADA = ("fw_id", "proto", "porta", "ip_publico", "ip_interno", "porta_interna", "ip_externo", "regra",
+                   "resultado")
+
+
+async def gravar_entradas(db, rec: Receptor, intervalo_s: float = 60.0) -> None:
+    """A cada `intervalo_s`, grava um doc por chave de entrada da WAN com o total do minuto (entradas_fw)."""
+    while True:
+        await asyncio.sleep(intervalo_s)
+        ns, bs = rec.entradas_n, rec.entradas_bytes
+        rec.entradas_n, rec.entradas_bytes = Counter(), Counter()
+        agora = datetime.now(UTC)
+        try:
+            await store.inserir_entradas_fw(db, [dict(zip(_CAMPOS_ENTRADA, k)) | {"quando": agora, "n": n, "bytes": bs[k]}
+                                                 for k, n in ns.items()])
+        except Exception as e:  # ponytail: lote perdido se o Mongo cair, como em gravar
+            log.warning("gravação das entradas do SonicWall falhou: %s", type(e).__name__)
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     s = load_settings()
@@ -160,6 +209,7 @@ async def main() -> None:
     await store.garantir_indices_eventos(db, s.syslog_dias)
     await store.garantir_indices_eventos_fw(db, s.syslog_dias)
     await store.garantir_indices_sonicwall(db, s.syslog_dias)
+    await store.garantir_indices_entradas(db, s.entradas_dias)
     fila: asyncio.Queue = asyncio.Queue(maxsize=10_000)
     recarga = asyncio.Event()
     rec = Receptor(await mapa_ips(db), fila, recarga.set, s.ip_origem, redes=s.sede_redes, captura=s.fw_captura,
@@ -201,8 +251,8 @@ async def main() -> None:
                 log.info("descartes no último minuto: %s", dict(rec.descartes))
                 rec.descartes.clear()
 
-    tarefas = [asyncio.create_task(c) for c in (gravar(db, fila), gravar_sonicwall(db, rec), recarregar(), vivo(),
-                                                log_descartes())]
+    tarefas = [asyncio.create_task(c) for c in (gravar(db, fila), gravar_sonicwall(db, rec), gravar_entradas(db, rec),
+                                                recarregar(), vivo(), log_descartes())]
     await asyncio.gather(*tarefas)  # qualquer tarefa que morra derruba o processo (restart do compose)
 
 

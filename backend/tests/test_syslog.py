@@ -275,3 +275,80 @@ async def test_gravar_sonicwall_mongo_fora_nao_derruba(db, monkeypatch, caplog):
     with pytest.raises(TimeoutError):
         await asyncio.wait_for(syslog.gravar_sonicwall(db, rec, intervalo_s=0.05), 0.2)
     assert "ConnectionError" in caplog.text
+
+
+# --- entradas da WAN do SonicWall (portas de entrada) ---
+from test_sonicwall import FECHOU_OK, FECHOU_SEM, GEO  # noqa: E402
+
+DO_FW = ("10.0.0.1", 1)
+
+
+def _rec_fw(relogio=lambda: 0.0):
+    return syslog.Receptor({"10.0.0.1": "fw:f1"}, asyncio.Queue(), Mock(), relogio=relogio)
+
+
+def _por_resultado(rec) -> Counter:
+    out = Counter()
+    for chave, n in rec.entradas_n.items():
+        out[chave[-1]] += n
+    return out
+
+
+def test_entrada_soma_por_chave():
+    rec = _rec_fw()
+    rec.datagram_received(FECHOU_OK, DO_FW)
+    rec.datagram_received(FECHOU_OK, DO_FW)
+    [chave] = rec.entradas_n
+    assert chave == ("f1", "tcp", 9009, "203.0.113.150", "192.168.1.104", 9009, "179.238.105.35",
+                     "RECPÇÃO DE ALARMES", "conectou")
+    assert rec.entradas_n[chave] == 2 and rec.entradas_bytes[chave] == 922
+    assert rec.fila.empty()
+
+
+def test_entrada_bloqueio_nao_conta_duas_vezes():
+    rec = _rec_fw()
+    rec.datagram_received(GEO, DO_FW)
+    rec.datagram_received(FECHOU_SEM, DO_FW)
+    assert _por_resultado(rec) == Counter({"bloqueado": 1})
+    assert rec.sonicwall[("geoip", "179.238.105.246")] == 1  # a TV continua igual
+
+
+def test_entrada_bloqueio_depois_do_537():
+    rec = _rec_fw()
+    rec.datagram_received(FECHOU_SEM, DO_FW)
+    rec.datagram_received(GEO, DO_FW)
+    assert _por_resultado(rec) == Counter({"sem_resposta": 1, "bloqueado": 1})  # limite aceito no desenho
+
+
+def test_entrada_lembra_bloqueio_so_60s():
+    agora = [0.0]
+    rec = _rec_fw(lambda: agora[0])
+    rec.datagram_received(GEO, DO_FW)
+    agora[0] = 61.0
+    rec.datagram_received(FECHOU_SEM, DO_FW)
+    assert _por_resultado(rec) == Counter({"bloqueado": 1, "sem_resposta": 1})
+
+
+def test_entrada_teto(monkeypatch):
+    monkeypatch.setattr(syslog, "MAX_CHAVES_ENTRADA", 3)
+    monkeypatch.setattr(syslog, "MAX_BLOQUEIOS_RECENTES", 2)
+    rec = _rec_fw()
+    for i in range(5):
+        rec.datagram_received(FECHOU_OK.replace(b"179.238.105.35", f"179.238.105.{40 + i}".encode()), DO_FW)
+        rec.datagram_received(GEO.replace(b"179.238.105.246", f"179.238.106.{i}".encode()), DO_FW)
+    assert len(rec.entradas_n) == 3
+    assert rec.descartes["entrada_teto", ""] == 7
+    assert len(rec.bloqueios_recentes) == 2
+
+
+async def test_gravar_entradas_lote(db):
+    rec = _rec_fw()
+    rec.datagram_received(FECHOU_OK, DO_FW)
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(syslog.gravar_entradas(db, rec, intervalo_s=0.05), 0.2)
+    [d] = await db.entradas_fw.find({}, {"_id": 0}).to_list(None)
+    assert {k: d[k] for k in ("fw_id", "proto", "porta", "ip_interno", "ip_externo", "resultado", "n", "bytes")} == {
+        "fw_id": "f1", "proto": "tcp", "porta": 9009, "ip_interno": "192.168.1.104", "ip_externo": "179.238.105.35",
+        "resultado": "conectou", "n": 1, "bytes": 461}
+    assert d["quando"] and d["regra"] == "RECPÇÃO DE ALARMES" and d["ip_publico"] == "203.0.113.150"
+    assert not rec.entradas_n and not rec.entradas_bytes

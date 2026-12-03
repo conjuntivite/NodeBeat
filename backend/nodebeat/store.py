@@ -210,6 +210,21 @@ async def garantir_indices_sonicwall(db, dias: int) -> None:
     await db.ataques_sonicwall.create_index("quando", name="ttl_quando", expireAfterSeconds=segundos)
 
 
+async def garantir_indices_entradas(db, dias: int) -> None:
+    """entradas_fw: somas por minuto das entradas da WAN (portas de entrada); TTL próprio, menor que o do syslog."""
+    segundos = dias * 86400
+    info = await db.entradas_fw.index_information()
+    if info.get("ttl_quando", {}).get("expireAfterSeconds") not in (None, segundos):
+        await db.entradas_fw.drop_index("ttl_quando")
+    await db.entradas_fw.create_index("quando", name="ttl_quando", expireAfterSeconds=segundos)
+    await db.entradas_fw.create_index([("fw_id", 1), ("quando", 1)])
+
+
+async def inserir_entradas_fw(db, docs: list[dict]) -> None:
+    if docs:
+        await db.entradas_fw.insert_many(docs)
+
+
 async def inserir_ataques_sonicwall(db, docs: list[dict]) -> None:
     if docs:
         await db.ataques_sonicwall.insert_many(docs)

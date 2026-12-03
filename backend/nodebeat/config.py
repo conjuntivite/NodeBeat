@@ -29,6 +29,7 @@ class Settings:
     fw_captura: bool = False  # NODEBEAT_FW_CAPTURA=1: guarda toda linha do firewall (amostra real)
     ip_lan_sede: str | None = None  # IP/máscara do NodeBeat na rede da sede: o Preparar MK libera esse IP nas MKs dela
     seguranca_s: int = 3600  # intervalo da leitura de segurança das MKs (somente leitura)
+    entradas_dias: int = 7  # retenção das entradas da WAN do firewall (portas de entrada)
 
 
 def _req(nome: str) -> str:
@@ -98,4 +99,5 @@ def load_settings() -> Settings:
         (os.environ.get("NODEBEAT_UNIFI_URL") or "").strip() or None,
         (os.environ.get("NODEBEAT_UNIFI_API_KEY") or "").strip() or None,
         (os.environ.get("NODEBEAT_FW_CAPTURA") or "").strip() == "1",
-        _iface_opcional("NODEBEAT_IP_LAN_SEDE"), seguranca_s=_dias("NODEBEAT_SEGURANCA_S", 3600))
+        _iface_opcional("NODEBEAT_IP_LAN_SEDE"), seguranca_s=_dias("NODEBEAT_SEGURANCA_S", 3600),
+        entradas_dias=_dias("NODEBEAT_ENTRADAS_DIAS", 7))

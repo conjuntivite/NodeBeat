@@ -39,7 +39,7 @@ class _AtaquesScreenState extends State<AtaquesScreen> {
       acoes: [tv('TV das MKs', '/tv'), tv('TV da sede', '/tv/sonicwall')],
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
-          padding: EdgeInsets.only(bottom: t.space4),
+          padding: EdgeInsets.fromLTRB(margemLateral(context), 0, margemLateral(context), t.space4), // o mapa vai de borda a borda; o seletor segue a margem da página
           child: AbasPilula(
             itens: const ['MKs', 'Sede (firewall)'],
             valor: _sede ? 1 : 0,

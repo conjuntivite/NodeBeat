@@ -26,6 +26,8 @@ Map<String, dynamic> _ap(
   'ip': ip,
   'mac': 'AA:BB:CC:00:00:01',
   'fabricante': 'Intelbras',
+  'tipo': 'Câmera',
+  'tipo_provavel': true,
   'nome': nome,
   'apelido': apelido,
   'vigiado': true,
@@ -263,6 +265,8 @@ void main() {
       expect(find.text('OFFLINE'), findsOneWidget);
       expect(find.text('Sem informação'), findsOneWidget);
       expect(find.textContaining('visto no ar há'), findsOneWidget);
+      expect(find.text('Câmera'), findsWidgets);
+      expect(find.byTooltip('Tipo provável, pelo fabricante'), findsWidgets);
       expect(find.text('10.0.0.9'), findsNothing); // ether4 sadia: recolhida
       expect(find.text('1/1 no ar'), findsOneWidget);
       expect(t.takeException(), isNull);

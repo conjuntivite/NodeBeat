@@ -151,9 +151,12 @@ class Aparelho {
         apelido = j['apelido'],
         nome = j['nome'],
         vistoPrimeiro = j['visto_primeiro'],
+        tipo = j['tipo'],
+        tipoProvavel = j['tipo_provavel'] == true,
         eventos24h = j['eventos_24h'] ?? 0;
   final String mac, nome;
-  final String? ip, fabricante, apelido, vistoPrimeiro;
+  final String? ip, fabricante, apelido, vistoPrimeiro, tipo;
+  final bool tipoProvavel;
   final int eventos24h;
 }
 
@@ -1013,9 +1016,12 @@ class MapaAparelho {
         portas = [for (final p in j['portas'] ?? []) MapaPorta.fromJson(p)],
         snmpErro = j['snmp_erro'] == true,
         switchLidoEm = j['switch_lido_em'],
-        dica = j['dica'];
+        dica = j['dica'],
+        tipo = j['tipo'],
+        tipoProvavel = j['tipo_provavel'] == true;
   final String ip, estado;
-  final String? mac, fabricante, nome, apelido, desde, ultimoVisto, switchLidoEm, dica;
+  final String? mac, fabricante, nome, apelido, desde, ultimoVisto, switchLidoEm, dica, tipo;
+  final bool tipoProvavel;
   final bool vigiado, eSwitch, portaDesconhecida, snmpErro;
   final bool? gerenciavel; // null: campo ausente (não é switch nem candidato)
   final List<MapaPorta> portas; // só switch gerenciável

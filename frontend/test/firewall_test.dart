@@ -28,7 +28,13 @@ final _alerta = {
 final _aparelho = {
   'mac': 'aa:bb:cc:01:02:03', 'ip': '192.168.88.52', 'fabricante': 'Hikvision', 'apelido': null,
   'nome': 'Hikvision · 192.168.88.52', 'visto_primeiro': _ha(const Duration(hours: 2)),
-  'visto_ultimo': _ha(const Duration(minutes: 1)), 'eventos_24h': 3,
+  'visto_ultimo': _ha(const Duration(minutes: 1)), 'eventos_24h': 3, 'tipo': 'Câmera', 'tipo_provavel': false,
+};
+
+final _aleatorio = {
+  'mac': '16:8b:b3:73:8f:e6', 'ip': '192.168.10.235', 'fabricante': null, 'apelido': null,
+  'nome': 'MAC aleatório · 192.168.10.235', 'visto_primeiro': _ha(const Duration(days: 2)),
+  'visto_ultimo': _ha(const Duration(minutes: 1)), 'eventos_24h': 0, 'tipo': 'MAC aleatório', 'tipo_provavel': false,
 };
 
 final _saude = {
@@ -67,7 +73,7 @@ Future<List<http.Request>> _show(WidgetTester t, {List<Map<String, dynamic>>? fw
     } else if (p.endsWith('/vpn')) {
       body = [{'usuario': 'joao', 'ip': '203.0.113.9', 'desde': '2026-11-30 08:00:00', 'pais': 'US'}];
     } else if (p.endsWith('/aparelhos')) {
-      body = [_aparelho];
+      body = [_aparelho, _aleatorio];
     } else if (p.contains('/aparelhos/')) {
       return http.Response('', 204);
     } else if (p == '/api/tv/sonicwall/tops') {
@@ -152,6 +158,22 @@ void main() {
     await _settle(t);
     expect(reqs.any((r) => r.method == 'POST' && r.url.path == '/api/firewalls/f1/alertas/a1/visto'), isTrue);
     expect(find.textContaining('contatou botnet em 203.0.113.9'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('tipo do aparelho e filtro por tipo', (t) async {
+    await _show(t);
+    await _rolar(t, find.byKey(const Key('apelidar-aa:bb:cc:01:02:03')));
+    expect(find.text('Câmera'), findsWidgets);
+    expect(find.byTooltip('Celular ou notebook pessoal: o aparelho troca o MAC em cada rede'), findsOneWidget);
+    await t.tap(find.byKey(const Key('filtro-tipo-MAC aleatório')));
+    await _settle(t);
+    expect(find.text('MAC aleatório · 192.168.10.235'), findsOneWidget);
+    expect(find.text('Hikvision · 192.168.88.52'), findsNothing);
+    await t.tap(find.byKey(const Key('filtro-tipo-Câmeras')));
+    await _settle(t);
+    expect(find.text('MAC aleatório · 192.168.10.235'), findsNothing);
+    expect(find.text('Hikvision · 192.168.88.52'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

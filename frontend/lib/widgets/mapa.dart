@@ -7,6 +7,7 @@ import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import 'common.dart';
 import 'inventario.dart';
+import 'tipo_aparelho.dart';
 
 /// 3 × a leitura padrão dos switches (600 s): além disso o dado do switch é considerado velho.
 const _leituraAntiga = Duration(minutes: 30);
@@ -434,6 +435,7 @@ class _MapaRedeCardState extends State<MapaRedeCard>
                     a.fabricante!,
                     style: TradeType.bodyMd.copyWith(color: t.fgSecondary),
                   ),
+                SeloTipo(a.tipo, provavel: a.tipoProvavel),
                 if (a.gerenciavel == true) Selo('Gerenciável', t.info),
                 if (a.eSwitch) Selo('switch', t.info),
                 if (a.portaDesconhecida) Selo('porta desconhecida', t.warning),

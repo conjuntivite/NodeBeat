@@ -13,6 +13,7 @@ import '../widgets/shell.dart' show Indicador;
 import '../widgets/paginador.dart';
 import '../widgets/exportar.dart';
 import '../widgets/portas_entrada.dart';
+import '../widgets/tipo_aparelho.dart';
 
 const rotuloEventoFw = {
   'botnet': 'Botnet', 'malware': 'Malware', 'ips': 'IPS', 'geoip': 'Geo-IP', 'login_admin': 'Login admin',
@@ -68,6 +69,7 @@ class _FirewallTabState extends State<FirewallTab> {
   List<EventoFw> _eventos = [];
   BlocoPainel? _tops; // ataques à sede em 24 h (o mesmo da TV pública)
   String? _tipo, _ip, _busca;
+  String _filtroTipo = 'Todos';
 
   ApiClient get api => widget.api;
 
@@ -197,6 +199,8 @@ class _FirewallTabState extends State<FirewallTab> {
             aparelhos: _aparelhos,
             busca: _busca,
             aoBuscar: (v) => setState(() => _busca = v),
+            filtro: _filtroTipo,
+            aoFiltrar: (v) => setState(() => _filtroTipo = v),
             aoApelidar: (a) async {
               final apelido = await showDialog<String?>(context: context, builder: (_) => _Apelido(atual: a.apelido));
               if (apelido != null) _acao(() => api.apelidar(fw.id, a.mac, apelido.isEmpty ? null : apelido));
@@ -427,10 +431,18 @@ class _Licencas extends StatelessWidget {
 }
 
 class _Aparelhos extends StatelessWidget {
-  const _Aparelhos({required this.aparelhos, required this.busca, required this.aoBuscar, required this.aoApelidar});
+  const _Aparelhos({
+    required this.aparelhos,
+    required this.busca,
+    required this.aoBuscar,
+    required this.aoApelidar,
+    required this.filtro,
+    required this.aoFiltrar,
+  });
   final List<Aparelho> aparelhos;
   final String? busca;
-  final ValueChanged<String> aoBuscar;
+  final String filtro;
+  final ValueChanged<String> aoBuscar, aoFiltrar;
   final ValueChanged<Aparelho> aoApelidar;
 
   @override
@@ -439,7 +451,9 @@ class _Aparelhos extends StatelessWidget {
     final q = (busca ?? '').trim().toLowerCase();
     final lista = [
       for (final a in aparelhos)
-        if (q.isEmpty || '${a.nome} ${a.ip} ${a.mac} ${a.fabricante}'.toLowerCase().contains(q)) a,
+        if ((q.isEmpty || '${a.nome} ${a.ip} ${a.mac} ${a.fabricante} ${a.tipo}'.toLowerCase().contains(q)) &&
+            filtrosTipo[filtro]!(a.tipo))
+          a,
     ]..sort((a, b) => b.eventos24h.compareTo(a.eventos24h));
     final agora = DateTime.now();
     return TradeCard(
@@ -451,6 +465,16 @@ class _Aparelhos extends StatelessWidget {
           decoration: const InputDecoration(labelText: 'Buscar aparelho', prefixIcon: Icon(Icons.search, size: 20)),
           onChanged: aoBuscar,
         ),
+        SizedBox(height: t.space3),
+        Wrap(spacing: t.space2, runSpacing: t.space2, children: [
+          for (final f in filtrosTipo.keys)
+            ChoiceChip(
+              key: Key('filtro-tipo-$f'),
+              label: Text('$f ${aparelhos.where((a) => filtrosTipo[f]!(a.tipo)).length}'),
+              selected: f == filtro,
+              onSelected: (_) => aoFiltrar(f),
+            ),
+        ]),
         SizedBox(height: t.space2),
         if (aparelhos.isEmpty)
           Text('A lista vem da tabela ARP do SonicWall pelo SNMP.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
@@ -459,12 +483,19 @@ class _Aparelhos extends StatelessWidget {
             padding: EdgeInsets.symmetric(vertical: t.space2),
             child: Row(children: [
               Expanded(
-                child: Text(a.nome,
-                    overflow: TextOverflow.ellipsis,
-                    style: TradeType.bodyMd.copyWith(color: t.fgPrimary, fontWeight: FontWeight.w600)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(a.nome,
+                      overflow: TextOverflow.ellipsis,
+                      style: TradeType.bodyMd.copyWith(color: t.fgPrimary, fontWeight: FontWeight.w600)),
+                  SizedBox(height: t.space1),
+                  Wrap(spacing: t.space2, children: [
+                    SeloTipo(a.tipo, provavel: a.tipoProvavel),
+                    if (agora.difference(DateTime.tryParse(a.vistoPrimeiro ?? '') ?? DateTime(2000)) < const Duration(hours: 24))
+                      Selo('novo', t.info),
+                  ]),
+                ]),
               ),
-              if (agora.difference(DateTime.tryParse(a.vistoPrimeiro ?? '') ?? DateTime(2000)) < const Duration(hours: 24))
-                Padding(padding: EdgeInsets.only(right: t.space3), child: Selo('novo', t.info)),
+              SizedBox(width: t.space3),
               SizedBox(width: 160, child: Text(a.mac, style: TradeType.bodySm.copyWith(color: t.fgSecondary))),
               SizedBox(
                 width: 110,

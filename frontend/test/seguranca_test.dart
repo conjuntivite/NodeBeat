@@ -167,6 +167,18 @@ void main() {
     expect(card('MK Alfa'), card('MK Beta'));
   });
 
+  testWidgets('Ver detalhes alinhado no rodapé dos cartões da mesma linha', (t) async {
+    final s = _Srv(_seg());
+    await _abrir(t, SegurancaScreen(api: s.api));
+    final ys = [
+      for (var i = 0; i < 3; i++)
+        t.getBottomLeft(find.ancestor(of: find.text('Ver detalhes').at(i), matching: find.byType(Wrap)).first).dy,
+    ];
+    expect(ys.toSet().length, 1, reason: 'botões em alturas diferentes: $ys');
+    // no rodapé: abaixo do texto mais baixo do cartão mais alto (MK Beta tem pendência)
+    expect(ys.first, greaterThan(t.getBottomLeft(find.text('Trocar a senha do admin')).dy));
+  });
+
   testWidgets('filtro vazio avisa', (t) async {
     final s = _Srv(_seg());
     final antiga = List.of(_lista);

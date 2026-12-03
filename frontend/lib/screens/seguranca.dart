@@ -420,6 +420,7 @@ class _SegurancaScreenState extends State<SegurancaScreen> with Carrega<Seguranc
           for (final p in m.pendencias) Text(p, style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),
         ],
         SizedBox(height: t.space3),
+        const Spacer(), // botões no rodapé: a Grade iguala a altura da linha
         Wrap(spacing: t.space2, runSpacing: t.space2, children: [
           TextButton(
             onPressed: () => Navigator.of(context).pushNamed('/seguranca/${m.mkId}').then((_) => carregar()),

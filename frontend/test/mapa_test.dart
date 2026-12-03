@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import 'abrir_cards.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -105,6 +107,7 @@ Future<List<http.Request>> _show(
   );
   await t.pump();
   await t.pump();
+  await abrirCards(t);
   return reqs;
 }
 

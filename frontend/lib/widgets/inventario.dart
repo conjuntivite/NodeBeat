@@ -174,9 +174,13 @@ class _PortasCardState extends State<PortasCard> with Carrega<PortasCard, Invent
     final inv = dados;
     final servicos = [...?inv?.servicos.where((s) => s.ativo)];
     return TradeCard(
+      titulo: 'Portas',
+      recolhivel: true,
+      resumo: [
+        if (erro != null) Selo('falha na leitura', t.negative),
+        if (inv != null) Selo('${inv.nat.length} redirecionamentos', inv.nat.any((n) => n.ativo && n.aberto) ? t.warning : t.fgSecondary),
+      ],
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Portas', style: TradeType.heading4.copyWith(color: t.fgPrimary)),
-        SizedBox(height: t.space3),
         _leitura(t, inv),
         if ((inv == null || inv.nat.isEmpty) && (erro != null || inv?.lidoEm != null))
           _vazio(t, erro, 'Nenhum redirecionamento de porta.'),
@@ -275,9 +279,13 @@ class _IpsCardState extends State<IpsCard> with Carrega<IpsCard, List<IpVisto>> 
     final mono = dataStyle(context, TradeType.dataSm);
     final lista = dados;
     return TradeCard(
+      titulo: 'IPs',
+      recolhivel: true,
+      resumo: [
+        if (erro != null) Selo('falha na leitura', t.negative),
+        if (lista != null) Selo('${lista.length} IPs', t.fgSecondary),
+      ],
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('IPs', style: TradeType.heading4.copyWith(color: t.fgPrimary)),
-        SizedBox(height: t.space3),
         _leitura(t, _inv),
         if ((lista == null || lista.isEmpty) && (erro != null || _inv?.lidoEm != null))
           _vazio(t, erro, 'Nenhum IP visto.'),

@@ -387,20 +387,20 @@ class _SegurancaResumoCardState extends State<SegurancaResumoCard> with Carrega<
     final t = tokensOf(context);
     final s = dados;
     if (s == null) return const SizedBox.shrink(); // falha na leitura: o resto do detalhe segue
-    return Padding(
-      padding: EdgeInsets.only(bottom: t.space4),
-      child: TradeCard(
-        titulo: 'Segurança',
-        acoes: [
-          TextButton(onPressed: () => Navigator.of(context).pushNamed('/seguranca/${widget.id}'), child: const Text('Ver segurança')),
-        ],
-        child: Wrap(spacing: t.space3, runSpacing: t.space2, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          seloEstado(t, s.estado),
-          if (s.achados.isNotEmpty)
-            Text('${s.achados.length} ${s.achados.length == 1 ? 'achado' : 'achados'}',
-                style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-        ]),
-      ),
+    return TradeCard(
+      titulo: 'Segurança',
+      recolhivel: true,
+      resumo: [
+        seloEstado(t, s.estado),
+        if (s.achados.isNotEmpty)
+          Text('${s.achados.length} ${s.achados.length == 1 ? 'achado' : 'achados'}',
+              style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
+      ],
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final a in s.achados) Text('▲ ${a.titulo}', style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),
+        SizedBox(height: t.space2),
+        TextButton(onPressed: () => Navigator.of(context).pushNamed('/seguranca/${widget.id}'), child: const Text('Ver segurança')),
+      ]),
     );
   }
 }

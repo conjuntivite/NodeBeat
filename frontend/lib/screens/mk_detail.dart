@@ -11,6 +11,7 @@ import '../widgets/common.dart';
 import '../widgets/shell.dart';
 import '../widgets/heartbeat.dart';
 import '../widgets/eventos.dart';
+import '../widgets/grade.dart';
 import '../widgets/alteracoes.dart';
 import '../widgets/inventario.dart';
 import '../widgets/mapa.dart';
@@ -220,37 +221,62 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
               child: _error == null
                   ? const BarraCarregamento()
                   : Text(_error!, style: TradeType.bodyMd.copyWith(color: t.negative)))
-          : ListView(padding: margemPagina(context), children: [
-              if (mk.estado != null && mk.estado!.portas.isNotEmpty) ...[
-                PainelPortas(portas: [
-                  for (final p in mk.estado!.portas)
-                    PortaVista(
-                        nome: p.nome, estado: p.estado, velocidade: p.velocidade, desde: p.desde,
-                        uplink: mk.interfacesVigiadas.contains(p.nome)),
+          : LayoutBuilder(builder: (_, cs) {
+              final larga = cs.maxWidth >= 1100;
+              final ficha = _header(context, t, mk);
+              final e = mk.estado;
+              final quedas = _hist.where((h) => h.evento == 'queda').length;
+              final ok = mk.interfacesVigiadas.where((n) => e?.ifaces[n] == true).length;
+              final conteudo = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (e != null && e.portas.isNotEmpty) ...[
+                  PainelPortas(portas: [
+                    for (final p in e.portas)
+                      PortaVista(
+                          nome: p.nome, estado: p.estado, velocidade: p.velocidade, desde: p.desde,
+                          uplink: mk.interfacesVigiadas.contains(p.nome)),
+                  ]),
+                  SizedBox(height: t.space4),
+                ],
+                Grade(minLargura: 150, children: [
+                  Indicador(rotulo: 'CPU', valor: e?.cpu == null ? '—' : '${e!.cpu!.round()}%'),
+                  Indicador(rotulo: 'Memória', valor: e?.mem == null ? '—' : '${e!.mem!.round()}%'),
+                  Indicador(rotulo: 'Uptime', valor: e?.uptime ?? '—'),
+                  Indicador(rotulo: 'Versão', valor: e?.versao ?? '—'),
+                  Indicador(
+                      rotulo: 'Interfaces',
+                      valor: mk.interfacesVigiadas.isEmpty ? '—' : '$ok/${mk.interfacesVigiadas.length}',
+                      dica: 'vigiadas de pé'),
+                  Indicador(rotulo: 'Quedas', valor: '$quedas', dica: 'no histórico'),
+                  Indicador(rotulo: 'Eventos', valor: '${_hist.length}', dica: 'no histórico'),
+                  Indicador(
+                      rotulo: 'Alertas',
+                      valor: '${_alertas.length}',
+                      corValor: _alertas.isEmpty ? null : t.warning),
                 ]),
                 SizedBox(height: t.space4),
-              ],
-              _header(context, t, mk),
-              SizedBox(height: t.space4),
-              _interfaces(context, t, mk),
-              SizedBox(height: t.space4),
-              MapaRedeCard(key: ValueKey('m$_inv'), api: widget.api, id: widget.id),
-              SizedBox(height: t.space4),
-              PortasCard(key: ValueKey('p$_inv'), api: widget.api, id: widget.id),
-              SizedBox(height: t.space4),
-              IpsCard(key: ValueKey('i$_inv'), api: widget.api, id: widget.id),
-              SizedBox(height: t.space4),
-              if (!mk.semIpsec && !mk.interna) ...[
-                IpsecCard(key: ValueKey('ipsec$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw, ipsSede: _ipsSede),
-                SizedBox(height: t.space4),
-              ],
-              PortasLiberadasCard(key: ValueKey('pl$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw),
-              SizedBox(height: t.space4),
-              SegurancaResumoCard(key: ValueKey('s$_inv'), api: widget.api, id: widget.id), // espaço próprio: some sem leitura
-              EventosCard(key: ValueKey('e$_inv'), api: widget.api, id: widget.id, ipTunel: mk.ipTunel, semIpsec: mk.semIpsec),
-              SizedBox(height: t.space4),
-              _history(t),
-            ]),
+                DuasColunas(children: [
+                  _interfaces(context, t, mk),
+                  MapaRedeCard(key: ValueKey('m$_inv'), api: widget.api, id: widget.id),
+                  PortasCard(key: ValueKey('p$_inv'), api: widget.api, id: widget.id),
+                  IpsCard(key: ValueKey('i$_inv'), api: widget.api, id: widget.id),
+                  if (!mk.semIpsec && !mk.interna)
+                    IpsecCard(key: ValueKey('ipsec$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw, ipsSede: _ipsSede),
+                  PortasLiberadasCard(key: ValueKey('pl$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw),
+                  SegurancaResumoCard(key: ValueKey('s$_inv'), api: widget.api, id: widget.id), // some sem leitura
+                  EventosCard(key: ValueKey('e$_inv'), api: widget.api, id: widget.id, ipTunel: mk.ipTunel, semIpsec: mk.semIpsec),
+                  _history(t),
+                ]),
+              ]);
+              return ListView(padding: margemPagina(context), children: [
+                if (larga)
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    SizedBox(width: 320, child: ficha),
+                    SizedBox(width: t.space4),
+                    Expanded(child: conteudo),
+                  ])
+                else ...[ficha, SizedBox(height: t.space4), conteudo],
+              ]);
+            }),
     );
   }
 
@@ -261,11 +287,11 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
     final nums = dataStyle(context, TradeType.dataSm);
     // copiavel: ícone (só, com tooltip) ao lado do valor, para colar o IP em outro lugar
     Widget metric(String label, String value, {bool copiavel = false}) => Padding(
-          padding: EdgeInsets.only(right: t.space8),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: TradeType.label.copyWith(color: t.fgSecondary)),
+          padding: EdgeInsets.symmetric(vertical: t.space1),
+          child: Row(children: [
+            Expanded(child: Text(label, style: TradeType.label.copyWith(color: t.fgSecondary))),
             Row(mainAxisSize: MainAxisSize.min, children: [
-              Text(value.trim().isEmpty ? '—' : value, style: nums),
+              Flexible(child: Text(value.trim().isEmpty ? '—' : value, overflow: TextOverflow.ellipsis, style: nums)),
               if (copiavel && value.trim().isNotEmpty) ...[
                 SizedBox(width: t.space1),
                 IconButton(
@@ -300,23 +326,18 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
         SizedBox(height: t.space4),
         HeartbeatLine(status: status, alert: alert, width: double.infinity, height: 56),
         SizedBox(height: t.space4),
-        Wrap(runSpacing: t.space3, children: [
-          metric('CPU', e?.cpu == null ? '—' : '${e!.cpu!.round()}%'),
-          metric('Memória', e?.mem == null ? '—' : '${e!.mem!.round()}%'),
-          metric('Uptime', e?.uptime ?? '—'),
-          metric('Versão', e?.versao ?? '—'),
-          if (mk.interna)
-            metric('IP interno', mk.ipTunel, copiavel: true)
-          else if (!mk.semIpsec)
-            metric('IP no túnel', mk.ipTunel, copiavel: true)
-          else
-            metric('Acesso', 'IP público (sem IPsec)'),
-          if (!mk.interna) metric('IP público', mk.ipPublico, copiavel: true),
-          if (mk.provedor != null) metric('Provedor', mk.provedor!),
-          metric('Usuário', mk.usuario),
-        ]),
-        SizedBox(height: t.space6),
-        Wrap(spacing: t.space2, runSpacing: t.space2, children: [
+        if (mk.interna)
+          metric('IP interno', mk.ipTunel, copiavel: true)
+        else if (!mk.semIpsec)
+          metric('IP no túnel', mk.ipTunel, copiavel: true)
+        else
+          metric('Acesso', 'IP público (sem IPsec)'),
+        if (!mk.interna) metric('IP público', mk.ipPublico, copiavel: true),
+        if (mk.provedor != null) metric('Provedor', mk.provedor!),
+        metric('Usuário', mk.usuario),
+        SizedBox(height: t.space4),
+        // ações empilhadas na largura da ficha; remover por último, em vermelho
+        for (final b in [
           FilledButton(
               onPressed: () => Navigator.of(context).pushNamed('/mk/${mk.id}/editar').then((_) => _load()),
               child: const Text('Editar')),
@@ -328,17 +349,23 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
               onPressed: _delete,
               style: FilledButton.styleFrom(backgroundColor: t.negative, foregroundColor: t.fgInverse),
               child: const Text('Remover')),
-        ]),
+        ])
+          Padding(padding: EdgeInsets.only(bottom: t.space2), child: SizedBox(width: double.infinity, child: b)),
       ]),
     );
   }
 
   Widget _interfaces(BuildContext context, TradeTokens t, MkDetail mk) {
     final ifaces = mk.estado?.ifaces ?? const <String, bool>{};
+    final ok = mk.interfacesVigiadas.where((n) => ifaces[n] == true).length;
     return TradeCard(
+      titulo: 'Interfaces vigiadas',
+      recolhivel: true,
+      resumo: [
+        if (mk.interfacesVigiadas.isNotEmpty)
+          Selo('$ok/${mk.interfacesVigiadas.length} de pé', ok < mk.interfacesVigiadas.length ? t.negative : t.positive),
+      ],
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Interfaces vigiadas', style: TradeType.heading4.copyWith(color: t.fgPrimary)),
-        SizedBox(height: t.space3),
         if (mk.interfacesVigiadas.isEmpty)
           Text('Nenhuma interface escolhida.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
         for (final n in mk.interfacesVigiadas)
@@ -357,9 +384,10 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
   }
 
   Widget _history(TradeTokens t) => TradeCard(
+        titulo: 'Histórico',
+        recolhivel: true,
+        resumo: [Selo('${_hist.length} eventos', t.fgSecondary)],
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Histórico', style: TradeType.heading4.copyWith(color: t.fgPrimary)),
-          SizedBox(height: t.space3),
           if (_hist.isEmpty) Text('Sem eventos.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
           for (final h in _hist)
             Padding(

@@ -187,7 +187,7 @@ class _TradeCardState extends State<TradeCard> {
     final w = widget;
     final aberto = !w.recolhivel || _aberto;
     Widget cabecalho = Row(children: [
-      Flexible(child: Text(w.titulo ?? '', style: TradeType.heading3.copyWith(color: t.fgPrimary))),
+      Flexible(child: Text(w.titulo ?? '', style: (w.recolhivel ? TradeType.heading4 : TradeType.heading3).copyWith(color: t.fgPrimary))),
       if (w.resumo.isNotEmpty) ...[
         SizedBox(width: t.space3),
         Expanded(child: Wrap(spacing: t.space2, runSpacing: t.space1, crossAxisAlignment: WrapCrossAlignment.center, children: w.resumo)),

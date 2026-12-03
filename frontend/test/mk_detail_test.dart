@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'abrir_cards.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,6 +65,27 @@ HeartbeatPainter _painter(WidgetTester t) =>
         as HeartbeatPainter;
 
 void main() {
+  testWidgets('interfaces e mapa começam fechados', (t) async {
+    await _show(t, alertas: []);
+    expect(find.text('Interfaces vigiadas'), findsOneWidget);
+    expect(find.text('Mapa de rede'), findsOneWidget);
+    expect(find.text('0/1 de pé'), findsOneWidget);
+    expect(find.text('ether1'), findsNothing);
+    await t.tap(find.text('Interfaces vigiadas'));
+    await t.pump();
+    expect(find.text('ether1'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('ficha lateral em tela larga', (t) async {
+    await _show(t, alertas: []);
+    t.view.physicalSize = const Size(1600, 1400);
+    await t.pump();
+    expect(t.getTopLeft(find.text('Editar')).dx, lessThan(t.getTopLeft(find.text('CPU')).dx));
+    expect(t.getTopLeft(find.text('Editar')).dy, lessThan(t.getTopLeft(find.text('Mapa de rede')).dy));
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('estado com portas desenha o painel; estado antigo não quebra', (t) async {
     await _show(t, alertas: [], portas: {'ether1': {'up': true, 'desde': null, 'caiu_em': null, 'velocidade': 1000}});
     expect(find.byKey(const Key('porta-ether1')), findsOneWidget);
@@ -97,7 +120,7 @@ void main() {
 
   testWidgets('MK com alerta: pílula "Alerta", batimento em warning e textos dos alertas', (t) async {
     await _show(t, alertas: ['CPU alta (92%)', 'Interface ether1 caída']);
-    expect(find.textContaining('Alerta'), findsOneWidget);
+    expect(find.textContaining('Alerta ·'), findsOneWidget); // pílula; o indicador se chama 'Alertas'
     expect(find.text('CPU alta (92%) · Interface ether1 caída'), findsOneWidget);
     expect(_painter(t).color, TradeTokens.light.warning);
     await t.pumpWidget(const SizedBox());
@@ -126,6 +149,7 @@ void main() {
       {'evento': 'retorno', 'tipo': 'vpn_caiu', 'mk': null, 'detalhe': 'vpn', 'inicio': ini, 'fim': fim, 'duracao_s': 1800},
       {'evento': 'queda', 'tipo': 'cpu_alta', 'mk': null, 'detalhe': '', 'inicio': ini, 'fim': null, 'duracao_s': null},
     ]);
+    await abrirCards(t);
     expect(find.text('VPN caiu · Retorno · vpn · ${formatDateTime(fim)} · 30 min'), findsOneWidget);
     expect(find.text('CPU alta · Queda · ${formatDateTime(ini)}'), findsOneWidget);
     await t.pumpWidget(const SizedBox());

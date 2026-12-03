@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import 'abrir_cards.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,6 +50,7 @@ void main() {
   testWidgets('reiniciando: pílula própria e histórico mostra quem pediu', (t) async {
     await _show(t);
     expect(find.textContaining('Reiniciando ·'), findsOneWidget);
+    await abrirCards(t);
     expect(find.textContaining('Reinício · Solicitado por ana'), findsOneWidget);
   });
 

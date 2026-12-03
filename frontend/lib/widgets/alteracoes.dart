@@ -122,9 +122,10 @@ class _IpsecCardState extends _EstadoAlteracao<IpsecCard, List<PeerIpsec>> {
     final mono = dataStyle(context, TradeType.dataSm);
     final pode = widget.temRw && !carregando;
     return TradeCard(
+      titulo: 'IPsec',
+      recolhivel: true,
+      resumo: [if (dados != null) Selo('${dados!.length} peers', t.fgSecondary)],
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('IPsec', style: TradeType.heading4.copyWith(color: t.fgPrimary)),
-        SizedBox(height: t.space3),
         aviso(t, widget.temRw),
         OutlinedButton(onPressed: pode ? carregar : null, child: Text(dados == null ? 'Carregar peers' : 'Recarregar peers')),
         SizedBox(height: t.space3),
@@ -268,9 +269,10 @@ class _PortasLiberadasCardState extends _EstadoAlteracao<PortasLiberadasCard, Li
     final mono = dataStyle(context, TradeType.dataSm);
     final pode = widget.temRw && !carregando;
     return TradeCard(
+      titulo: 'Portas liberadas',
+      recolhivel: true,
+      resumo: [if (dados != null) Selo('${dados!.length} liberadas', t.fgSecondary)],
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Portas liberadas', style: TradeType.heading4.copyWith(color: t.fgPrimary)),
-        SizedBox(height: t.space3),
         aviso(t, widget.temRw),
         Wrap(spacing: t.space2, runSpacing: t.space2, children: [
           OutlinedButton(onPressed: pode ? carregar : null, child: Text(dados == null ? 'Carregar portas' : 'Recarregar portas')),

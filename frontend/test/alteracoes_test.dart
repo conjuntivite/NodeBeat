@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import 'abrir_cards.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,6 +35,7 @@ Future<void> _mostra(WidgetTester t, Widget Function(ApiClient) w, Brightness b,
   addTearDown(t.view.reset);
   await t.pumpWidget(MaterialApp(theme: tradeTheme(b), home: Scaffold(body: SingleChildScrollView(child: w(ApiClient(client: MockClient(h)))))));
   await t.pumpAndSettle();
+  await abrirCards(t);
 }
 
 Future<void> _toque(WidgetTester t, Finder f) async {

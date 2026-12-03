@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -380,6 +381,7 @@ void main() {
     await _abrir(t, MkDetailScreen(api: s.api, id: 'm1'));
     expect(find.text('Segurança'), findsWidgets);
     expect(find.text('Invadida'), findsOneWidget);
+    await _toque(t, find.text('Segurança').last); // abre o card
     await _toque(t, find.text('Ver segurança'));
     await t.pumpAndSettle();
     expect(find.text('ROTA /seguranca/m1'), findsOneWidget);

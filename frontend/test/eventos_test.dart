@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'abrir_cards.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -52,6 +54,7 @@ Future<List<Uri>> _show(WidgetTester t,
       home: Scaffold(body: SingleChildScrollView(child: EventosCard(api: api, id: 'x', ipTunel: '198.51.100.7', semIpsec: semIpsec)))));
   await t.pump();
   await t.pump();
+  await abrirCards(t);
   return urls;
 }
 
@@ -185,6 +188,7 @@ void main() {
     await t.pumpWidget(MaterialApp(
         theme: tradeTheme(Brightness.light),
         home: Scaffold(body: SingleChildScrollView(child: EventosCard(api: api, id: 'x', ipTunel: '198.51.100.7')))));
+    await abrirCards(t);
     return pend;
   }
 
@@ -226,7 +230,8 @@ void main() {
     testWidgets('tema ${b.name}: login_falha usa negative', (t) async {
       await _show(t, b: b);
       final tok = b == Brightness.dark ? TradeTokens.dark : TradeTokens.light;
-      final selo = t.widget<Selo>(find.byType(Selo).first);
+      // o primeiro selo é o resumo do cabeçalho ('N eventos')
+      final selo = t.widget<Selo>(find.byType(Selo).at(1));
       expect(selo.cor, tok.negative);
       expect(t.takeException(), isNull);
     });
@@ -242,7 +247,7 @@ void main() {
     await t.pumpWidget(MaterialApp(
         theme: tradeTheme(Brightness.light),
         home: Scaffold(body: SingleChildScrollView(child: EventosCard(api: api, id: 'x', ipTunel: '198.51.100.7')))));
-    await t.pump();
+    await abrirCards(t);
     expect(barra, findsOneWidget);
     gate.complete();
     await t.pump();

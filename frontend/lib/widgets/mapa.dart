@@ -179,15 +179,19 @@ class _MapaRedeCardState extends State<MapaRedeCard>
     final t = tokensOf(context);
     final m = dados;
     final aviso = TradeType.bodyMd.copyWith(color: t.warning);
+    final aparelhos = m?.portas.fold(0, (a, p) => a + p.aparelhos.length) ?? 0;
+    final comProblema = m?.portas.where((p) => p.problema).length ?? 0;
     return TradeCard(
+      titulo: 'Mapa de rede',
+      recolhivel: true,
+      resumo: [
+        if (erro != null) Selo('falha na leitura', t.negative),
+        if (m != null) Selo('$aparelhos aparelhos', t.fgSecondary),
+        if (comProblema > 0) Selo('$comProblema portas com problema', t.negative),
+      ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Mapa de rede',
-            style: TradeType.heading4.copyWith(color: t.fgPrimary),
-          ),
-          SizedBox(height: t.space3),
           Wrap(
             spacing: t.space4,
             runSpacing: t.space2,

@@ -179,13 +179,17 @@ class _EventosCardState extends State<EventosCard> with Carrega<EventosCard, Eve
     final p = dados;
     final eventos = [...?p?.eventos, ..._extra];
     return TradeCard(
+      titulo: 'Eventos',
+      recolhivel: true,
+      resumo: [
+        if (erro != null) Selo('falha na leitura', t.negative),
+        if (p != null) Selo('${eventos.length} eventos', t.fgSecondary),
+      ],
+      acoes: [
+        IconButton(icon: const Icon(Icons.terminal), tooltip: 'Ligar eventos', onPressed: _ligar),
+        IconButton(icon: const Icon(Icons.refresh), tooltip: 'Atualizar', onPressed: carregar),
+      ],
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text('Eventos', style: TradeType.heading4.copyWith(color: t.fgPrimary))),
-          IconButton(icon: const Icon(Icons.terminal), tooltip: 'Ligar eventos', onPressed: _ligar),
-          IconButton(icon: const Icon(Icons.refresh), tooltip: 'Atualizar', onPressed: carregar),
-        ]),
-        SizedBox(height: t.space3),
         Wrap(spacing: t.space2, runSpacing: t.space2, children: [
           for (final (nome, tipo) in _filtros)
             ChoiceChip(label: Text(nome), selected: _tipo == tipo, onSelected: (_) => _filtrar(() => _tipo = tipo)),

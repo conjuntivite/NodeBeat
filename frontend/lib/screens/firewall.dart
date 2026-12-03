@@ -11,6 +11,7 @@ import '../widgets/graficos.dart';
 import '../widgets/grade.dart';
 import '../widgets/shell.dart' show Indicador;
 import '../widgets/paginador.dart';
+import '../widgets/exportar.dart';
 import '../widgets/portas_entrada.dart';
 
 const rotuloEventoFw = {
@@ -246,6 +247,11 @@ class _Status extends StatelessWidget {
             switch (fw.snmpOk) { true => t.positive, false => t.negative, null => t.fgSecondary },
           ),
           TextButton.icon(onPressed: aoEditar, icon: const Icon(Icons.edit_outlined, size: 16), label: const Text('Editar')),
+          ExportarBloqueados(
+            rotulo: 'Exportar IPs bloqueados',
+            caminho: '/api/firewalls/${fw.id}/bloqueados',
+            periodos: periodosBloqueio,
+          ),
         ],
       ),
     );

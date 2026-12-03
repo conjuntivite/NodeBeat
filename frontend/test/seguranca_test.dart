@@ -183,6 +183,7 @@ void main() {
     expect(find.text('Ver detalhes'), findsNWidgets(3));
     expect(find.text('Verificar agora'), findsNothing);
     expect(find.text('Limpar invasão (prévia)'), findsNothing);
+    expect(find.text('Exportar IPs bloqueados nas MKs'), findsOneWidget); // exportar é leitura: todos veem
     await t.pumpWidget(const SizedBox());
     await _detalhe(t, s, admin: false);
     expect(find.text('Sem drop final no input vindo da WAN'), findsOneWidget);

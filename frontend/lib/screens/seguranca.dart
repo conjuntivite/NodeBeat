@@ -4,6 +4,7 @@ import '../api/client.dart';
 import '../sessao.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/exportar.dart';
 import '../widgets/barra_carregamento.dart';
 import '../widgets/bloqueio.dart';
 import '../widgets/common.dart';
@@ -327,6 +328,7 @@ class _SegurancaScreenState extends State<SegurancaScreen> with Carrega<Seguranc
         titulo: 'Segurança',
         subtitulo: datas.isEmpty ? 'Ainda não verificado' : 'verificado há ${relativo(datas.last)}',
         acoes: [
+          const ExportarBloqueados(rotulo: 'Exportar IPs bloqueados nas MKs', caminho: '/api/seguranca/bloqueados'),
           if (eu?.admin == true)
             OutlinedButton(onPressed: _verificando ? null : _verificar, child: const Text('Verificar agora')),
         ],

@@ -6,6 +6,9 @@ void abrirMapaEmNovaAba([String rota = '/tv']) => impl.abrirMapaEmNovaAba(rota);
 /// Aba em primeiro plano? Oculta, o mapa não consulta o servidor.
 bool abaVisivel() => impl.abaVisivel();
 
+/// Baixa um arquivo do servidor (o cookie da sessão vai junto) numa aba nova.
+void baixarArquivo(String url) => impl.baixarArquivo(url);
+
 /// Id da paleta do mapa na TV, guardado no navegador.
 String? paletaTvSalva() => impl.paletaTvSalva();
 void salvarPaletaTv(String id) => impl.salvarPaletaTv(id);

@@ -17,6 +17,7 @@ const itensNav = <ItemNav>[
   (chave: 'firewall', rotulo: 'Firewall', icone: Icons.shield_outlined),
   (chave: 'eventos', rotulo: 'Eventos', icone: Icons.insights_outlined),
   (chave: 'ataques', rotulo: 'Ataques', icone: Icons.public),
+  (chave: 'ataques-sede', rotulo: 'Mapa da sede', icone: Icons.travel_explore),
   (chave: 'seguranca', rotulo: 'Segurança', icone: Icons.security_outlined),
   (chave: 'faixas', rotulo: 'Faixas de IP', icone: Icons.account_tree_outlined),
   (chave: 'preparar', rotulo: 'Preparar MK', icone: Icons.terminal),
@@ -24,7 +25,7 @@ const itensNav = <ItemNav>[
 ];
 
 const _abas = {'mk': 0, 'switch': 1, 'firewall': 2};
-const _rotas = {'eventos': '/eventos', 'ataques': '/ataques', 'seguranca': '/seguranca', 'faixas': '/faixas', 'preparar': '/preparar-mk', 'usuarios': '/usuarios'};
+const _rotas = {'eventos': '/eventos', 'ataques': '/ataques', 'ataques-sede': '/ataques/sede', 'seguranca': '/seguranca', 'faixas': '/faixas', 'preparar': '/preparar-mk', 'usuarios': '/usuarios'};
 
 /// Navega pela barra lateral. O painel fica sempre na base da pilha (ele toca o som);
 /// aberto por link direto, sem painel por baixo, a tela pedida substitui a atual.
@@ -287,9 +288,13 @@ class _ItemLateral extends StatelessWidget {
                         children: [
                           Icon(item.icone, size: 20, color: ativo ? t.actionPrimaryFg : t.fgSecondary),
                           SizedBox(width: t.space3),
-                          Text(
-                            item.rotulo,
-                            style: TradeType.button.copyWith(color: ativo ? t.actionPrimaryFg : t.fgPrimary),
+                          Flexible(
+                            child: Text(
+                              item.rotulo,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TradeType.button.copyWith(color: ativo ? t.actionPrimaryFg : t.fgPrimary),
+                            ),
                           ),
                         ],
                       ),

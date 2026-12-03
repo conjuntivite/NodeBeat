@@ -1,5 +1,5 @@
 // Fora do navegador (testes na VM).
-void abrirMapaEmNovaAba() {}
+void abrirMapaEmNovaAba(String rota) {}
 bool abaVisivel() => true;
 
 String? _paleta;

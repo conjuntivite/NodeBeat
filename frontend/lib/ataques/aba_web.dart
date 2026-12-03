@@ -1,6 +1,6 @@
 import 'package:web/web.dart' as web;
 
-void abrirMapaEmNovaAba() => web.window.open('${Uri.base.path}#/tv', '_blank');
+void abrirMapaEmNovaAba(String rota) => web.window.open('${Uri.base.path}#$rota', '_blank');
 bool abaVisivel() => web.document.visibilityState == 'visible';
 
 String? paletaTvSalva() => web.window.localStorage.getItem('nodebeat_tv_paleta');

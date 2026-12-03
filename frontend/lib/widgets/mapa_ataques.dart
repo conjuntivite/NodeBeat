@@ -62,6 +62,8 @@ class MapaAtaques extends StatefulWidget {
 }
 
 class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderStateMixin {
+  // a sede (SonicWall) só tem o feed público; fora da TV ele também é lido quando fonteTv não é o das MKs
+  bool get _publico => widget.tv || widget.fonteTv != '/tv';
   final _fila = FilaAtaques();
   final _quadro = ValueNotifier(0);
   final _t0 = DateTime.now();
@@ -158,7 +160,7 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
     if (_buscando || _expirou || !widget.visivel()) return;
     _buscando = true;
     try {
-      final r = await (widget.tv ? widget.api.ataquesTv(desde: _cursor, base: widget.fonteTv) : widget.api.ataques(desde: _cursor)).timeout(widget.intervalo * 3); // 1ª sem cursor: começa do agora
+      final r = await (_publico ? widget.api.ataquesTv(desde: _cursor, base: widget.fonteTv) : widget.api.ataques(desde: _cursor)).timeout(widget.intervalo * 3); // 1ª sem cursor: começa do agora
       if (!mounted) return;
       _cursor = r.cursor;
       _descServidor = r.descartados;
@@ -183,7 +185,7 @@ class MapaAtaquesState extends State<MapaAtaques> with SingleTickerProviderState
     if (_expirou || !widget.visivel()) return;
     try {
       // painel leva ~12 s com cache frio
-      final b = widget.tv
+      final b = _publico
           ? await widget.api.topsTv(base: widget.fonteTv).timeout(widget.intervaloRodape)
           : (await widget.api.painelEventos('24h').timeout(widget.intervaloRodape)).blocos['acesso'];
       if (!mounted) return;

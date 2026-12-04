@@ -5,7 +5,6 @@ import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import 'common.dart';
 
-const _textoAberto = 'aberto para qualquer IP (sem restrição na regra)';
 
 /// "HH:mm" no horário local; vazio se inválido.
 String formatHora(String? iso) {
@@ -150,81 +149,6 @@ Widget _leitura(TradeTokens t, InventarioMk? inv) {
       if (inv.erro != null) Text(inv.erro!, style: aviso),
     ]),
   );
-}
-
-class PortasCard extends StatefulWidget {
-  const PortasCard({super.key, required this.api, required this.id});
-  final ApiClient api;
-  final String id;
-
-  @override
-  State<PortasCard> createState() => _PortasCardState();
-}
-
-class _PortasCardState extends State<PortasCard> with Carrega<PortasCard, InventarioMk> {
-  String _proto = 'tcp';
-
-  @override
-  Future<InventarioMk> buscar() => widget.api.inventario(widget.id);
-
-  @override
-  Widget build(BuildContext context) {
-    final t = tokensOf(context);
-    final mono = dataStyle(context, TradeType.dataSm);
-    final inv = dados;
-    final servicos = [...?inv?.servicos.where((s) => s.ativo)];
-    return TradeCard(
-      titulo: 'Portas',
-      recolhivel: true,
-      resumo: [
-        if (erro != null) Selo('falha na leitura', t.negative),
-        if (inv != null) Selo('${inv.nat.length} redirecionamentos', inv.nat.any((n) => n.ativo && n.aberto) ? t.warning : t.fgSecondary),
-      ],
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _leitura(t, inv),
-        if ((inv == null || inv.nat.isEmpty) && (erro != null || inv?.lidoEm != null))
-          _vazio(t, erro, 'Nenhum redirecionamento de porta.'),
-        for (final n in inv?.nat ?? const <NatRegra>[])
-          _linha(t, [
-            Text('${n.dstPort ?? '—'} → ${n.toAddresses ?? '—'}:${n.toPorts ?? n.dstPort ?? '—'}', style: mono),
-            Text((n.protocolo ?? '').toUpperCase(), style: TradeType.label.copyWith(color: t.fgSecondary)),
-            if (n.comentario != null && n.comentario!.isNotEmpty)
-              Text(n.comentario!, style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-            if (!n.ativo) Selo('desativada', t.fgSecondary),
-            if (n.ativo && n.aberto) Selo(_textoAberto, t.warning),
-          ]),
-        if (servicos.isNotEmpty) ...[
-          SizedBox(height: t.space4),
-          Text('Serviços ativos', style: TradeType.label.copyWith(color: t.fgSecondary)),
-          for (final s in servicos)
-            _linha(t, [
-              Text('${s.nome} ${s.porta ?? ''}'.trim(), style: mono),
-              if (s.aberto) Selo(_textoAberto, t.warning),
-            ]),
-        ],
-        SizedBox(height: t.space6),
-        ConferirCampo(
-          label: 'Conferir porta',
-          numerico: true,
-          conferir: (v) => widget.api.conferirPorta(widget.id, int.tryParse(v) ?? -1, _proto),
-          trailing: StatefulBuilder(
-            builder: (c, setS) => SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'tcp', label: Text('TCP')),
-                ButtonSegment(value: 'udp', label: Text('UDP')),
-              ],
-              selected: {_proto},
-              onSelectionChanged: (s) => setS(() => _proto = s.first),
-            ),
-          ),
-        ),
-        if (inv?.lidoEm != null) ...[
-          _total(context, t, 'Total de portas: ${inv!.nat.length}'),
-          _total(context, t, 'Total de serviços: ${servicos.length}'),
-        ],
-      ]),
-    );
-  }
 }
 
 class IpsCard extends StatefulWidget {

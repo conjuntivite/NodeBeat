@@ -62,28 +62,6 @@ Future<List<http.Request>> _show(WidgetTester t, Widget Function(ApiClient) card
 }
 
 void main() {
-  testWidgets('PortasCard mostra o dst-nat, desativada e o selo de aberto', (t) async {
-    await _show(t, (api) => PortasCard(api: api, id: 'x'));
-    expect(find.text('8081 → 192.168.10.20:80'), findsOneWidget);
-    expect(find.text('desativada'), findsOneWidget);
-    expect(find.text('aberto para qualquer IP (sem restrição na regra)'), findsOneWidget);
-    expect(find.text('winbox 8291'), findsOneWidget);
-    expect(find.text('Total de portas: 2'), findsOneWidget);
-    expect(find.text('Total de serviços: 1'), findsOneWidget);
-  });
-
-  testWidgets('PortasCard: conferir porta mostra "Livre"', (t) async {
-    final reqs = await _show(t, (api) => PortasCard(api: api, id: 'x'));
-    await t.enterText(find.byType(TextField), '9000');
-    await t.tap(find.descendant(of: find.byType(SegmentedButton<String>), matching: find.text('UDP')));
-    await t.pump();
-    await t.tap(find.text('Conferir'));
-    await t.pump();
-    await t.pump();
-    expect(find.text('Livre'), findsOneWidget);
-    expect(reqs.last.url.query, 'porta=9000&protocolo=udp');
-  });
-
   testWidgets('IpsCard mostra o selo "em uso" e conferir IP', (t) async {
     await _show(t, (api) => IpsCard(api: api, id: 'x'));
     expect(find.text('192.168.10.20'), findsOneWidget);
@@ -106,21 +84,6 @@ void main() {
     await t.pumpAndSettle();
     expect(reqs.any((r) => r.method == 'DELETE' && r.url.path == '/api/mks/x/ips/192.168.10.20'), isTrue);
     expect(find.text('Nenhum IP visto.'), findsOneWidget);
-  });
-
-  testWidgets('PortasCard: MK nunca lida mostra "Sem leitura ainda", não "Nenhum redirecionamento"', (t) async {
-    await _show(t, (api) => PortasCard(api: api, id: 'x'),
-        inv: {..._inv, 'lido_em': null, 'nat': [], 'servicos': [], 'desatualizado': true});
-    expect(find.text('Sem leitura ainda'), findsOneWidget);
-    expect(find.text('Nenhum redirecionamento de porta.'), findsNothing);
-  });
-
-  testWidgets('PortasCard: mostra hora, desatualizado e erro', (t) async {
-    await _show(t, (api) => PortasCard(api: api, id: 'x'),
-        inv: {..._inv, 'desatualizado': true, 'erro': 'VPN fora'});
-    expect(find.textContaining('lido '), findsOneWidget);
-    expect(find.text('dados desatualizados'), findsOneWidget);
-    expect(find.text('VPN fora'), findsOneWidget);
   });
 
   testWidgets('IpsCard: MK nunca lida mostra "Sem leitura ainda"', (t) async {

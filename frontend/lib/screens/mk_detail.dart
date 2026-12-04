@@ -259,11 +259,10 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
                 DuasColunas(children: [
                   _interfaces(context, t, mk),
                   MapaRedeCard(key: ValueKey('m$_inv'), api: widget.api, id: widget.id),
-                  PortasCard(key: ValueKey('p$_inv'), api: widget.api, id: widget.id),
                   IpsCard(key: ValueKey('i$_inv'), api: widget.api, id: widget.id),
                   if (!mk.semIpsec && !mk.interna)
                     IpsecCard(key: ValueKey('ipsec$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw, ipsSede: _ipsSede),
-                  PortasLiberadasCard(key: ValueKey('pl$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw),
+                  PortasMkCard(key: ValueKey('pl$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw),
                   SegurancaResumoCard(key: ValueKey('s$_inv'), api: widget.api, id: widget.id), // some sem leitura
                   EventosCard(key: ValueKey('e$_inv'), api: widget.api, id: widget.id, ipTunel: mk.ipTunel, semIpsec: mk.semIpsec),
                   _history(t),

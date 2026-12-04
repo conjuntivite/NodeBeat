@@ -4,6 +4,9 @@ import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import 'common.dart';
+import 'inventario.dart';
+import 'paginador.dart';
+import 'shell.dart';
 
 const _semRw = "Para alterar esta MK pelo NodeBeat, aplique o script 'permitir alterações' da página Preparar MK e preencha a senha no cadastro.";
 
@@ -208,19 +211,90 @@ class _TrocarPeerDialogState extends State<_TrocarPeerDialog> {
   }
 }
 
-class PortasLiberadasCard extends StatefulWidget {
-  const PortasLiberadasCard({super.key, required this.api, required this.id, required this.temRw});
+/// Card único de portas: todas as regras dst-nat (da MK e do NodeBeat), liberar, bloquear e limitar com desfazer.
+/// Lê ao vivo ao abrir; linha enxuta (porta → nome em cima, destino e origem embaixo), ações no menu e paginação.
+class PortasMkCard extends StatefulWidget {
+  const PortasMkCard({super.key, required this.api, required this.id, required this.temRw});
   final ApiClient api;
   final String id;
   final bool temRw;
 
   @override
-  State<PortasLiberadasCard> createState() => _PortasLiberadasCardState();
+  State<PortasMkCard> createState() => _PortasMkCardState();
 }
 
-class _PortasLiberadasCardState extends _EstadoAlteracao<PortasLiberadasCard, List<Liberacao>> {
+const _filtrosPortas = <(String, bool Function(RegraPorta))>[
+  ('Todas', _todas),
+  ('Abertas', _abertaFiltro),
+  ('Bloqueadas', _bloqueadaFiltro),
+  ('NodeBeat', _nodebeatFiltro),
+];
+bool _todas(RegraPorta r) => true;
+bool _abertaFiltro(RegraPorta r) => r.aberta;
+bool _bloqueadaFiltro(RegraPorta r) => r.bloqueada;
+bool _nodebeatFiltro(RegraPorta r) => r.nodebeat;
+
+class _PortasMkCardState extends _EstadoAlteracao<PortasMkCard, PortasMk> {
+  int _filtro = 0;
+  String _proto = 'tcp';
+
   @override
-  Future<List<Liberacao>> buscar() => widget.api.liberacoes(widget.id);
+  void initState() {
+    super.initState();
+    carregar();
+  }
+
+  @override
+  Future<PortasMk> buscar() => widget.api.portasMk(widget.id);
+
+  String _rotulo(RegraPorta r) => '${r.portaExterna ?? '—'} → ${r.nome.isEmpty ? (r.destino ?? '—') : r.nome}';
+
+  Future<bool> _confirmar(String titulo, String texto, String acao) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(titulo),
+          content: Text(texto),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(acao)),
+          ],
+        ),
+      ) ??
+      false;
+
+  Future<void> _acao(RegraPorta r, String acao, {String? ip}) => executar(() async {
+        final via = await widget.api.acaoPorta(widget.id, acao, r, ip: ip);
+        msg = '${_rotulo(r)}: ${switch (acao) {
+          'bloquear' => 'bloqueada',
+          'desbloquear' => 'desbloqueada',
+          'limitar' => 'limitada a $ip',
+          _ => 'aberta de novo para todos',
+        }} ${_via(via)}';
+        dados = await buscar();
+      });
+
+  Future<void> _bloquear(RegraPorta r) async {
+    if (!await _confirmar('Bloquear porta', 'Bloquear ${_rotulo(r)}? A regra fica desativada na MK, com o motivo no '
+        'comentário, e volta com um clique em Desfazer.', 'Bloquear')) {
+      return;
+    }
+    if (mounted) await _acao(r, 'bloquear');
+  }
+
+  Future<void> _limitar(RegraPorta r) async {
+    final ip = await showDialog<String>(context: context, builder: (c) => _LimitarDialog(rotulo: _rotulo(r)));
+    if (ip != null && mounted) await _acao(r, 'limitar', ip: ip);
+  }
+
+  Future<void> _remover(RegraPorta r) async {
+    if (!await _confirmar('Remover liberação', "Remover a liberação '${r.nome}' da MK?", 'Remover')) return;
+    if (!mounted) return;
+    await executar(() async {
+      await widget.api.removerLiberacao(widget.id, r.nome);
+      dados = await buscar();
+    }, sucesso: 'Liberação removida');
+  }
 
   Future<void> _liberar() async {
     var ips = const <IpVisto>[];
@@ -231,78 +305,198 @@ class _PortasLiberadasCardState extends _EstadoAlteracao<PortasLiberadasCard, Li
     }
     if (!mounted) return;
     final f = await showDialog<_Form>(context: context, builder: (c) => _LiberarDialog(ips: [for (final i in ips) i.ip]));
-    if (!mounted) return;
-    if (f == null) return;
+    if (f == null || !mounted) return;
     await executar(() async {
       final r = await widget.api.liberarPorta(widget.id,
-          protocolo: f.protocolo, portaExterna: f.externa, ipInterno: f.ip, portaInterna: f.interna, descricao: f.descricao);
+          protocolo: f.protocolo, portaExterna: f.externa, ipInterno: f.ip, portaInterna: f.interna, descricao: f.descricao,
+          soDe: f.soDe);
       msg = 'Porta liberada ${_via(r.via)}${r.wan != null ? ' · WAN ${r.wan}' : ''}'
           '${r.avisos.isEmpty ? '' : ' · ${r.avisos.join(' · ')}'}';
       dados = await buscar();
     });
   }
 
-  Future<void> _remover(Liberacao l) async {
-    final ok = await showDialog<bool>(
-          context: context,
-          builder: (c) => AlertDialog(
-            title: const Text('Remover liberação'),
-            content: Text("Remover a liberação '${l.descricao}' da MK?"),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
-              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remover')),
-            ],
+  Widget _linha(TradeTokens t, RegraPorta r, bool pode) {
+    final mono = dataStyle(context, TradeType.dataSm).copyWith(color: t.fgPrimary);
+    final fraco = TradeType.bodySm.copyWith(color: t.fgSecondary);
+    final acesso = !r.ativa
+        ? (r.bloqueada ? 'sem acesso enquanto bloqueada' : 'sem acesso')
+        : r.soDe != null ? 'só de ${r.soDe}' : r.lista != null ? 'lista ${r.lista}' : 'aberta para todos';
+    final desfazer = r.bloqueada ? 'desbloquear' : r.limitada ? 'deslimitar' : null;
+    final menu = <(String, VoidCallback)>[
+      if (!r.bloqueada && r.ativa) ('Bloquear', () => _bloquear(r)),
+      if (!r.nodebeat && r.aberta) ('Limitar a um IP', () => _limitar(r)),
+      if (r.bloqueada && r.limitada) ('Desfazer limitação', () => _acao(r, 'deslimitar')),
+      if (r.nodebeat) ('Remover', () => _remover(r)),
+    ];
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: t.space2),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Wrap(spacing: t.space2, runSpacing: t.space1, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text(_rotulo(r), style: mono),
+              Selo(r.nodebeat ? 'NodeBeat' : 'da MK', t.fgSecondary),
+              if (r.bloqueada) Selo('bloqueada', t.negative) else if (!r.ativa) Selo('desativada', t.fgSecondary),
+              if (r.limitada && !r.bloqueada) Selo('limitada', t.info),
+            ]),
+            SizedBox(height: t.space1),
+            Text('${r.destino ?? '—'}:${r.portaInterna ?? r.portaExterna ?? '—'} · ${r.protocolos.join('+').toUpperCase()} · $acesso',
+                style: fraco),
+          ]),
+        ),
+        if (desfazer != null)
+          TextButton(
+            onPressed: pode ? () => _acao(r, desfazer) : null,
+            child: Text('Desfazer', semanticsLabel: 'Desfazer ${_rotulo(r)}'),
           ),
-        ) ??
-        false;
-    if (!mounted) return;
-    if (!ok) return;
-    await executar(() async {
-      await widget.api.removerLiberacao(widget.id, l.descricao);
-      dados = await buscar();
-    }, sucesso: 'Liberação removida');
+        if (menu.isNotEmpty)
+          PopupMenuButton<int>(
+            tooltip: 'Ações de ${_rotulo(r)}',
+            enabled: pode,
+            icon: const Icon(Icons.more_vert, size: 20),
+            onSelected: (i) => menu[i].$2(),
+            itemBuilder: (_) => [for (final (i, m) in menu.indexed) PopupMenuItem(value: i, child: Text(m.$1))],
+          ),
+      ]),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final t = tokensOf(context);
-    final mono = dataStyle(context, TradeType.dataSm);
     final pode = widget.temRw && !carregando;
+    final regras = dados?.regras ?? const <RegraPorta>[];
+    final filtradas = regras.where(_filtrosPortas[_filtro].$2).toList();
+    final servicos = [...?dados?.servicos.where((s) => s.ativo)];
     return TradeCard(
-      titulo: 'Portas liberadas',
+      titulo: 'Portas',
       recolhivel: true,
-      resumo: [if (dados != null) Selo('${dados!.length} liberadas', t.fgSecondary)],
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      resumo: [
+        if (dados != null) Selo('${regras.length} regras', regras.any((r) => r.aberta) ? t.warning : t.fgSecondary),
+        if (regras.any((r) => r.bloqueada)) Selo('${regras.where((r) => r.bloqueada).length} bloqueadas', t.negative),
+      ],
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         aviso(t, widget.temRw),
         Wrap(spacing: t.space2, runSpacing: t.space2, children: [
-          OutlinedButton(onPressed: pode ? carregar : null, child: Text(dados == null ? 'Carregar portas' : 'Recarregar portas')),
-          OutlinedButton(onPressed: pode ? _liberar : null, child: const Text('Liberar porta')),
+          FilledButton(onPressed: pode ? _liberar : null, child: const Text('Liberar porta')),
+          OutlinedButton(onPressed: carregando ? null : carregar, child: const Text('Recarregar')),
         ]),
-        SizedBox(height: t.space3),
-        if (dados != null && dados!.isEmpty)
-          Text('Nenhuma porta liberada pelo NodeBeat.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-        for (final l in dados ?? const <Liberacao>[])
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: t.space1),
-            child: Wrap(spacing: t.space3, runSpacing: t.space1, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Text(l.descricao, style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),
-              Text('${l.portaExterna ?? '—'} → ${l.ipInterno ?? '—'}:${l.portaInterna ?? '—'}', style: mono),
-              Text(l.protocolos.join('/').toUpperCase(), style: TradeType.label.copyWith(color: t.fgSecondary)),
-              if (l.wan != null) Text(l.wan!, style: mono),
-              if (l.desativada) Selo('desativada', t.fgSecondary),
-              TextButton(onPressed: pode ? () => _remover(l) : null, child: Text('Remover', semanticsLabel: 'Remover ${l.descricao}')),
-            ]),
+        SizedBox(height: t.space4),
+        if (dados != null && regras.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: AbasPilula(
+              itens: [for (final f in _filtrosPortas) '${f.$1} · ${regras.where(f.$2).length}'],
+              valor: _filtro,
+              aoMudar: (i) => setState(() => _filtro = i),
+            ),
           ),
+        if (dados != null && regras.isEmpty)
+          Text('Nenhum redirecionamento de porta nesta MK.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
+        else if (dados != null && filtradas.isEmpty)
+          Padding(
+            padding: EdgeInsets.only(top: t.space3),
+            child: Text('Nenhuma regra neste filtro.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
+          ),
+        if (filtradas.isNotEmpty)
+          Paginado(key: ValueKey(_filtro), porPagina: 10, itens: [for (final r in filtradas) _linha(t, r, pode)]),
+        SizedBox(height: t.space2),
         retorno(t),
+        if (servicos.isNotEmpty) ...[
+          SizedBox(height: t.space4),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            shape: const Border(),
+            collapsedShape: const Border(),
+            title: Text('Serviços da MK · ${servicos.length}', style: TradeType.label.copyWith(color: t.fgSecondary)),
+            children: [
+              for (final s in servicos)
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: t.space1),
+                  child: Row(children: [
+                    Expanded(child: Text('${s.nome} ${s.porta ?? ''}'.trim(), style: dataStyle(context, TradeType.dataSm))),
+                    if (s.aberto) Selo('aberto para todos', t.warning),
+                  ]),
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).pushNamed('/seguranca/${widget.id}'),
+                  child: const Text('Corrigir em Segurança'),
+                ),
+              ),
+            ],
+          ),
+        ],
+        SizedBox(height: t.space4),
+        ConferirCampo(
+          label: 'Conferir porta',
+          numerico: true,
+          conferir: (v) => widget.api.conferirPorta(widget.id, int.tryParse(v) ?? -1, _proto),
+          trailing: StatefulBuilder(
+            builder: (c, setS) => SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'tcp', label: Text('TCP')),
+                ButtonSegment(value: 'udp', label: Text('UDP')),
+              ],
+              selected: {_proto},
+              onSelectionChanged: (v) => setS(() => _proto = v.first),
+            ),
+          ),
+        ),
       ]),
     );
   }
 }
 
+class _LimitarDialog extends StatefulWidget {
+  const _LimitarDialog({required this.rotulo});
+  final String rotulo;
+
+  @override
+  State<_LimitarDialog> createState() => _LimitarDialogState();
+}
+
+class _LimitarDialogState extends State<_LimitarDialog> {
+  final _ip = TextEditingController();
+
+  @override
+  void dispose() {
+    _ip.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ip = _ip.text.trim();
+    final ok = _ipPublico(ip);
+    return AlertDialog(
+      title: const Text('Limitar a um IP'),
+      content: SizedBox(
+        width: 380,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${widget.rotulo} passa a aceitar só este IP externo. Desfazer volta a deixar aberta para todos.'),
+          TextField(
+            controller: _ip,
+            decoration: InputDecoration(labelText: 'IP externo', errorText: ip.isEmpty || ok ? null : 'Use um IPv4 público'),
+            onChanged: (_) => setState(() {}),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(onPressed: ok ? () => Navigator.pop(context, ip) : null, child: const Text('Limitar')),
+      ],
+    );
+  }
+}
+
 class _Form {
-  _Form(this.protocolo, this.externa, this.ip, this.interna, this.descricao);
+  _Form(this.protocolo, this.externa, this.ip, this.interna, this.descricao, this.soDe);
   final String protocolo, ip, descricao;
   final int externa, interna;
+  final String? soDe; // só este IP externo acessa (vazio = todos)
 }
 
 class _LiberarDialog extends StatefulWidget {
@@ -314,12 +508,13 @@ class _LiberarDialog extends StatefulWidget {
 }
 
 class _LiberarDialogState extends State<_LiberarDialog> {
-  final _ext = TextEditingController(), _ip = TextEditingController(), _int = TextEditingController(), _desc = TextEditingController();
+  final _ext = TextEditingController(), _ip = TextEditingController(), _int = TextEditingController(), _desc = TextEditingController(),
+      _soDe = TextEditingController();
   String _proto = 'tcp';
 
   @override
   void dispose() {
-    for (final c in [_ext, _ip, _int, _desc]) {
+    for (final c in [_ext, _ip, _int, _desc, _soDe]) {
       c.dispose();
     }
     super.dispose();
@@ -335,8 +530,8 @@ class _LiberarDialogState extends State<_LiberarDialog> {
     final t = tokensOf(context);
     final externa = _porta(_ext.text);
     final interna = _int.text.trim().isEmpty ? externa : _porta(_int.text);
-    final ip = _ip.text.trim(), desc = _desc.text.trim();
-    final valido = externa != null && interna != null && _ipPrivado(ip) && _descOk.hasMatch(desc);
+    final ip = _ip.text.trim(), desc = _desc.text.trim(), soDe = _soDe.text.trim();
+    final valido = externa != null && interna != null && _ipPrivado(ip) && _descOk.hasMatch(desc) && (soDe.isEmpty || _ipPublico(soDe));
     String? erroSe(String texto, bool ok, String msg) => texto.trim().isEmpty || ok ? null : msg;
     Widget campo(TextEditingController c, String label, {bool num = false, String? erro, String? ajuda, int? max}) => TextField(
           controller: c,
@@ -364,13 +559,15 @@ class _LiberarDialogState extends State<_LiberarDialog> {
                 erro: erroSe(_int.text, _porta(_int.text) != null, 'Porta de 1 a 65535')),
             campo(_desc, 'Descrição', ajuda: 'sem acentos', max: 40,
                 erro: erroSe(desc, _descOk.hasMatch(desc), 'Só letras sem acento, números, espaço, . _ -')),
+            campo(_soDe, 'Permitir só deste IP externo (opcional)', ajuda: 'vazio = qualquer IP',
+                erro: erroSe(soDe, _ipPublico(soDe), 'Use um IPv4 público')),
           ]),
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
         FilledButton(
-          onPressed: valido ? () => Navigator.pop(context, _Form(_proto, externa, ip, interna, desc)) : null,
+          onPressed: valido ? () => Navigator.pop(context, _Form(_proto, externa, ip, interna, desc, soDe.isEmpty ? null : soDe)) : null,
           child: const Text('Liberar'),
         ),
       ],

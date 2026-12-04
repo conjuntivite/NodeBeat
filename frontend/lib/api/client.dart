@@ -430,6 +430,40 @@ class ResultadoPeer {
   final bool confirmado;
 }
 
+/// Regra dst-nat da MK no card único de portas (tcp e udp iguais vêm juntas).
+class RegraPorta {
+  RegraPorta.fromJson(Map<String, dynamic> j)
+      : ids = List<String>.from(j['ids'] ?? const []),
+        impressao = List<String>.from(j['impressao'] ?? const []),
+        protocolos = List<String>.from(j['protocolos'] ?? const []),
+        portaExterna = j['porta_externa'] as String?,
+        destino = j['destino'] as String?,
+        portaInterna = j['porta_interna'] as String?,
+        origem = (j['origem'] ?? 'mk') as String,
+        nome = (j['nome'] ?? '') as String,
+        soDe = j['so_de'] as String?,
+        lista = j['lista'] as String?,
+        aberta = j['aberta'] == true,
+        ativa = j['ativa'] != false,
+        bloqueada = j['bloqueada'] == true,
+        limitada = j['limitada'] == true;
+  final List<String> ids, impressao, protocolos;
+  final String? portaExterna, destino, portaInterna, soDe, lista;
+  final String origem, nome;
+  final bool aberta, ativa, bloqueada, limitada;
+  bool get nodebeat => origem == 'nodebeat';
+}
+
+class PortasMk {
+  PortasMk.fromJson(Map<String, dynamic> j)
+      : regras = [for (final r in j['regras'] ?? const []) RegraPorta.fromJson(Map<String, dynamic>.from(r))],
+        servicos = [for (final s in j['servicos'] ?? const []) Servico.fromJson(s)],
+        via = j['via'] as String?;
+  final List<RegraPorta> regras;
+  final List<Servico> servicos;
+  final String? via;
+}
+
 class ResultadoLiberar {
   ResultadoLiberar.fromJson(Map<String, dynamic> j)
       : wan = j['wan'] as String?,
@@ -1247,11 +1281,19 @@ class ApiClient {
       ];
 
   Future<ResultadoLiberar> liberarPorta(String id,
-          {required String protocolo, required int portaExterna, required String ipInterno, required int portaInterna, required String descricao}) async =>
+          {required String protocolo, required int portaExterna, required String ipInterno, required int portaInterna, required String descricao,
+          String? soDe}) async =>
       ResultadoLiberar.fromJson(await _send('POST', '/mks/$id/portas-liberadas', body: {
         'protocolo': protocolo, 'porta_externa': portaExterna, 'ip_interno': ipInterno,
-        'porta_interna': portaInterna, 'descricao': descricao,
+        'porta_interna': portaInterna, 'descricao': descricao, 'so_de': ?soDe,
       }));
+
+  Future<PortasMk> portasMk(String id) async => PortasMk.fromJson(await _send('GET', '/mks/$id/portas'));
+
+  /// bloquear | desbloquear | limitar | deslimitar; devolve o caminho usado ('tunel' ou 'publico').
+  Future<String?> acaoPorta(String id, String acao, RegraPorta r, {String? ip}) async =>
+      (await _send('POST', '/mks/$id/portas/acao', body: {'acao': acao, 'ids': r.ids, 'impressao': r.impressao, 'ip': ?ip}))['via']
+          as String?;
 
   Future<void> removerLiberacao(String id, String descricao) =>
       _send('DELETE', '/mks/$id/portas-liberadas?descricao=${Uri.encodeComponent(descricao)}');

@@ -168,3 +168,60 @@ async def test_sessao_regras_entrada():
     async with httpx.AsyncClient(transport=base(chamadas, extra)) as c:
         s = sonicos_api.Sessao("192.168.88.1", "nodebeat", "x", c)
         assert [x["nome"] for x in await s.regras_entrada()] == ["My Rule", "RECPÇÃO DE ALARMES"]
+
+
+async def test_sonicos7_token_e_modo_de_gerenciamento():
+    """Como o TZ370 da sede (7.3.4): o login devolve um token e entra "como usuário"; sem start-management
+    e sem o token no cabeçalho, toda leitura volta 401."""
+    estado = {"gerencia": False}
+    chamadas = []
+
+    def h(req: httpx.Request) -> httpx.Response:
+        chamadas.append((req.method, req.url.path))
+        if (req.method, req.url.path) == ("POST", A["auth"]):
+            return httpx.Response(200, json={"status": {"success": True, "info": [
+                {"code": "E_OK", "auth_code": "API_AUTH_USER_CAN_MGMT", "bearer_token": "tok1",
+                 "message": "Login as a user."}]}})
+        if req.headers.get("authorization") != "Bearer tok1":
+            return httpx.Response(401)
+        if (req.method, req.url.path) == ("POST", A["gerencia"]):
+            estado["gerencia"] = True
+            return httpx.Response(200, json={"status": {"success": True}})
+        if req.method == "DELETE":
+            return httpx.Response(200, json={})
+        if not estado["gerencia"]:
+            return httpx.Response(401)
+        return httpx.Response(200, json={"firmware_version": "SonicOS 7.3.4-7015"})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(h)) as c:
+        assert await sonicos_api.consultar("192.168.1.1", "nodebeat", "x", c, lambda s: s.versao()) == "SonicOS 7.3.4-7015"
+    assert chamadas[-1] == ("DELETE", A["auth"])  # sai com o token (senão a sessão fica presa até expirar)
+
+
+async def test_licencas_com_caminho_que_o_sonicos_recusa_nao_derruba_vpn_e_versao(db, r):
+    """No 7.3.4 o caminho das licenças volta 400 ("endpoint incompleto"): VPN e versão seguem gravadas."""
+    from nodebeat.worker import run_fw_api
+    fw = await _fw(db, api_usuario="nodebeat", api_senha_cifrada=crypto.encrypt("x", KEY))
+    ruim = {("GET", A["licencas"]): httpx.Response(400, json={"status": {"success": False}})}
+    async with httpx.AsyncClient(transport=base([], ruim)) as c:
+        await run_fw_api(db, r, SET, AGORA, client=c)
+    assert await r.get(f"fw:api:{fw}") == "ok"
+    assert json.loads(await r.get(f"fw:vpn:{fw}"))[0]["usuario"] == "joao"
+    assert (await store.get_firewall(db, fw))["versao"] == "SonicOS 7.0.1-5145"
+
+
+async def test_worker_grava_regras_de_entrada_1x_por_dia_e_falha_nao_derruba(db, r):
+    from nodebeat.worker import run_fw_api
+    fw = await _fw(db, api_usuario="nodebeat", api_senha_cifrada=crypto.encrypt("x", KEY))
+    regras = {("GET", A["regras"]): httpx.Response(200, json={"access_rules": [
+        {"ipv4": {"name": "DVR", "from": "WAN", "source": {"address": {"host": "200.1.2.3"}}}}]})}
+    chamadas = []
+    async with httpx.AsyncClient(transport=base(chamadas, regras)) as c:
+        await run_fw_api(db, r, SET, AGORA, client=c)
+        await run_fw_api(db, r, SET, AGORA + timedelta(minutes=5), client=c)
+    assert (await store.get_firewall(db, fw))["regras_entrada"] == [{"nome": "DVR", "origens": ["200.1.2.3"]}]
+    assert sum(1 for x in chamadas if x == ("GET", A["regras"])) == 1
+    fw2 = await _fw(db, nome="fw2", api_usuario="nodebeat", api_senha_cifrada=crypto.encrypt("x", KEY))
+    async with httpx.AsyncClient(transport=base([], {("GET", A["regras"]): httpx.Response(500)})) as c:
+        await run_fw_api(db, r, SET, AGORA, client=c)
+    d = await store.get_firewall(db, fw2)
+    assert d["versao"] == "SonicOS 7.0.1-5145" and "regras_entrada" not in d  # falhou: não apaga nem inventa

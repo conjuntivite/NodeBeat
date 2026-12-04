@@ -680,10 +680,18 @@ async def _api_de_um_fw(db, r, settings: Settings, fw: dict, now: datetime, clie
     async def ler(sessao: sonicos_api.Sessao) -> tuple:
         vpn = await sessao.usuarios_vpn()
         if not diario:
-            return vpn, None, None
-        return vpn, await sessao.licencas(), await sessao.versao()
+            return vpn, None, None, None
+        try:
+            lic = await sessao.licencas()
+        except sonicos_api.ApiIndisponivel:  # shortcut: o caminho das licenças volta 400 no 7.3.4; achar o certo
+            lic = []
+        try:
+            regras = await sessao.regras_entrada()  # coluna "Liberado para" das portas do firewall
+        except sonicos_api.ApiIndisponivel:
+            regras = None  # mantém as da leitura anterior
+        return vpn, lic, await sessao.versao(), regras
     try:
-        vpn, licencas, versao = await sonicos_api.consultar(fw["ip"], fw["api_usuario"], senha, client, ler,
+        vpn, licencas, versao, regras = await sonicos_api.consultar(fw["ip"], fw["api_usuario"], senha, client, ler,
                                                              fw.get("api_porta") or 443)
     except sonicos_api.ApiIndisponivel as e:
         await r.set(f"fw:api:{fw_id}", str(e))
@@ -695,7 +703,7 @@ async def _api_de_um_fw(db, r, settings: Settings, fw: dict, now: datetime, clie
     await r.set(f"fw:vpn:{fw_id}", json.dumps(vpn))
     if licencas is not None:
         await db.firewalls.update_one({"_id": store._oid(fw_id)}, {"$set": {
-            "api_diario_em": now, "versao": versao,
+            "api_diario_em": now, "versao": versao, **({"regras_entrada": regras} if regras is not None else {}),
             "licencas": [{"servico": x["servico"], "vence_em": x["vence_em"].isoformat() if x["vence_em"] else None}
                          for x in licencas]}})
         novos = alertas_fw.licencas_vencendo(licencas, now, await store.ultimos_alertas_fw(db, fw_id))

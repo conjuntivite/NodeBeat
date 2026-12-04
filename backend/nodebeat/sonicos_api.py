@@ -12,6 +12,7 @@ import httpx
 # shortcut: caminhos do SonicOS 7 pela documentação; conferir no SonicWall real (versão da Task 3) e ajustar aqui
 CAMINHOS = {
     "auth": "/api/sonicos/auth",
+    "gerencia": "/api/sonicos/start-management",
     "versao": "/api/sonicos/version",
     "licencas": "/api/sonicos/reporting/licenses",
     "usuarios_vpn": "/api/sonicos/reporting/ssl-vpn/sessions",
@@ -49,10 +50,11 @@ def _data(v) -> date | None:
 class Sessao:
     def __init__(self, ip: str, usuario: str, senha: str, client: httpx.AsyncClient, porta: int = 443) -> None:
         self.base, self.usuario, self.senha, self.client = f"https://{ip}:{porta}", usuario, senha, client
+        self.cab: dict[str, str] = {}  # Authorization: Bearer, quando o SonicOS devolve token
 
     async def _pedir(self, metodo: str, chave: str, **kw) -> httpx.Response:
         try:
-            return await self.client.request(metodo, self.base + CAMINHOS[chave], **kw)
+            return await self.client.request(metodo, self.base + CAMINHOS[chave], headers=self.cab, **kw)
         except httpx.HTTPError as e:
             raise ApiIndisponivel(f"Sem resposta ({type(e).__name__})") from None
 
@@ -73,10 +75,25 @@ class Sessao:
             raise ApiIndisponivel("API desligada ou versão sem API")
         if resp.status_code != 200:
             raise ApiIndisponivel(f"Login: HTTP {resp.status_code}")
+        info = self._info(resp)
+        if info.get("bearer_token"):  # SonicOS 7: as leituras seguintes só valem com o token
+            self.cab = {"Authorization": f"Bearer {info['bearer_token']}"}
+        if info.get("auth_code") == "API_AUTH_USER_CAN_MGMT":  # entrou "como usuário": sem isso tudo volta 401
+            g = await self._pedir("POST", "gerencia")
+            if g.status_code != 200:
+                raise ApiIndisponivel(f"Modo de gerenciamento: HTTP {g.status_code}")
+
+    @staticmethod
+    def _info(resp: httpx.Response) -> dict:
+        try:
+            info = resp.json()["status"]["info"][0]
+        except (ValueError, KeyError, IndexError, TypeError):
+            return {}
+        return info if isinstance(info, dict) else {}
 
     async def sair(self) -> None:
         try:
-            await self.client.request("DELETE", self.base + CAMINHOS["auth"])
+            await self.client.request("DELETE", self.base + CAMINHOS["auth"], headers=self.cab)
         except httpx.HTTPError:
             pass  # a sessão expira sozinha no SonicWall
 

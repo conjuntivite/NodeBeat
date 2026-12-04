@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -91,6 +91,13 @@ class PeerIn(BaseModel):
         return v.strip()
 
 
+class _Falha(Exception):
+    """Erro da MK já registrado; vira 502 com {"detalhe"} na rota."""
+
+    def __init__(self, detalhe: str):
+        self.detalhe = detalhe
+
+
 def _ip_publico(v: str) -> str:
     try:
         ip = ipaddress.IPv4Address(v.strip())
@@ -99,6 +106,19 @@ def _ip_publico(v: str) -> str:
     if not ip.is_global:
         raise ValueError("Use um IPv4 público")
     return str(ip)
+
+
+class RedeIn(BaseModel):
+    nome: str = Field(max_length=20)
+    cidr: str = Field(max_length=18)
+    modo: str = Field(max_length=10)
+    interface: str = Field(max_length=64)
+    vlan_id: int | None = None
+    separada: bool = False
+
+
+class SeparadaIn(BaseModel):
+    separada: bool
 
 
 class AcaoPortaIn(BaseModel):
@@ -709,6 +729,83 @@ def create_app(db, r, settings) -> FastAPI:
         await _registrar_alteracao(mk, f"Porta {porta[1]} → {porta[2]} {_FEITO[body.acao].format(ip=body.ip)}, "
                                    f"por {user['usuario']}" + (" pelo túnel" if via == "tunel" else " pelo IP público"))
         return {"regras": n, "via": via}
+
+    async def _na_mk_rw(mk: dict, usar, rotulo: str):
+        """Roda usar(api, ao_escrever) com o nodebeat-rw; ValueError→422, MK→502 (com histórico se já escreveu)."""
+        senha = _senha_rw(mk)
+        escreveu = []
+        try:
+            return await _na_mk(mk, lambda host, **kw: routeros.sessao(
+                host, USUARIO_RW, senha, mk.get("cert_sha256"), lambda api: usar(api, lambda: escreveu.append(1)),
+                **kw))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        except routeros.RouterOsError as e:
+            if escreveu:
+                await _registrar_alteracao(mk, f"Falhou ({rotulo}): {e.detalhe}")
+            raise _Falha(e.detalhe)
+        except Exception:  # nunca ecoar str(e): pode conter segredo
+            if escreveu:
+                await _registrar_alteracao(mk, f"Falhou ({rotulo}): resposta inesperada da API")
+            raise _Falha("Resposta inesperada da API")
+
+    def _via_txt(via: str) -> str:
+        return " pelo túnel" if via == "tunel" else " pelo IP público"
+
+    @mks.get("/mks/{id}/redes")
+    async def redes_da_mk(id: str):
+        """Interfaces para criar rede e as redes que o NodeBeat já criou, lidas ao vivo com o usuário monitor."""
+        mk = await _achar(id)
+        try:
+            senha = crypto.decrypt(mk["senha_cifrada"], settings.secret_key)
+            res, via = await _na_mk(mk, lambda host, **kw: routeros.sessao(
+                host, mk["usuario"], senha, mk.get("cert_sha256"), redes_mk.ler_opcoes, **kw))
+        except routeros.RouterOsError as e:
+            return JSONResponse({"detalhe": e.detalhe}, status_code=502)
+        except Exception:
+            return JSONResponse({"detalhe": "Resposta inesperada da API"}, status_code=502)
+        return res | {"via": via}
+
+    @mks.post("/mks/{id}/redes", status_code=201)
+    async def criar_rede(id: str, body: RedeIn, user: dict = Depends(auth.current_user)):
+        mk = await _achar(id)
+        # a rede nova passa pelo túnel: não pode sobrepor rede de túnel de outra MK nem da sede
+        nomes = {m["id"]: m["nome"] for m in await store.list_mks(db)}
+        bloqueadas = [(nomes.get(i["mk_id"], "outra MK"), x["rede"]) for i in await store.listar_inventarios(db)
+                      if i["mk_id"] != id and i["mk_id"] in nomes for x in i.get("redes", []) if x.get("tunel")]
+        bloqueadas += [("Sede", s) for s in settings.sede_redes]
+        try:
+            res, via = await _na_mk_rw(mk, lambda api, esc: redes_mk.criar_rede(api, body.model_dump(), bloqueadas, esc),
+                                       f"criar rede {body.nome}")
+        except _Falha as f:
+            return JSONResponse({"detalhe": f.detalhe}, status_code=502)
+        sep = "separada das outras" if body.separada else "se enxergam com as outras"
+        await _registrar_alteracao(mk, f"Rede {body.nome} ({body.cidr}) criada em {res['interface']}, {sep}, "
+                                   f"por {user['usuario']}" + _via_txt(via))
+        return res | {"via": via}
+
+    @mks.delete("/mks/{id}/redes/{nome}")
+    async def remover_rede(id: str, nome: str, user: dict = Depends(auth.current_user)):
+        mk = await _achar(id)
+        try:
+            n, via = await _na_mk_rw(mk, lambda api, esc: (esc(), redes_mk.remover_rede(api, nome))[1],
+                                     f"remover rede {nome}")
+        except _Falha as f:
+            return JSONResponse({"detalhe": f.detalhe}, status_code=502)
+        await _registrar_alteracao(mk, f"Rede {nome} removida ({n} itens), por {user['usuario']}" + _via_txt(via))
+        return {"itens": n, "via": via}
+
+    @mks.put("/mks/{id}/redes/{nome}/separada")
+    async def separar_rede(id: str, nome: str, body: SeparadaIn, user: dict = Depends(auth.current_user)):
+        mk = await _achar(id)
+        try:
+            _, via = await _na_mk_rw(mk, lambda api, esc: (esc(), redes_mk.separar(api, nome, body.separada))[1],
+                                     f"separar rede {nome}")
+        except _Falha as f:
+            return JSONResponse({"detalhe": f.detalhe}, status_code=502)
+        estado = "separada das outras redes" if body.separada else "agora se enxergam com as outras redes"
+        await _registrar_alteracao(mk, f"Rede {nome}: {estado}, por {user['usuario']}" + _via_txt(via))
+        return {"separada": body.separada, "via": via}
 
     @mks.get("/mks/{id}/portas-liberadas")
     async def portas_liberadas(id: str):

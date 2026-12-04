@@ -5,6 +5,7 @@ import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import 'common.dart';
 import 'inventario.dart';
+import 'paginador.dart';
 
 /// Faixas de IP da MK (antes a tela "Faixas de IP"): redes lidas, sobreposições com outras MKs, conferir uma faixa
 /// antes de usar (compara com todas as MKs e a sede) e as redes criadas pelo NodeBeat (criar, separar, remover).
@@ -112,27 +113,40 @@ class _FaixasMkCardState extends State<FaixasMkCard> with Carrega<FaixasMkCard, 
         return c.separada ? 'Rede ${c.nome} agora se enxerga com as outras' : 'Rede ${c.nome} separada das outras';
       });
 
+  Future<void> _sede(RedeCriada c) => _escrever(() async {
+        final ligar = c.sede != 'ligada';
+        await widget.api.ligarSedeRede(widget.id, c.nome, ligar);
+        return ligar ? 'Acesso da sede à rede ${c.nome} ligado' : 'Acesso da sede à rede ${c.nome} desligado';
+      });
+
   Widget _criada(TradeTokens t, RedeCriada c) {
-    final estado = [c.interface, if (c.dhcp) 'DHCP', c.separada ? 'separada' : 'se enxerga com as outras',
-      if (c.sede) 'sede alcança'];
+    final inteira = c.cidr != null;
+    final estado = inteira
+        ? [c.interface ?? '—', if (c.dhcp) 'DHCP', c.separada ? 'separada' : 'se enxerga com as outras',
+            if (c.sede != null) 'acesso da sede ${c.sede == 'ligada' ? 'ligado' : 'desligado'}']
+        : ['a criação ficou pela metade: remova e crie de novo'];
+    final menu = <(String, VoidCallback)>[
+      if (inteira) (c.separada ? 'Juntar com as outras redes' : 'Separar das outras redes', () => _separar(c)),
+      if (inteira && c.sede != null)
+        (c.sede == 'ligada' ? 'Desligar acesso da sede' : 'Ligar acesso da sede', () => _sede(c)),
+      ('Remover rede', () => _remover(c)),
+    ];
     return Padding(
       padding: EdgeInsets.symmetric(vertical: t.space1),
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${c.nome} · ${c.cidr}', style: dataStyle(context, TradeType.dataSm).copyWith(color: t.fgPrimary)),
-            Text(estado.join(' · '), style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
+            Text(inteira ? '${c.nome} · ${c.cidr}' : c.nome,
+                style: dataStyle(context, TradeType.dataSm).copyWith(color: t.fgPrimary)),
+            Text(estado.join(' · '), style: TradeType.bodySm.copyWith(color: inteira ? t.fgSecondary : t.warning)),
           ]),
         ),
         PopupMenuButton<int>(
           tooltip: 'Ações da rede ${c.nome}',
           enabled: widget.temRw && !_ocupado,
           icon: const Icon(Icons.more_vert, size: 20),
-          onSelected: (i) => i == 0 ? _separar(c) : _remover(c),
-          itemBuilder: (_) => [
-            PopupMenuItem(value: 0, child: Text(c.separada ? 'Juntar com as outras redes' : 'Separar das outras redes')),
-            const PopupMenuItem(value: 1, child: Text('Remover rede')),
-          ],
+          onSelected: (i) => menu[i].$2(),
+          itemBuilder: (_) => [for (final (i, m) in menu.indexed) PopupMenuItem(value: i, child: Text(m.$1))],
         ),
       ]),
     );
@@ -160,8 +174,10 @@ class _FaixasMkCardState extends State<FaixasMkCard> with Carrega<FaixasMkCard, 
         if (erro != null) Text(erro!, style: TradeType.bodyMd.copyWith(color: t.negative)),
         if (dados != null && redes.isEmpty)
           Text('Sem redes lidas. Use "Atualizar inventário".', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-        for (final r in redes)
-          Padding(
+        if (redes.isNotEmpty)
+          Paginado(porPagina: 10, itens: [
+            for (final r in redes)
+              Padding(
             padding: EdgeInsets.symmetric(vertical: t.space1),
             child: Row(children: [
               Expanded(child: Text(r.rede, style: dataStyle(context, TradeType.dataSm).copyWith(color: t.fgPrimary))),
@@ -169,6 +185,7 @@ class _FaixasMkCardState extends State<FaixasMkCard> with Carrega<FaixasMkCard, 
               if (r.tunel) Padding(padding: EdgeInsets.only(left: t.space2), child: Selo('túnel', t.info)),
             ]),
           ),
+          ]),
         for (final s in sobre)
           Padding(
             padding: EdgeInsets.only(top: t.space2),
@@ -182,7 +199,7 @@ class _FaixasMkCardState extends State<FaixasMkCard> with Carrega<FaixasMkCard, 
         if (_erroRedes != null) Text(_erroRedes!, style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
         if (_redes != null && criadas.isEmpty)
           Text('Nenhuma ainda.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-        for (final c in criadas) _criada(t, c),
+        if (criadas.isNotEmpty) Paginado(porPagina: 10, itens: [for (final c in criadas) _criada(t, c)]),
         if (_msg != null)
           Padding(
             padding: EdgeInsets.only(top: t.space2),
@@ -312,8 +329,8 @@ class _CriarRedeDialogState extends State<_CriarRedeDialog> {
               value: _separada,
               onChanged: (v) => setState(() => _separada = v),
             ),
-            Text('A sede passa a alcançar esta rede pela VPN. No SonicWall, a rede também precisa entrar na VPN desta MK '
-                '(o NodeBeat mostra o passo depois de criar).', style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
+            Text('Acesso da sede: o caminho pela VPN é criado desligado. Inclua a rede na VPN desta MK no SonicWall '
+                'e depois use "Ligar acesso da sede" no menu da rede.', style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
             if (aviso != null)
               Padding(
                 padding: EdgeInsets.only(top: t.space2),

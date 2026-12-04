@@ -684,7 +684,7 @@ async def _api_de_um_fw(db, r, settings: Settings, fw: dict, now: datetime, clie
         try:
             lic = await sessao.licencas()
         except sonicos_api.ApiIndisponivel:  # shortcut: o caminho das licenças volta 400 no 7.3.4; achar o certo
-            lic = []
+            lic = None  # mantém as gravadas
         try:
             regras = await sessao.regras_entrada()  # coluna "Liberado para" das portas do firewall
         except sonicos_api.ApiIndisponivel:
@@ -701,13 +701,14 @@ async def _api_de_um_fw(db, r, settings: Settings, fw: dict, now: datetime, clie
         p = pais(u["ip"]) if u.get("ip") else None
         u["pais"] = p.cc if p else None
     await r.set(f"fw:vpn:{fw_id}", json.dumps(vpn))
-    if licencas is not None:
+    if versao is not None or licencas is not None or regras is not None:  # leitura diária: só o que veio
         await db.firewalls.update_one({"_id": store._oid(fw_id)}, {"$set": {
             "api_diario_em": now, "versao": versao, **({"regras_entrada": regras} if regras is not None else {}),
-            "licencas": [{"servico": x["servico"], "vence_em": x["vence_em"].isoformat() if x["vence_em"] else None}
-                         for x in licencas]}})
-        novos = alertas_fw.licencas_vencendo(licencas, now, await store.ultimos_alertas_fw(db, fw_id))
-        await store.inserir_alertas_fw(db, fw_id, novos, now)
+            **({"licencas": [{"servico": x["servico"], "vence_em": x["vence_em"].isoformat() if x["vence_em"] else None}
+                             for x in licencas]} if licencas is not None else {})}})
+        if licencas is not None:
+            novos = alertas_fw.licencas_vencendo(licencas, now, await store.ultimos_alertas_fw(db, fw_id))
+            await store.inserir_alertas_fw(db, fw_id, novos, now)
 
 
 async def run_fw_api(db, r, settings: Settings, now: datetime, *, client, pais=geoip.pais) -> None:

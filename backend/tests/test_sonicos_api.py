@@ -225,3 +225,29 @@ async def test_worker_grava_regras_de_entrada_1x_por_dia_e_falha_nao_derruba(db,
         await run_fw_api(db, r, SET, AGORA, client=c)
     d = await store.get_firewall(db, fw2)
     assert d["versao"] == "SonicOS 7.0.1-5145" and "regras_entrada" not in d  # falhou: não apaga nem inventa
+
+
+async def test_falha_passageira_nas_licencas_nao_apaga_as_gravadas(db, r):
+    from nodebeat.worker import run_fw_api
+    fw = await _fw(db, api_usuario="nodebeat", api_senha_cifrada=crypto.encrypt("x", KEY),
+                   licencas=[{"servico": "GAV", "vence_em": "2026-12-29"}])
+    async with httpx.AsyncClient(transport=base([], {("GET", A["licencas"]): httpx.Response(400)})) as c:
+        await run_fw_api(db, r, SET, AGORA, client=c)
+    d = await store.get_firewall(db, fw)
+    assert d["licencas"] == [{"servico": "GAV", "vence_em": "2026-12-29"}] and d["versao"] == "SonicOS 7.0.1-5145"
+
+
+async def test_modo_de_gerenciamento_recusado_fecha_a_sessao():
+    chamadas = []
+
+    def h(req: httpx.Request) -> httpx.Response:
+        chamadas.append((req.method, req.url.path, req.headers.get("authorization")))
+        if req.url.path == A["auth"] and req.method == "POST":
+            return httpx.Response(200, json={"status": {"info": [{"auth_code": "API_AUTH_USER_CAN_MGMT", "bearer_token": "t"}]}})
+        if req.url.path == A["gerencia"]:
+            return httpx.Response(403)
+        return httpx.Response(200, json={})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(h)) as c:
+        with pytest.raises(sonicos_api.ApiIndisponivel):
+            await sonicos_api.consultar("192.168.1.1", "nodebeat", "x", c, lambda s: s.versao())
+    assert chamadas[-1] == ("DELETE", A["auth"], "Bearer t")

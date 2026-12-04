@@ -81,6 +81,7 @@ class Sessao:
         if info.get("auth_code") == "API_AUTH_USER_CAN_MGMT":  # entrou "como usuário": sem isso tudo volta 401
             g = await self._pedir("POST", "gerencia")
             if g.status_code != 200:
+                await self.sair()  # senão a sessão fica presa até expirar, a cada 5 min
                 raise ApiIndisponivel(f"Modo de gerenciamento: HTTP {g.status_code}")
 
     @staticmethod

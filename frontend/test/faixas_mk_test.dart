@@ -89,7 +89,8 @@ final _redes = {
   ],
   'vlans': [],
   'criadas': [
-    {'nome': 'cameras', 'cidr': '192.168.71.0/24', 'interface': 'vlan71', 'separada': true, 'sede': true, 'dhcp': true},
+    {'nome': 'cameras', 'cidr': '192.168.71.0/24', 'interface': 'vlan71', 'separada': true, 'sede': 'desligada', 'dhcp': true},
+    {'nome': 'meia', 'cidr': null, 'interface': null, 'separada': false, 'sede': null, 'dhcp': false},
   ],
 };
 
@@ -129,7 +130,8 @@ void redes() {
   testWidgets('redes criadas: nome e faixa em cima, interface e estado embaixo', (t) async {
     await _comRedes(t);
     expect(find.text('cameras · 192.168.71.0/24'), findsOneWidget);
-    expect(find.textContaining('vlan71 · DHCP · separada · sede alcança'), findsOneWidget);
+    expect(find.textContaining('vlan71 · DHCP · separada · acesso da sede desligado'), findsOneWidget);
+    expect(find.textContaining('criação ficou pela metade'), findsOneWidget);
   });
 
   testWidgets('criar rede em porta livre: só portas livres, manda o pedido e mostra o passo do SonicWall', (t) async {
@@ -180,6 +182,18 @@ void redes() {
     await _toque(t, find.widgetWithText(FilledButton, 'Remover'));
     expect(envios.last.method, 'DELETE');
     expect(envios.last.url.path, '/api/mks/a/redes/cameras');
+  });
+
+  testWidgets('ligar acesso da sede manda ligada=true; rede pela metade só tem Remover', (t) async {
+    final envios = await _comRedes(t);
+    await _toque(t, find.byTooltip('Ações da rede cameras'));
+    await _toque(t, find.text('Ligar acesso da sede'));
+    expect(envios.single.method, 'PUT');
+    expect(envios.single.url.path, '/api/mks/a/redes/cameras/sede');
+    expect(jsonDecode(envios.single.body), {'ligada': true});
+    await _toque(t, find.byTooltip('Ações da rede meia'));
+    expect(find.text('Separar das outras redes'), findsNothing);
+    expect(find.text('Remover rede'), findsOneWidget);
   });
 
   testWidgets('sem senha de alterações: Criar rede desabilitado', (t) async {

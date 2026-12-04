@@ -1,23 +1,28 @@
 """Rede nova na MK (lote 4): porta livre, VLAN ou mesmo cabo/bridge; separada ou não; alcançável pela sede.
 
-Tudo que é criado leva o comentário `nodebeat-rede:<nome>` (pool e servidor DHCP também se chamam `nb-<nome>`),
-para "Remover rede" desfazer tudo de uma vez. Validação inteira antes da 1ª escrita.
+Tudo que é criado leva o comentário `nodebeat-rede:<nome>`, e "Remover rede" desfaz só o que tem esse comentário.
+Validação inteira antes da 1ª escrita. O caminho da sede (policy IPsec) nasce desligado: liga depois que a rede
+entra na VPN do SonicWall (passo manual), para a fase 2 não ficar falhando em loop.
 """
 from __future__ import annotations
 
 import ipaddress
 import re
 
-from librouteros.exceptions import LibRouterosError
+from librouteros.exceptions import LibRouterosError, TrapError
 
 from nodebeat.routeros import RouterOsError
 
 TAG = "nodebeat-rede:"
 POLICY = "/ip/ipsec/policy"
 FILTRO = "/ip/firewall/filter"
+NAT = "/ip/firewall/nat"
 MODOS = ("porta", "vlan", "bridge")
-_NOME = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
-_COPIAR = ("peer", "sa-src-address", "sa-dst-address", "proposal", "level", "protocol", "ipsec-protocols", "action")
+NOME = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
+# sa-src/sa-dst ficam de fora: só leitura na v7 (o peer já leva os endereços)
+_COPIAR = ("peer", "proposal", "protocol", "ipsec-protocols")
+_TABELAS = (POLICY, NAT, FILTRO, "/ip/dhcp-server", "/ip/dhcp-server/network", "/ip/pool", "/ip/address",
+            "/interface/list/member", "/interface/vlan")  # também a ordem de remover
 
 
 def _l(api, caminho: str) -> list[dict]:
@@ -28,7 +33,7 @@ def _sim(v) -> str:
     return "yes" if v is True else "no" if v is False else str(v)
 
 
-def _rede(endereco: str) -> ipaddress.IPv4Network | None:
+def _rede(endereco) -> ipaddress.IPv4Network | None:
     try:
         return ipaddress.ip_interface(str(endereco)).network
     except ValueError:
@@ -38,14 +43,18 @@ def _rede(endereco: str) -> ipaddress.IPv4Network | None:
 def _estado(api) -> dict:
     ifaces = _l(api, "/interface")
     enderecos = _l(api, "/ip/address")
-    na_bridge = {str(p.get("interface")) for p in _l(api, "/interface/bridge/port")}
     vlans = _l(api, "/interface/vlan")
-    pais_ocupados = {str(v.get("interface")) for v in vlans} | {
-        str(p.get("interface")) for p in _l(api, "/interface/pppoe-client")}
-    com_ip = {str(a.get("interface")) for a in enderecos}
+    ocupadas = (
+        {str(p.get("interface")) for p in _l(api, "/interface/bridge/port")}
+        | {str(a.get("interface")) for a in enderecos}
+        | {str(v.get("interface")) for v in vlans}
+        | {str(p.get("interface")) for p in _l(api, "/interface/pppoe-client")}
+        | {str(d.get("interface")) for d in _l(api, "/ip/dhcp-client")}  # WAN por DHCP, mesmo sem lease agora
+        | {str(m.get("interface")) for m in _l(api, "/interface/list/member") if m.get("list") == "WAN"}
+    )
     return {
         "interfaces": [{"nome": str(i["name"]), "tipo": str(i.get("type", "")),
-                        "livre": i.get("type") == "ether" and str(i["name"]) not in na_bridge | com_ip | pais_ocupados}
+                        "livre": i.get("type") == "ether" and not i.get("slave") and str(i["name"]) not in ocupadas}
                        for i in ifaces if i.get("name")],
         "vlans": [{"id": int(v.get("vlan-id", 0)), "interface": str(v.get("interface"))} for v in vlans],
         "enderecos": enderecos,
@@ -53,18 +62,24 @@ def _estado(api) -> dict:
 
 
 def ler_opcoes(api) -> dict:
-    """Leitura (usuário monitor): interfaces para escolher e as redes já criadas pelo NodeBeat."""
+    """Leitura (usuário monitor): interfaces para escolher e as redes já criadas pelo NodeBeat (até as pela metade)."""
     e = _estado(api)
-    filtros = {r.get("comment") for r in _l(api, FILTRO)}
-    pols = {r.get("comment") for r in _l(api, POLICY)}
-    dhcp = {str(s.get("name")) for s in _l(api, "/ip/dhcp-server")}
+    tabelas = {c: _l(api, c) for c in _TABELAS}
+    nomes = list(dict.fromkeys(str(r["comment"])[len(TAG):] for rows in tabelas.values() for r in rows
+                               if str(r.get("comment") or "").startswith(TAG)))
     criadas = []
-    for a in e["enderecos"]:
-        c = str(a.get("comment") or "")
-        if c.startswith(TAG):
-            nome = c[len(TAG):]
-            criadas.append({"nome": nome, "cidr": str(_rede(a["address"])), "interface": str(a.get("interface")),
-                            "separada": c in filtros, "sede": c in pols, "dhcp": f"nb-{nome}" in dhcp})
+    for nome in nomes:
+        tag = TAG + nome
+        com = {c: [r for r in rows if r.get("comment") == tag] for c, rows in tabelas.items()}
+        end = next(iter(com["/ip/address"]), None)
+        pols = com[POLICY]
+        criadas.append({
+            "nome": nome, "cidr": str(_rede(end["address"])) if end else None,
+            "interface": str(end.get("interface")) if end else None,
+            "separada": bool(com[FILTRO]), "dhcp": bool(com["/ip/dhcp-server"]),
+            "sede": None if not pols else "desligada" if all(p.get("disabled") in (True, "yes", "true") for p in pols)
+            else "ligada",
+        })
     return {"interfaces": e["interfaces"], "vlans": e["vlans"], "criadas": criadas}
 
 
@@ -80,7 +95,7 @@ def _locais(enderecos: list[dict], menos: ipaddress.IPv4Network) -> list[str]:
 
 def _validar(api, p: dict, bloqueadas: list[tuple[str, str]]) -> dict:
     nome = str(p.get("nome") or "")
-    if not _NOME.match(nome):
+    if not NOME.match(nome):
         raise ValueError("Nome: use até 20 letras sem acento, números, - ou _")
     try:
         rede = ipaddress.IPv4Network(str(p.get("cidr", "")).strip(), strict=False)
@@ -95,9 +110,9 @@ def _validar(api, p: dict, bloqueadas: list[tuple[str, str]]) -> dict:
         raise ValueError("Forma de ligar inválida: porta, vlan ou bridge")
     e = _estado(api)
     tag = TAG + nome
-    if any(str(a.get("comment")) == tag for a in e["enderecos"]) or any(
-            str(s.get("name")) == f"nb-{nome}" for s in _l(api, "/ip/pool")):
-        raise ValueError(f"A rede '{nome}' já existe nesta MK")
+    if any(r.get("comment") == tag for c in _TABELAS for r in _l(api, c)) or any(
+            str(s.get("name")) == f"nb-{nome}" for c in ("/ip/pool", "/ip/dhcp-server") for s in _l(api, c)):
+        raise ValueError(f"A rede '{nome}' já existe nesta MK (ou o nome nb-{nome} já está em uso)")
     for a in e["enderecos"]:
         r = _rede(a.get("address", ""))
         if r and r.overlaps(rede):
@@ -110,7 +125,7 @@ def _validar(api, p: dict, bloqueadas: list[tuple[str, str]]) -> dict:
     if iface not in ifaces:
         raise ValueError(f"A interface {iface or '(vazia)'} não existe nesta MK")
     if modo == "porta" and not ifaces[iface]["livre"]:
-        raise ValueError(f"{iface} não está livre (tem IP, está numa bridge ou é usada por outra interface)")
+        raise ValueError(f"{iface} não está livre (tem IP, é WAN, está numa bridge ou bond, ou é usada por outra interface)")
     if modo == "bridge" and ifaces[iface]["tipo"] != "bridge":
         raise ValueError(f"{iface} não é uma bridge")
     vlan = None
@@ -135,20 +150,36 @@ def _drops(rede: str, locais: list[str], tag: str, antes: str | None) -> list[di
 
 
 def _topo_forward(api) -> str | None:
-    return next((r[".id"] for r in _l(api, FILTRO) if r.get("chain") == "forward"), None)
+    """1ª regra estática da forward (a v7 põe uma dinâmica do fasttrack no topo, que não aceita place-before)."""
+    return next((r[".id"] for r in _l(api, FILTRO) if r.get("chain") == "forward" and not r.get("dynamic")), None)
 
 
-def criar_rede(api, pedido: dict, bloqueadas: list[tuple[str, str]] = (), ao_escrever=None) -> dict:
-    """Cria a rede; ValueError (nada escrito) se não cabe. bloqueadas: (dono, rede) do túnel de outras MKs e da sede."""
+def _na_sede(dst, sede: list[ipaddress.IPv4Network]) -> bool:
+    d = _rede(dst)
+    return bool(d and d.prefixlen > 0 and any(d.subnet_of(s) for s in sede))
+
+
+def criar_rede(api, pedido: dict, bloqueadas: list[tuple[str, str]] = (), ao_escrever=None,
+               sede: list[str] = ()) -> dict:
+    """Cria a rede; ValueError (nada escrito) se não cabe.
+    bloqueadas: (dono, rede) do túnel de outras MKs e da sede; sede: redes da sede (o caminho da VPN só vai para elas)."""
     v = _validar(api, pedido, list(bloqueadas))
     rede, tag, nome = v["rede"], v["tag"], v["nome"]
+    redes_sede = [ipaddress.ip_network(s, strict=False) for s in sede]
     hosts = list(rede.hosts())
     gw = str(hosts[0])
     dhcp = v["modo"] != "bridge"  # dois DHCP na mesma bridge brigam
+    locais = [ipaddress.ip_network(x) for x in v["locais"]]
+    # só túnel estático para a sede: encrypt, com peer, saindo de uma rede local desta MK
     tuneis = [p for p in _l(api, POLICY)
-              if not p.get("template") and not p.get("disabled") and p.get("dst-address")
-              and (src := _rede(p.get("src-address", ""))) and src.prefixlen > 0 and src.is_private]
-    destinos = {str(p["dst-address"]): p for p in tuneis}  # uma policy nova por rede da sede
+              if not p.get("template") and not p.get("dynamic") and not p.get("disabled") and p.get("peer")
+              and str(p.get("action", "encrypt")) == "encrypt" and _na_sede(p.get("dst-address"), redes_sede)
+              and (src := _rede(p.get("src-address", ""))) and any(src.overlaps(x) for x in locais)]
+    destinos = {str(p["dst-address"]): p for p in tuneis}
+    nats = [n for n in _l(api, NAT) if n.get("chain") == "srcnat" and n.get("action") == "accept" and not n.get("dynamic")
+            and _na_sede(n.get("dst-address"), redes_sede)
+            and (src := _rede(n.get("src-address", ""))) and any(src.overlaps(x) for x in locais)]
+
     passos: list[tuple[str, dict]] = []
     iface = v["iface"]
     if v["modo"] == "vlan":
@@ -169,8 +200,12 @@ def criar_rede(api, pedido: dict, bloqueadas: list[tuple[str, str]] = (), ao_esc
         ]
     if v["separada"]:
         passos += [(FILTRO + "/add", d) for d in _drops(str(rede), v["locais"], tag, _topo_forward(api))]
+    for n in {str(n["dst-address"]): n for n in nats}.values():  # sem NAT no caminho da sede, como as redes antigas
+        passos.append((NAT + "/add", {"chain": "srcnat", "action": "accept", "src-address": str(rede),
+                                      "dst-address": str(n["dst-address"]), "comment": tag, "place-before": n[".id"]}))
     for dst, orig in destinos.items():
-        passos.append((POLICY + "/add", {"src-address": str(rede), "dst-address": dst, "tunnel": "yes", "comment": tag,
+        passos.append((POLICY + "/add", {"src-address": str(rede), "dst-address": dst, "tunnel": "yes",
+                                         "action": "encrypt", "level": "unique", "disabled": "yes", "comment": tag,
                                          **{k: _sim(orig[k]) for k in _COPIAR if orig.get(k) not in (None, "")}}))
     if ao_escrever:
         ao_escrever()
@@ -178,7 +213,7 @@ def criar_rede(api, pedido: dict, bloqueadas: list[tuple[str, str]] = (), ao_esc
         for cmd, campos in passos:
             list(api(cmd, **campos))
     except (OSError, LibRouterosError) as e:
-        motivo = "a conexão caiu" if isinstance(e, OSError) else "a MK recusou um passo"
+        motivo = f"a MK recusou: {e}" if isinstance(e, TrapError) else "a conexão caiu"
         raise RouterOsError(f"A criação ficou pela metade ({motivo}); use Remover rede para limpar") from None
     avisos = []
     if v["modo"] == "bridge":
@@ -186,23 +221,22 @@ def criar_rede(api, pedido: dict, bloqueadas: list[tuple[str, str]] = (), ao_esc
     if v["modo"] == "vlan":
         avisos.append(f"Configure a VLAN {v['vlan']} nos switches entre a MK e os aparelhos")
     if destinos:
-        avisos.append(f"No SonicWall da sede, inclua {rede} na rede remota da VPN desta MK (o NodeBeat não altera o firewall)")
+        avisos.append(f"No SonicWall da sede, inclua {rede} na rede remota da VPN desta MK; depois use "
+                      "'Ligar acesso da sede' (o NodeBeat não altera o firewall)")
+    elif not redes_sede:
+        avisos.append("Redes da sede não cadastradas no NodeBeat: a sede não alcança esta rede")
     else:
-        avisos.append("MK sem túnel IPsec: a sede não alcança esta rede")
+        avisos.append("MK sem túnel IPsec para a sede: a sede não alcança esta rede")
     return {"gateway": gw, "interface": iface, "dhcp": dhcp, "sede": len(destinos), "avisos": avisos}
 
 
-_ORDEM_REMOVER = (POLICY, FILTRO, "/ip/dhcp-server", "/ip/dhcp-server/network", "/ip/pool", "/ip/address",
-                  "/interface/list/member", "/interface/vlan")
-
-
 def remover_rede(api, nome: str) -> int:
-    """Apaga tudo com a etiqueta (e o pool/DHCP nb-<nome>); devolve quantos itens saíram."""
+    """Apaga só o que tem a etiqueta; devolve quantos itens saíram."""
     tag = TAG + nome
     n = 0
-    for caminho in _ORDEM_REMOVER:
+    for caminho in _TABELAS:
         for r in _l(api, caminho):
-            if r.get("comment") == tag or (caminho in ("/ip/pool", "/ip/dhcp-server") and r.get("name") == f"nb-{nome}"):
+            if r.get("comment") == tag:
                 list(api(caminho + "/remove", **{".id": r[".id"]}))
                 n += 1
     if not n:
@@ -224,3 +258,13 @@ def separar(api, nome: str, separada: bool) -> None:
     if separada:
         for d in _drops(str(rede), _locais(enderecos, rede), tag, _topo_forward(api)):
             list(api(FILTRO + "/add", **d))
+
+
+def ligar_sede(api, nome: str, ligada: bool) -> int:
+    """Liga (depois do passo no SonicWall) ou desliga as policies da sede desta rede."""
+    pols = [p for p in _l(api, POLICY) if p.get("comment") == TAG + nome]
+    if not pols:
+        raise ValueError(f"A rede '{nome}' não tem caminho pelo túnel para a sede")
+    for p in pols:
+        list(api(POLICY + "/set", **{".id": p[".id"], "disabled": "no" if ligada else "yes"}))
+    return len(pols)

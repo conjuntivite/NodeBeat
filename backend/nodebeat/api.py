@@ -121,6 +121,10 @@ class SeparadaIn(BaseModel):
     separada: bool
 
 
+class SedeIn(BaseModel):
+    ligada: bool
+
+
 class AcaoPortaIn(BaseModel):
     acao: str = Field(pattern="^(bloquear|desbloquear|limitar|deslimitar)$")
     ids: list[str] = Field(min_length=1, max_length=8)
@@ -749,6 +753,10 @@ def create_app(db, r, settings) -> FastAPI:
                 await _registrar_alteracao(mk, f"Falhou ({rotulo}): resposta inesperada da API")
             raise _Falha("Resposta inesperada da API")
 
+    def _nome_rede(nome: str) -> None:
+        if not redes_mk.NOME.match(nome):
+            raise HTTPException(422, "Nome de rede inválido")
+
     def _via_txt(via: str) -> str:
         return " pelo túnel" if via == "tunel" else " pelo IP público"
 
@@ -775,8 +783,8 @@ def create_app(db, r, settings) -> FastAPI:
                       if i["mk_id"] != id and i["mk_id"] in nomes for x in i.get("redes", []) if x.get("tunel")]
         bloqueadas += [("Sede", s) for s in settings.sede_redes]
         try:
-            res, via = await _na_mk_rw(mk, lambda api, esc: redes_mk.criar_rede(api, body.model_dump(), bloqueadas, esc),
-                                       f"criar rede {body.nome}")
+            res, via = await _na_mk_rw(mk, lambda api, esc: redes_mk.criar_rede(
+                api, body.model_dump(), bloqueadas, esc, settings.sede_redes), f"criar rede {body.nome}")
         except _Falha as f:
             return JSONResponse({"detalhe": f.detalhe}, status_code=502)
         sep = "separada das outras" if body.separada else "se enxergam com as outras"
@@ -787,6 +795,7 @@ def create_app(db, r, settings) -> FastAPI:
     @mks.delete("/mks/{id}/redes/{nome}")
     async def remover_rede(id: str, nome: str, user: dict = Depends(auth.current_user)):
         mk = await _achar(id)
+        _nome_rede(nome)
         try:
             n, via = await _na_mk_rw(mk, lambda api, esc: (esc(), redes_mk.remover_rede(api, nome))[1],
                                      f"remover rede {nome}")
@@ -798,6 +807,7 @@ def create_app(db, r, settings) -> FastAPI:
     @mks.put("/mks/{id}/redes/{nome}/separada")
     async def separar_rede(id: str, nome: str, body: SeparadaIn, user: dict = Depends(auth.current_user)):
         mk = await _achar(id)
+        _nome_rede(nome)
         try:
             _, via = await _na_mk_rw(mk, lambda api, esc: (esc(), redes_mk.separar(api, nome, body.separada))[1],
                                      f"separar rede {nome}")
@@ -806,6 +816,20 @@ def create_app(db, r, settings) -> FastAPI:
         estado = "separada das outras redes" if body.separada else "agora se enxergam com as outras redes"
         await _registrar_alteracao(mk, f"Rede {nome}: {estado}, por {user['usuario']}" + _via_txt(via))
         return {"separada": body.separada, "via": via}
+
+    @mks.put("/mks/{id}/redes/{nome}/sede")
+    async def sede_rede(id: str, nome: str, body: SedeIn, user: dict = Depends(auth.current_user)):
+        """Liga o caminho da sede depois que a rede entrou na VPN do SonicWall (ou desliga)."""
+        mk = await _achar(id)
+        _nome_rede(nome)
+        try:
+            _, via = await _na_mk_rw(mk, lambda api, esc: (esc(), redes_mk.ligar_sede(api, nome, body.ligada))[1],
+                                     f"acesso da sede à rede {nome}")
+        except _Falha as f:
+            return JSONResponse({"detalhe": f.detalhe}, status_code=502)
+        estado = "ligado" if body.ligada else "desligado"
+        await _registrar_alteracao(mk, f"Rede {nome}: acesso da sede {estado}, por {user['usuario']}" + _via_txt(via))
+        return {"ligada": body.ligada, "via": via}
 
     @mks.get("/mks/{id}/portas-liberadas")
     async def portas_liberadas(id: str):

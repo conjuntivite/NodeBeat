@@ -51,6 +51,7 @@ Future<List<String>> _show(WidgetTester t, String id, Brightness b) async {
 }
 
 void main() {
+  redes();
   for (final b in [Brightness.light, Brightness.dark]) {
     testWidgets('$b: só as redes desta MK, com interface e selo do túnel', (t) async {
       await _show(t, 'a', b);
@@ -76,5 +77,113 @@ void main() {
     await t.pumpAndSettle();
     expect(pedidos.any((p) => p.startsWith('/api/faixas/conferir?cidr=10.99.0.0')), isTrue);
     expect(find.text('Livre'), findsOneWidget);
+  });
+}
+
+// ---- criar rede (lote 4, parte B) ----
+final _redes = {
+  'via': 'tunel',
+  'interfaces': [
+    {'nome': 'ether1', 'tipo': 'ether', 'livre': false}, {'nome': 'ether5', 'tipo': 'ether', 'livre': true},
+    {'nome': 'bridge', 'tipo': 'bridge', 'livre': false},
+  ],
+  'vlans': [],
+  'criadas': [
+    {'nome': 'cameras', 'cidr': '192.168.71.0/24', 'interface': 'vlan71', 'separada': true, 'sede': true, 'dhcp': true},
+  ],
+};
+
+Future<List<http.Request>> _comRedes(WidgetTester t, {bool temRw = true}) async {
+  t.view.physicalSize = const Size(800, 1600);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  final envios = <http.Request>[];
+  final api = ApiClient(client: MockClient((req) async {
+    if (req.method != 'GET') {
+      envios.add(req);
+      return _json(req.method == 'POST'
+          ? {'gateway': '192.168.70.1', 'interface': 'ether5', 'dhcp': true, 'sede': 1, 'via': 'tunel',
+              'avisos': ['No SonicWall da sede, inclua 192.168.70.0/24 na rede remota da VPN desta MK']}
+          : {'via': 'tunel'}, req.method == 'POST' ? 201 : 200);
+    }
+    return switch (req.url.path) {
+      '/api/faixas' => _json(_dados),
+      '/api/mks/a/redes' => _json(_redes),
+      _ => http.Response('', 404),
+    };
+  }));
+  await t.pumpWidget(MaterialApp(theme: tradeTheme(Brightness.light),
+      home: Scaffold(body: SingleChildScrollView(child: FaixasMkCard(api: api, id: 'a', temRw: temRw)))));
+  await t.pumpAndSettle();
+  await abrirCards(t);
+  return envios;
+}
+
+Future<void> _toque(WidgetTester t, Finder f) async {
+  await t.ensureVisible(f);
+  await t.tap(f);
+  await t.pumpAndSettle();
+}
+
+void redes() {
+  testWidgets('redes criadas: nome e faixa em cima, interface e estado embaixo', (t) async {
+    await _comRedes(t);
+    expect(find.text('cameras · 192.168.71.0/24'), findsOneWidget);
+    expect(find.textContaining('vlan71 · DHCP · separada · sede alcança'), findsOneWidget);
+  });
+
+  testWidgets('criar rede em porta livre: só portas livres, manda o pedido e mostra o passo do SonicWall', (t) async {
+    final envios = await _comRedes(t);
+    await _toque(t, find.text('Criar rede'));
+    final campos = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+    await t.enterText(campos.at(0), 'gerencia');
+    await t.enterText(campos.at(1), '192.168.70.0/24');
+    await t.pump();
+    await _toque(t, find.byKey(const Key('interface-rede')));
+    expect(find.text('ether1').hitTestable(), findsNothing); // tem IP: não aparece
+    await _toque(t, find.text('ether5').last);
+    await _toque(t, find.widgetWithText(FilledButton, 'Criar'));
+    expect(jsonDecode(envios.single.body), {'nome': 'gerencia', 'cidr': '192.168.70.0/24', 'modo': 'porta',
+      'interface': 'ether5', 'vlan_id': null, 'separada': true});
+    expect(find.textContaining('SonicWall'), findsOneWidget);
+  });
+
+  testWidgets('faixa pública ou máscara fora de /16–/29 não deixa criar', (t) async {
+    await _comRedes(t);
+    await _toque(t, find.text('Criar rede'));
+    final campos = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+    await t.enterText(campos.at(0), 'gerencia');
+    await t.enterText(campos.at(1), '8.8.8.0/24');
+    await t.pump();
+    expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Criar')).onPressed, isNull);
+    await t.enterText(campos.at(1), '192.168.70.0/30');
+    await t.pump();
+    expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Criar')).onPressed, isNull);
+  });
+
+  testWidgets('mesmo cabo avisa que a separação é frágil e não tem DHCP', (t) async {
+    await _comRedes(t);
+    await _toque(t, find.text('Criar rede'));
+    await _toque(t, find.text('Mesmo cabo'));
+    expect(find.textContaining('trocar o próprio IP'), findsOneWidget);
+  });
+
+  testWidgets('remover pede confirmação; juntar redes manda separada=false', (t) async {
+    final envios = await _comRedes(t);
+    await _toque(t, find.byTooltip('Ações da rede cameras'));
+    await _toque(t, find.text('Juntar com as outras redes'));
+    expect(envios.single.method, 'PUT');
+    expect(jsonDecode(envios.single.body), {'separada': false});
+    await _toque(t, find.byTooltip('Ações da rede cameras'));
+    await _toque(t, find.text('Remover rede').last);
+    expect(envios.length, 1);
+    await _toque(t, find.widgetWithText(FilledButton, 'Remover'));
+    expect(envios.last.method, 'DELETE');
+    expect(envios.last.url.path, '/api/mks/a/redes/cameras');
+  });
+
+  testWidgets('sem senha de alterações: Criar rede desabilitado', (t) async {
+    await _comRedes(t, temRw: false);
+    expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Criar rede')).onPressed, isNull);
   });
 }

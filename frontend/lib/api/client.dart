@@ -963,6 +963,27 @@ class Sobreposicao {
   final String a, redeA, b, redeB;
 }
 
+/// Interfaces da MK para criar rede e as redes que o NodeBeat já criou nela (lidas ao vivo).
+class RedesMk {
+  RedesMk.fromJson(Map<String, dynamic> j)
+      : interfaces = [for (final i in j['interfaces'] ?? const []) (nome: i['nome'] as String, tipo: (i['tipo'] ?? '') as String, livre: i['livre'] == true)],
+        criadas = [for (final c in j['criadas'] ?? const []) RedeCriada.fromJson(Map<String, dynamic>.from(c))];
+  final List<({String nome, String tipo, bool livre})> interfaces;
+  final List<RedeCriada> criadas;
+}
+
+class RedeCriada {
+  RedeCriada.fromJson(Map<String, dynamic> j)
+      : nome = j['nome'] as String,
+        cidr = j['cidr'] as String,
+        interface = (j['interface'] ?? '') as String,
+        separada = j['separada'] == true,
+        sede = j['sede'] == true,
+        dhcp = j['dhcp'] == true;
+  final String nome, cidr, interface;
+  final bool separada, sede, dhcp;
+}
+
 class FaixasData {
   FaixasData.fromJson(Map<String, dynamic> j)
       : mks = [for (final m in j['mks']) FaixaMk.fromJson(m)],
@@ -1307,6 +1328,21 @@ class ApiClient {
       [for (final j in await _send('GET', '/mks/$id/historico')) HistEvent.fromJson(j)];
 
   Future<FaixasData> faixas() async => FaixasData.fromJson(await _send('GET', '/faixas'));
+
+  Future<RedesMk> redesMk(String id) async => RedesMk.fromJson(await _send('GET', '/mks/$id/redes'));
+
+  /// Devolve os avisos (ex.: o passo manual no SonicWall da sede).
+  Future<List<String>> criarRede(String id,
+          {required String nome, required String cidr, required String modo, required String interface, int? vlanId,
+          required bool separada}) async =>
+      List<String>.from((await _send('POST', '/mks/$id/redes', body: {
+        'nome': nome, 'cidr': cidr, 'modo': modo, 'interface': interface, 'vlan_id': vlanId, 'separada': separada,
+      }))['avisos'] ?? const []);
+
+  Future<void> removerRede(String id, String nome) => _send('DELETE', '/mks/$id/redes/${Uri.encodeComponent(nome)}');
+
+  Future<void> separarRede(String id, String nome, bool separada) =>
+      _send('PUT', '/mks/$id/redes/${Uri.encodeComponent(nome)}/separada', body: {'separada': separada});
 
   Future<Conferencia> conferirFaixa(String cidr) async =>
       Conferencia.fromJson(await _send('GET', '/faixas/conferir?cidr=${Uri.encodeQueryComponent(cidr)}'));

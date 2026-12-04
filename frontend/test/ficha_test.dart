@@ -28,14 +28,6 @@ void main() {
     expect(t.getTopRight(find.text('7.24.2').first).dx, t.getTopRight(find.text('RB4011iGS+')).dx);
   });
 
-  testWidgets('recolhida: só os avisos de atualização', (t) async {
-    await t.pumpWidget(_app(FichaEquipamento(recolhida: true, itens: fichaMk({
-      'modelo': 'RB4011iGS+', 'routeros': '7.24.2', 'atualizacao': '7.25.2',
-    }))));
-    expect(find.text('RB4011iGS+'), findsNothing);
-    expect(find.text('RouterOS: atualização disponível · 7.25.2'), findsOneWidget);
-  });
-
   testWidgets('sem atualização: nenhum selo; item vazio some', (t) async {
     await t.pumpWidget(_app(FichaEquipamento(itens: fichaMk({
       'modelo': 'CHR', 'serie': null, 'routeros': '7.25.2', 'atualizacao': null, 'firmware': null, 'firmware_novo': false,

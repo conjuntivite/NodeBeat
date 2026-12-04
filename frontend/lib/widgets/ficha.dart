@@ -9,11 +9,11 @@ typedef ItemFicha = ({String rotulo, String? valor, String? selo});
 
 /// Ficha do equipamento (modelo, firmware…). Item sem valor não aparece; sem nenhum, nada aparece.
 /// [emLinha]: rótulo em cima e valor embaixo, lado a lado (cards largos); senão uma linha por item (ficha da MK),
-/// com os avisos de atualização juntos no fim (valores alinhados). [recolhida]: só os avisos.
+/// com os avisos de atualização juntos no fim (valores alinhados).
 class FichaEquipamento extends StatelessWidget {
-  const FichaEquipamento({super.key, required this.itens, this.emLinha = false, this.recolhida = false});
+  const FichaEquipamento({super.key, required this.itens, this.emLinha = false});
   final List<ItemFicha> itens;
-  final bool emLinha, recolhida;
+  final bool emLinha;
 
   @override
   Widget build(BuildContext context) {
@@ -41,17 +41,16 @@ class FichaEquipamento extends StatelessWidget {
     }
     final avisos = [for (final i in vis) if (i.selo != null) '${i.rotulo}: ${i.selo}'];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (!recolhida)
-        for (final i in vis)
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: t.space1),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: Text(i.rotulo, style: rotulo)),
-              Flexible(
-                  flex: 2,
-                  child: Align(alignment: Alignment.centerRight, child: SelectableText(i.valor!.trim(), style: nums))),
-            ]),
-          ),
+      for (final i in vis)
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: t.space1),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Text(i.rotulo, style: rotulo)),
+            Flexible(
+                flex: 2,
+                child: Align(alignment: Alignment.centerRight, child: SelectableText(i.valor!.trim(), style: nums))),
+          ]),
+        ),
       if (avisos.isNotEmpty)
         Padding(
           padding: EdgeInsets.only(top: t.space2),

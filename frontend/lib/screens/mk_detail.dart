@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
+import '../ataques/aba.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import '../widgets/barra_carregamento.dart';
@@ -33,7 +34,7 @@ class MkDetailScreen extends StatefulWidget {
 }
 
 class _MkDetailScreenState extends State<MkDetailScreen> {
-  bool _fichaAberta = true;
+  bool _fichaAberta = fichaMkAberta();
   MkDetail? _mk;
   List<HistEvent> _hist = const [];
   List<String> _ipsSede = const []; // atalhos do diálogo de trocar peer; falha vira lista vazia
@@ -345,10 +346,13 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
               tooltip: _fichaAberta ? 'Recolher equipamento' : 'Mostrar equipamento',
               visualDensity: VisualDensity.compact,
               icon: Icon(_fichaAberta ? Icons.arrow_drop_down : Icons.arrow_right, size: 24, color: t.fgSecondary),
-              onPressed: () => setState(() => _fichaAberta = !_fichaAberta),
+              onPressed: () {
+                setState(() => _fichaAberta = !_fichaAberta);
+                salvarFichaMkAberta(_fichaAberta);
+              },
             ),
           ]),
-          FichaEquipamento(itens: fichaMk(mk.ficha), recolhida: !_fichaAberta),
+          if (_fichaAberta) FichaEquipamento(itens: fichaMk(mk.ficha)),
         ],
         SizedBox(height: t.space4),
         // ações empilhadas na largura da ficha; remover por último, em vermelho

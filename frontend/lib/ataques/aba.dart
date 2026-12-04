@@ -12,3 +12,7 @@ void baixarArquivo(String url) => impl.baixarArquivo(url);
 /// Id da paleta do mapa na TV, guardado no navegador.
 String? paletaTvSalva() => impl.paletaTvSalva();
 void salvarPaletaTv(String id) => impl.salvarPaletaTv(id);
+
+/// Ficha do equipamento aberta no detalhe da MK (vale para todas as MKs), guardada no navegador.
+bool fichaMkAberta() => impl.fichaMkAberta();
+void salvarFichaMkAberta(bool aberta) => impl.salvarFichaMkAberta(aberta);

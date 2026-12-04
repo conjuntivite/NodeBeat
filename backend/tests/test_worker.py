@@ -430,6 +430,20 @@ async def test_check_guarda_portas_link(db, r):
     assert (await history.load_states(r))[mk]["portas_link"] == {}
 
 
+async def test_ficha_rb_fica_com_a_ultima_leitura_quando_cai(db, r):
+    mk = await store.insert_mk(db, doc())
+    eng = AlertEngine(recover_s=600)
+    rb = {"modelo": "RB4011iGS+", "serie": "HF1", "firmware": "7.24.2", "upgrade": "7.24.2", "versao": "7.24.2"}
+
+    def fetch(*a):
+        return Snapshot("7.24.2", 10.0, 20.0, "1d", {}, rb=rb), "abc"
+
+    await ciclos(db, r, eng, [0], fetch=fetch)
+    assert (await history.load_states(r))[mk]["rb"] == rb
+    await ciclos(db, r, eng, [30], fetch=fetch_fail)
+    assert (await history.load_states(r))[mk]["rb"] == rb
+
+
 async def test_run_mapa_falha_numa_mk_nao_impede_outra(db, r):
     mk1 = await _mk_mapa(db, r)
     mk2 = await store.insert_mk(db, doc(nome="mk2", ip="10.0.0.2"))

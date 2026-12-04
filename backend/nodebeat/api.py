@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -508,6 +508,11 @@ def create_app(db, r, settings) -> FastAPI:
         mk["tem_rw"], mk["provedor"] = tem_rw, provedor
         mk.setdefault("provedor_manual", "")
         mk["estado"] = (await history.load_states(r)).get(id)
+        rb = (mk["estado"] or {}).get("rb")
+        mk["ficha"] = None if not rb else {
+            "modelo": rb.get("modelo"), "serie": rb.get("serie"), "routeros": rb.get("versao"),
+            "atualizacao": firmware.atualizacao_routeros(rb.get("versao"), await firmware.ultimas(r)),
+            "firmware": rb.get("firmware"), "firmware_novo": firmware.firmware_novo(rb.get("firmware"), rb.get("upgrade"))}
         return mk
 
     @mks.put("/mks/{id}", status_code=204)

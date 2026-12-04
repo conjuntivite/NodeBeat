@@ -116,9 +116,29 @@ def test_fetch_maps_resource(monkeypatch):
     api = FakeApi()
     _patch_connect(monkeypatch, api)
     snap, seen = fetch("h", "u", "p", None)
-    assert snap == Snapshot("6.49.17", 12.0, 75.0, "1d2h", {"ether1": True, "ether2": False})
+    assert snap == Snapshot("6.49.17", 12.0, 75.0, "1d2h", {"ether1": True, "ether2": False},
+                            rb={"modelo": None, "serie": None, "firmware": None, "upgrade": None, "versao": "6.49.17"})
     assert seen == "abc"
     assert api.closed
+
+
+def test_fetch_le_a_routerboard(monkeypatch):
+    api = FakeApi(extra={"/system/routerboard/print": [{
+        "routerboard": True, "model": "RB4011iGS+", "serial-number": "HF0123", "current-firmware": "7.24.2",
+        "upgrade-firmware": "7.25.2"}]})
+    _patch_connect(monkeypatch, api)
+    snap, _ = fetch("h", "u", "p", None)
+    assert snap.rb == {"modelo": "RB4011iGS+", "serie": "HF0123", "firmware": "7.24.2", "upgrade": "7.25.2",
+                       "versao": "6.49.17"}
+
+
+def test_fetch_chr_ou_sem_leitura_da_routerboard_usa_o_board_name(monkeypatch):
+    api = FakeApi(resource=[{"version": "7.24.2 (stable)", "cpu-load": 1, "free-memory": 1, "total-memory": 2,
+                             "uptime": "1d", "board-name": "CHR"}])  # sem /system/routerboard: o fake levanta
+    _patch_connect(monkeypatch, api)
+    snap, _ = fetch("h", "u", "p", None)
+    assert snap.cpu == 1.0
+    assert snap.rb == {"modelo": "CHR", "serie": None, "firmware": None, "upgrade": None, "versao": "7.24.2"}
 
 
 def test_list_interfaces(monkeypatch):

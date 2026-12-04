@@ -19,6 +19,7 @@ class Snapshot:
     mem: float
     uptime: str
     ifaces: dict[str, bool]  # TODAS as interfaces da MK
+    rb: dict | None = None  # ficha: modelo, serie, firmware, upgrade, versao
 
 
 class RouterOsError(Exception):
@@ -119,9 +120,22 @@ def fetch(host: str, user: str, password: str, pinned_sha256: str | None,
             cpu=float(r["cpu-load"]),
             mem=100.0 * (1 - r["free-memory"] / r["total-memory"]),
             uptime=r["uptime"],
-            ifaces=_ifaces(api))
+            ifaces=_ifaces(api),
+            rb=_ficha(api, r))
         return snap, (seen[0] if seen else "")
     return _com_api(host, user, password, pinned_sha256, timeout, usar)
+
+
+def _ficha(api, resource: dict) -> dict:
+    """/system/routerboard (CHR e x86 não têm); falha aqui não derruba o monitoramento."""
+    try:
+        rb = next(iter(api("/system/routerboard/print")), {})
+    except Exception:
+        rb = {}
+    txt = lambda v: str(v) if v not in (None, "", False) else None
+    return {"modelo": txt(rb.get("model")) or txt(resource.get("board-name")), "serie": txt(rb.get("serial-number")),
+            "firmware": txt(rb.get("current-firmware")), "upgrade": txt(rb.get("upgrade-firmware")),
+            "versao": resource["version"].split(" (")[0]}
 
 
 def list_interfaces(host, user, password, pinned_sha256) -> list[tuple[str, bool]]:

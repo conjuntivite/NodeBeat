@@ -66,6 +66,17 @@ async def test_create_and_get_never_returns_password(client, db):
     assert "senha" not in json.dumps(body)
 
 
+async def test_obter_traz_a_ficha_com_selos(client, r):
+    id = await criar(client)
+    assert (await client.get(f"/api/mks/{id}")).json()["ficha"] is None  # nunca lida
+    await history.save_state(r, id, {"status": "no_ar", "rb": {
+        "modelo": "RB4011iGS+", "serie": "HF1", "firmware": "7.24.2", "upgrade": "7.25.2", "versao": "7.24.2"}})
+    await r.set("routeros:ultimas", json.dumps({"6": "6.49.23", "7": "7.25.2", "lido_em": "2026-12-03T00:00:00+00:00"}))
+    f = (await client.get(f"/api/mks/{id}")).json()["ficha"]
+    assert f == {"modelo": "RB4011iGS+", "serie": "HF1", "routeros": "7.24.2", "atualizacao": "7.25.2",
+                 "firmware": "7.24.2", "firmware_novo": True}
+
+
 @pytest.mark.parametrize("campo,valor", [
     ("ip_tunel", "8.8.8.8"), ("ip_tunel", "127.0.0.1"), ("ip_tunel", "169.254.1.1"), ("ip_tunel", "0.0.0.0"), ("usuario", "  "), ("ip_publico", "192.168.0.1"), ("ip_publico", "abc"), ("nome", "  "),
     ("usuario", ""), ("senha", ""),

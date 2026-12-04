@@ -301,6 +301,15 @@ def _nome_pais(ip: str) -> str | None:
     return p.nome if p else None
 
 
+def _json_ou_none(bruto: str | None) -> dict | None:
+    """Valor do Redis que o worker grava; corrompido vira None em vez de erro 500."""
+    try:
+        d = json.loads(bruto) if bruto else None
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) else None
+
+
 def create_app(db, r, settings) -> FastAPI:
     app = FastAPI(lifespan=_vida)
     app.state.db, app.state.r, app.state.settings = db, r, settings
@@ -1347,7 +1356,7 @@ def create_app(db, r, settings) -> FastAPI:
                 "api_usuario": fw.get("api_usuario") or None, "api": await r.get(f"fw:api:{fw['id']}"),
                 "api_porta": fw.get("api_porta") or 443,
                 "versao": fw.get("versao"), "licencas": fw.get("licencas") or [],
-                "ficha": json.loads(f) if (f := await r.get(f"fw:ficha:{fw['id']}")) else None}
+                "ficha": _json_ou_none(await r.get(f"fw:ficha:{fw['id']}"))}
 
     @mks.get("/firewalls")
     async def listar_fws() -> list[dict]:

@@ -18,7 +18,9 @@ _VERSAO = re.compile(r"^\d+(\.\d+)*$")
 
 def versao(v: str | None) -> tuple[int, ...] | None:
     """"7.25.2" -> (7, 25, 2); rc, beta ou lixo -> None (sem selo é melhor que selo falso)."""
-    v = (v or "").strip()
+    if not isinstance(v, str):
+        return None
+    v = v.strip()
     return tuple(int(p) for p in v.split(".")) if _VERSAO.match(v) else None
 
 
@@ -60,18 +62,28 @@ def ficha_descr(descr: str | None) -> dict:
 
 
 async def ultimas(r) -> dict:
-    bruto = await r.get(CHAVE)
-    return json.loads(bruto) if bruto else {}
+    """Chave corrompida ou de outro formato vale como vazia (sem selo), nunca erro na tela."""
+    try:
+        d = json.loads(await r.get(CHAVE) or "{}")
+    except ValueError:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _vencido(lido, agora: datetime) -> bool:
+    try:
+        return agora - datetime.fromisoformat(lido) >= INTERVALO
+    except (TypeError, ValueError):  # ausente ou inválido: lê de novo (e regrava certo)
+        return True
 
 
 async def atualizar_ultimas(r, client, agora: datetime) -> None:
     """Lê os feeds 1x por dia; feed fora mantém a versão anterior. Nunca levanta."""
     try:
         ant = await ultimas(r)
-        lido = ant.get("lido_em")
-        if lido and agora - datetime.fromisoformat(lido) < INTERVALO:
+        if not _vencido(ant.get("lido_em"), agora):
             return
-        novo = {k: v for k, v in ant.items() if k in FEEDS}
+        novo = {k: v for k, v in ant.items() if k in FEEDS and versao(v)}
         for linha, url in FEEDS.items():
             try:
                 resp = await client.get(url, timeout=10)

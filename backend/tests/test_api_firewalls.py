@@ -322,3 +322,10 @@ async def test_lista_traz_a_ficha_do_snmp(client, r):
     assert (await client.get("/api/firewalls")).json()[0]["ficha"] is None
     await r.set(f"fw:ficha:{id}", json.dumps({"fabricante": "SonicWall", "modelo": "TZ 370"}))
     assert (await client.get("/api/firewalls")).json()[0]["ficha"] == {"fabricante": "SonicWall", "modelo": "TZ 370"}
+
+
+async def test_ficha_corrompida_no_redis_nao_quebra_a_lista(client, r):
+    id = await _novo(client)
+    await r.set(f"fw:ficha:{id}", "{nao json")
+    resp = await client.get("/api/firewalls")
+    assert resp.status_code == 200 and resp.json()[0]["ficha"] is None

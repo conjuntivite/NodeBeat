@@ -44,7 +44,10 @@ async def ler(ip: str, community: str, get=snmp.get, walk=snmp.walk) -> dict:
                 for i, mac in t["arp_mac"].items()
                 if isinstance(mac, bytes) and len(mac) == 6 and any(mac) and "." in i]  # MAC zerado = entrada incompleta
     d["tuneis"] = [{"peer": _texto(peer), "nome": _texto(t["sa_nome"].get(i))} for i, peer in t["sa_peer"].items()]
-    ficha = {k: _texto(await get(ip, community, OIDS[k])) or None for k in _FICHA}
+    try:  # a ficha é extra: timeout nela não pode marcar o SNMP como fora nem perder a amostra
+        ficha = {k: _texto(await get(ip, community, OIDS[k])) or None for k in _FICHA}
+    except snmp.SnmpErro:
+        ficha = {"modelo": None, "firmware": None}
     # sem modelo nem firmware a MIB não é da SonicWall: sem ficha
     d["ficha"] = {"fabricante": "SonicWall", **ficha} if ficha["modelo"] or ficha["firmware"] else None
     return d

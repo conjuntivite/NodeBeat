@@ -262,3 +262,21 @@ async def test_ficha_falha_no_sysdescr_nao_derruba(db, r):
     await ciclos(db, r, AlertEngine(), [0], ping=ping_ok, ler_portas=ler, ler_descr=descr)
     st = (await history.load_eq_states(r))[id]
     assert st["status"] == "no_ar" and st.get("ficha") is None
+
+
+async def test_sysdescr_que_falha_so_tenta_de_novo_no_dia_seguinte(db, r):
+    id = await manual_sede(db)
+    tentativas = []
+
+    async def ler(ip, community):
+        return {"0/1": {"up": True, "velocidade": 1000}}
+
+    async def descr(ip, community):
+        tentativas.append(1)
+        raise snmp.SnmpErro("timeout")
+
+    await ciclos(db, r, AlertEngine(), [0, 30, 60], ping=ping_ok, ler_portas=ler, ler_descr=descr)
+    assert len(tentativas) == 1
+    await history.save_eq_state(r, id, {**(await history.load_eq_states(r))[id], "ficha_em": "lixo"})
+    await ciclos(db, r, AlertEngine(), [90], ping=ping_ok, ler_portas=ler, ler_descr=descr)
+    assert len(tentativas) == 2  # ficha_em inválido conta como vencido

@@ -392,8 +392,10 @@ def _voltou_ha_pouco(estado: dict, now: datetime) -> bool:
 
 
 def _ficha_vencida(ant: dict, now: datetime) -> bool:
-    em = ant.get("ficha_em")
-    return not em or now - datetime.fromisoformat(em) >= firmware.INTERVALO
+    try:
+        return now - datetime.fromisoformat(ant.get("ficha_em")) >= firmware.INTERVALO
+    except (TypeError, ValueError):  # ausente ou inválido
+        return True
 
 
 async def _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas, ler_descr) -> None:
@@ -414,12 +416,18 @@ async def _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas, ler_
         try:
             community = crypto.decrypt(cifrada or "", settings.secret_key)
             lidas = await ler_portas(ip, community)
-            if _ficha_vencida(ant, now):  # sysDescr só muda com troca de firmware: 1x por dia basta
-                ficha, ficha_em = firmware.ficha_descr(await ler_descr(ip, community)), now.isoformat()
         except (ValueError, snmp.SnmpErro):
             pass
         except Exception as e:
             log.warning("equipamento %s: portas: %s", eq["id"], type(e).__name__)
+        if lidas is not None and _ficha_vencida(ant, now):
+            # sysDescr só muda com troca de firmware: 1x por dia, e falha também espera o dia seguinte
+            # (relido a cada ciclo, o timeout somaria no teto do switch)
+            ficha_em = now.isoformat()
+            try:
+                ficha = firmware.ficha_descr(await ler_descr(ip, community))
+            except Exception as e:
+                log.warning("equipamento %s: sysDescr: %s", eq["id"], type(e).__name__)
         if lidas is None:
             status, detalhe = "erro_acesso", SEM_SNMP_EQ
         else:

@@ -52,6 +52,17 @@ async def test_ler_monta_dict():
                           "firmware": "SonicOS 7.3.4-7015-R10257", "rom": "7.0.0.9", "nome": "Inviolavel Chapeco"}
 
 
+async def test_timeout_na_ficha_nao_derruba_a_saude():
+    get, walk = falsos()
+
+    async def get_lento(ip, community, oid, timeout=2.0):
+        if oid in {O[k] for k in ("modelo", "serie", "firmware", "rom", "nome")}:
+            raise snmp.SnmpErro("timeout")
+        return await get(ip, community, oid)
+    d = await fw_snmp.ler("192.168.88.1", "seg", get=get_lento, walk=walk)
+    assert d["cpu"] == 35 and d["ficha"] is None
+
+
 async def test_ler_sem_mib_sonicwall_fica_sem_ficha():
     get, walk = falsos(sem={O[k] for k in ("modelo", "serie", "firmware", "rom", "nome")})
     d = await fw_snmp.ler("192.168.88.1", "seg", get=get, walk=walk)

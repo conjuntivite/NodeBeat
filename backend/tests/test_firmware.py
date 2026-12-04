@@ -83,3 +83,20 @@ async def test_atualizar_ultimas_feed_fora_nao_levanta():
     async with httpx.AsyncClient(transport=httpx.MockTransport(erro)) as c:
         await fwm.atualizar_ultimas(r, c, datetime(2026, 12, 3, tzinfo=UTC))
     assert set(await fwm.ultimas(r)) <= {"lido_em"}  # nenhuma versão: sem selo; tenta de novo amanhã
+
+
+async def test_redis_corrompido_nao_quebra_e_se_corrige():
+    r = fakeredis.FakeAsyncRedis(decode_responses=True)
+    for ruim in ("{nao json", "[1, 2]", "7", json.dumps({"7": 7, "lido_em": "ontem"})):
+        await r.set(fwm.CHAVE, ruim)
+        ult = await fwm.ultimas(r)
+        assert isinstance(ult, dict)
+        assert fwm.atualizacao_routeros("7.24.2", ult) is None
+    c = _cliente({"/routeros/NEWESTa7.stable": httpx.Response(200, text="7.25.2 1")})
+    await fwm.atualizar_ultimas(r, c, datetime(2026, 12, 3, tzinfo=UTC))  # lido_em inválido = vencido
+    assert (await fwm.ultimas(r))["7"] == "7.25.2"
+
+
+def test_versao_so_aceita_texto():
+    assert fwm.versao(7) is None
+    assert fwm.versao(["7.1"]) is None

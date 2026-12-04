@@ -28,6 +28,15 @@ Pedidos 11 e 15 da lista de 03/12 (`docs/2026-12-03-lista-melhorias-original.md`
 4. **Queda no meio:** o que foi criado fica marcado pelo comentário, e Remover rede limpa tudo que tiver o comentário. O histórico registra a ação e quem fez.
 5. **Remover rede** apaga, nesta ordem: policies IPsec, regras de filtro, servidor DHCP, rede DHCP, pool, endereço, VLAN. Só o que tem o comentário `nodebeat-rede:<nome>`.
 
+## Ajustes depois da revisão (04/12)
+
+- **Porta livre** exclui também: escrava de bond ou switch, interface com cliente DHCP (WAN) e membro da lista WAN.
+- **Caminho da sede:** só copia policy estática `encrypt`, com peer, cujo destino está nas redes da sede cadastradas. Usa `level=unique`, não copia `sa-*` e nasce **desligada**. O usuário liga em "Ligar acesso da sede" depois do passo no SonicWall.
+- **Exceção de NAT:** se a MK tem um `srcnat accept` das redes locais para a sede, ganha uma igual para a rede nova, antes dela.
+- **Bloqueio na forward:** o `place-before` pula a regra dinâmica do fasttrack.
+- **Remover rede:** apaga só o que tem a etiqueta. Uma rede que ficou pela metade aparece na lista para ser removida.
+- **Sobreposição:** só colide com redes **de túnel** de outras MKs e com a sede. Rede só local de outra MK não colide.
+
 ## Fora deste lote
 
 - Configurar o lado do SonicWall: falta usuário de API com escrita. Depois dá para ao menos **conferir** pela API (só leitura), que já lê as VPNs site-to-site.

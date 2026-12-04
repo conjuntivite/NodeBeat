@@ -1278,8 +1278,17 @@ def create_app(db, r, settings) -> FastAPI:
     async def obter_eq(id: str) -> dict:
         eq = await _eq(id)
         estado = (await history.load_eq_states(r)).get(id)
+        unifi_ = await _unifi_eq(id, estado)
+        sis = (unifi_ or {}).get("sistema") or {}
+        ficha = ({"fabricante": "Ubiquiti", "modelo": sis.get("modelo"), "firmware": sis.get("firmware"),
+                  "atualizacao": bool(sis.get("atualizacao"))} if sis.get("modelo") or sis.get("firmware")
+                 else (estado or {}).get("ficha"))
+        if ficha and "atualizacao" not in ficha:
+            ficha = {**ficha, "atualizacao": False}  # SNMP não sabe de versão nova
+        if ficha and not any(ficha.get(k) for k in ("fabricante", "modelo", "firmware")):
+            ficha = None
         return await _linha(eq, estado, await _mks_por_id()) | {"uplinks": (estado or {}).get("uplinks") or {},
-                                                               "unifi": await _unifi_eq(id, estado)}
+                                                               "unifi": unifi_, "ficha": ficha}
 
     @mks.put("/equipamentos/{id}", status_code=204)
     async def editar_eq(id: str, body: EquipamentoPut) -> Response:
@@ -1337,7 +1346,8 @@ def create_app(db, r, settings) -> FastAPI:
                 "alertas_abertos": await store.contar_alertas_abertos(db, fw["id"]),
                 "api_usuario": fw.get("api_usuario") or None, "api": await r.get(f"fw:api:{fw['id']}"),
                 "api_porta": fw.get("api_porta") or 443,
-                "versao": fw.get("versao"), "licencas": fw.get("licencas") or []}
+                "versao": fw.get("versao"), "licencas": fw.get("licencas") or [],
+                "ficha": json.loads(f) if (f := await r.get(f"fw:ficha:{fw['id']}")) else None}
 
     @mks.get("/firewalls")
     async def listar_fws() -> list[dict]:

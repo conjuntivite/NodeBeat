@@ -391,12 +391,18 @@ def _voltou_ha_pouco(estado: dict, now: datetime) -> bool:
     return estado.get("status") == "no_ar" and (now - desde).total_seconds() < CARENCIA_RETORNO_S
 
 
-async def _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas) -> None:
+def _ficha_vencida(ant: dict, now: datetime) -> bool:
+    em = ant.get("ficha_em")
+    return not em or now - datetime.fromisoformat(em) >= firmware.INTERVALO
+
+
+async def _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas, ler_descr) -> None:
     # a community é segredo: nunca no log, no erro ou em texto puro no banco
     antes, mks, mk_estados, ips, sws, por_ip = ctx
     ant = antes.get(eq["id"]) or {}
     ip, local = eq["ip"], eq["local"]
     portas = ant.get("portas", {})
+    ficha, ficha_em = ant.get("ficha"), ant.get("ficha_em")
     ups = ant.get("uplinks", {})
     caidos: dict[str, str] = {}
     observar = True
@@ -406,7 +412,10 @@ async def _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas) -> N
                    else sws.get(local, {}).get(ip, {}).get("community_cifrada"))
         lidas = None
         try:
-            lidas = await ler_portas(ip, crypto.decrypt(cifrada or "", settings.secret_key))
+            community = crypto.decrypt(cifrada or "", settings.secret_key)
+            lidas = await ler_portas(ip, community)
+            if _ficha_vencida(ant, now):  # sysDescr só muda com troca de firmware: 1x por dia basta
+                ficha, ficha_em = firmware.ficha_descr(await ler_descr(ip, community)), now.isoformat()
         except (ValueError, snmp.SnmpErro):
             pass
         except Exception as e:
@@ -444,11 +453,12 @@ async def _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas) -> N
     mesmo = ant and (ant.get("status") == status or (ant.get("status") != "no_ar" and status != "no_ar"))
     await history.save_eq_state(r, eq["id"], {
         "status": status, "detalhe": detalhe, "desde": ant["desde"] if mesmo else now.isoformat(),
-        "falhas": falhas, "portas": portas, "uplinks": ups, "atualizado_em": now.isoformat()})
+        "falhas": falhas, "portas": portas, "uplinks": ups, "atualizado_em": now.isoformat(),
+        "ficha": ficha, "ficha_em": ficha_em})
 
 
 async def run_equipamentos(db, r, engine: AlertEngine, settings: Settings, now: datetime, *,
-                           ping=probes.ping, ler_portas=switches.ler_portas) -> None:
+                           ping=probes.ping, ler_portas=switches.ler_portas, ler_descr=switches.ler_descr) -> None:
     """Pinga e lê as portas de cada switch cadastrado; alerta pelo motor; nunca levanta."""
     try:
         todos = await store.listar_equipamentos(db)
@@ -470,7 +480,7 @@ async def run_equipamentos(db, r, engine: AlertEngine, settings: Settings, now: 
             async with sem:
                 try:
                     async with asyncio.timeout(TIMEOUT_EQ_S):  # estourou: fica para a próxima rodada
-                        await _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas)
+                        await _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas, ler_descr)
                 except Exception as e:
                     log.warning("equipamento %s: %s", eq.get("id"), type(e).__name__)
 
@@ -612,6 +622,8 @@ async def _snmp_de_um_fw(db, r, settings: Settings, fw: dict, now: datetime, ler
         await r.set(f"fw:snmp:{fw_id}", "0")
         return
     await r.set(f"fw:snmp:{fw_id}", "1")
+    if d.get("ficha"):
+        await r.set(f"fw:ficha:{fw_id}", json.dumps(d["ficha"]))
     await db.fw_amostras.insert_one({"fw_id": fw_id, "em": now, **{k: d.get(k) for k in (
         "cpu", "ram", "conexoes", "conexoes_max", "interfaces")}})
     bruto = await r.get(f"fw:tuneis:{fw_id}")

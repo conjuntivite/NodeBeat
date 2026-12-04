@@ -108,3 +108,18 @@ async def test_descoberto_fica_sem_provedor(client, db, monkeypatch):
     monkeypatch.setattr(geoip, "provedor", {"8.8.4.4": "EXEMPLO NET"}.get)
     id = await store.upsert_descoberto(db, "switch", await criar(client), "10.0.0.9", "achado")
     assert (await client.get(f"/api/equipamentos/{id}")).json()["provedor"] is None
+
+
+async def test_ficha_do_switch_pelo_snmp_ou_pelo_unifi(client, r):
+    from nodebeat import history
+    id = await _novo(client)
+    assert (await client.get(f"/api/equipamentos/{id}")).json()["ficha"] is None
+    await history.save_eq_state(r, id, {"status": "no_ar", "ficha": {
+        "fabricante": "Dell", "modelo": "N1148T-ON", "firmware": "6.4.2.8"}})
+    f = (await client.get(f"/api/equipamentos/{id}")).json()["ficha"]
+    assert f == {"fabricante": "Dell", "modelo": "N1148T-ON", "firmware": "6.4.2.8", "atualizacao": False}
+    # UniFi: o controlador manda (modelo, firmware e o "upgradable")
+    await r.set(f"unifi:eq:{id}", json.dumps({"lido_em": "2026-12-03T10:00:00+00:00", "portas": {}, "sistema": {
+        "modelo": "US48PRO", "firmware": "7.6.11.17272", "atualizacao": True}}))
+    f = (await client.get(f"/api/equipamentos/{id}")).json()["ficha"]
+    assert f == {"fabricante": "Ubiquiti", "modelo": "US48PRO", "firmware": "7.6.11.17272", "atualizacao": True}

@@ -17,7 +17,11 @@ OIDS = {
     "sa_peer": f"{_SONIC}.2.1.1.1.2", "sa_nome": f"{_SONIC}.2.1.1.1.14",
     # a mesma ARP dos aparelhos (lida a cada 10 min); aqui a cada leitura de saúde, para pegar IP alternando de MAC
     "arp_mac": OID_ARP,
+    # ficha (MIB SonicWall snwlSys*; conferido no TZ 370 com SonicOS 7.3.4) e o sysName
+    "modelo": "1.3.6.1.4.1.8741.2.1.1.1.0", "serie": "1.3.6.1.4.1.8741.2.1.1.2.0",
+    "firmware": "1.3.6.1.4.1.8741.2.1.1.3.0", "rom": "1.3.6.1.4.1.8741.2.1.1.4.0", "nome": "1.3.6.1.2.1.1.5.0",
 }
+_FICHA = ("modelo", "serie", "firmware", "rom", "nome")
 
 
 def _texto(v) -> str | None:
@@ -40,6 +44,9 @@ async def ler(ip: str, community: str, get=snmp.get, walk=snmp.walk) -> dict:
                 for i, mac in t["arp_mac"].items()
                 if isinstance(mac, bytes) and len(mac) == 6 and any(mac) and "." in i]  # MAC zerado = entrada incompleta
     d["tuneis"] = [{"peer": _texto(peer), "nome": _texto(t["sa_nome"].get(i))} for i, peer in t["sa_peer"].items()]
+    ficha = {k: _texto(await get(ip, community, OIDS[k])) or None for k in _FICHA}
+    # sem modelo nem firmware a MIB não é da SonicWall: sem ficha
+    d["ficha"] = {"fabricante": "SonicWall", **ficha} if ficha["modelo"] or ficha["firmware"] else None
     return d
 
 

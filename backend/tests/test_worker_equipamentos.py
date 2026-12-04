@@ -24,7 +24,12 @@ async def fila(r):
     return [json.loads(x) for x in await r.lrange(QUEUE, 0, -1)]
 
 
+async def sem_descr(ip, community):
+    return None
+
+
 async def ciclos(db, r, eng, secs, **kw):
+    kw.setdefault("ler_descr", sem_descr)
     for s in secs:
         await run_equipamentos(db, r, eng, SET, T0 + timedelta(seconds=s), **kw)
 
@@ -146,7 +151,7 @@ async def _ciclos_estado_pai_fixo(db, r, pai_id, status_pai, filho, secs):
 
     eng = AlertEngine()
     for s in secs:
-        await run_equipamentos(db, r, eng, SET, T0 + timedelta(seconds=s), ping=ping, ler_portas=ler)
+        await run_equipamentos(db, r, eng, SET, T0 + timedelta(seconds=s), ping=ping, ler_portas=ler, ler_descr=sem_descr)
         await history.save_eq_state(r, pai_id, {"status": status_pai, "desde": T0.isoformat()})
 
 
@@ -175,7 +180,7 @@ async def test_limpeza_usa_todos_os_tipos(db, r):
     outro = await store.inserir_equipamento(db, {"tipo": "camera", "nome": "C", "ip": "1.1.1.1",
                                                  "local": "sede", "origem": "manual"})
     await history.save_eq_state(r, outro, {"status": "no_ar"})
-    await run_equipamentos(db, r, AlertEngine(), SET, T0, ping=ping_no)
+    await run_equipamentos(db, r, AlertEngine(), SET, T0, ping=ping_no, ler_descr=sem_descr)
     assert outro in await history.load_eq_states(r)
 
 
@@ -211,7 +216,7 @@ async def test_switch_lento_nao_segura_os_outros(db, r, monkeypatch):
             await asyncio.sleep(10)
         return {}
 
-    await asyncio.wait_for(run_equipamentos(db, r, AlertEngine(), SET, T0, ping=ping_ok, ler_portas=ler), 2)
+    await asyncio.wait_for(run_equipamentos(db, r, AlertEngine(), SET, T0, ping=ping_ok, ler_portas=ler, ler_descr=sem_descr), 2)
     st = await history.load_eq_states(r)
     assert st[rapido]["status"] == "no_ar" and lento not in st
 
@@ -224,3 +229,36 @@ async def test_sincronizar_nao_duplica_equipamento_manual(db, r):
     await store.salvar_switch(db, mk_id, SW, {"gerenciavel": True, "descr": "Switch X"})
     await sincronizar_descobertos(db, r, AlertEngine())
     assert [(e["nome"], e["origem"]) for e in await store.listar_equipamentos(db)] == [("Meu", "manual")]
+
+
+async def test_ficha_pelo_sysdescr_lida_1x_por_dia(db, r):
+    id = await manual_sede(db)
+    lidas = []
+
+    async def ler(ip, community):
+        return {"0/1": {"up": True, "velocidade": 1000}}
+
+    async def descr(ip, community):
+        lidas.append(ip)
+        return "Dell EMC Networking N1148T-ON, 6.4.2.8, Linux 3.6.5"
+
+    await ciclos(db, r, AlertEngine(), [0, 30], ping=ping_ok, ler_portas=ler, ler_descr=descr)
+    st = (await history.load_eq_states(r))[id]
+    assert st["ficha"] == {"fabricante": "Dell", "modelo": "N1148T-ON", "firmware": "6.4.2.8"}
+    assert lidas == ["192.168.0.2"]  # a 2ª rodada não relê
+    await ciclos(db, r, AlertEngine(), [86400 + 60], ping=ping_ok, ler_portas=ler, ler_descr=descr)
+    assert len(lidas) == 2
+
+
+async def test_ficha_falha_no_sysdescr_nao_derruba(db, r):
+    id = await manual_sede(db)
+
+    async def ler(ip, community):
+        return {"0/1": {"up": True, "velocidade": 1000}}
+
+    async def descr(ip, community):
+        raise snmp.SnmpErro("timeout")
+
+    await ciclos(db, r, AlertEngine(), [0], ping=ping_ok, ler_portas=ler, ler_descr=descr)
+    st = (await history.load_eq_states(r))[id]
+    assert st["status"] == "no_ar" and st.get("ficha") is None

@@ -102,6 +102,11 @@ def _portas(base_ifindex: list, ifnames: list, oper: list, vel: list | None = No
     return portas
 
 
+async def ler_descr(ip: str, community: str, *, get=snmp.get) -> str | None:
+    """sysDescr (a ficha sai dele); SnmpErro propaga."""
+    return _texto(await get(ip, community, SYS_DESCR)) or None
+
+
 async def ler_portas(ip: str, community: str, *, walk=snmp.walk) -> dict[str, dict]:
     """Leitura leve: {porta: {"up", "velocidade"}}. SnmpErro propaga."""
     return _portas(await walk(ip, community, BASE_IFINDEX), await walk(ip, community, IFNAME),

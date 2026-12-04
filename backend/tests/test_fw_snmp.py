@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 
 import fakeredis
@@ -15,7 +16,9 @@ O = fw_snmp.OIDS
 
 
 def falsos(sem=(), tuneis=("198.51.100.7", "198.51.100.8")):
-    escalares = {O["cpu"]: 35, O["ram"]: 60, O["conexoes"]: 1200, O["conexoes_max"]: 500000}
+    escalares = {O["cpu"]: 35, O["ram"]: 60, O["conexoes"]: 1200, O["conexoes_max"]: 500000,
+                 O["modelo"]: b"TZ 370", O["serie"]: b"2CB8EDAB4BE0", O["firmware"]: b"SonicOS 7.3.4-7015-R10257",
+                 O["rom"]: b"7.0.0.9", O["nome"]: b"Inviolavel Chapeco"}
     tabelas = {
         O["if_nome"]: [(f"{O['if_nome']}.1", b"X0"), (f"{O['if_nome']}.2", b"X1")],
         O["if_status"]: [(f"{O['if_status']}.1", 1), (f"{O['if_status']}.2", 2)],
@@ -29,7 +32,7 @@ def falsos(sem=(), tuneis=("198.51.100.7", "198.51.100.8")):
     }
 
     async def get(ip, community, oid, timeout=2.0):
-        return None if oid in sem else escalares[oid]
+        return None if oid in sem else escalares.get(oid)
 
     async def walk(ip, community, oid, timeout=2.0):
         return [] if oid in sem else tabelas[oid]
@@ -45,6 +48,14 @@ async def test_ler_monta_dict():
     assert d["tuneis"] == [{"peer": "198.51.100.7", "nome": None}, {"peer": "198.51.100.8", "nome": None}]
     assert d["arp"] == [{"ip": "192.168.1.5", "mac": "00:e0:4c:c1:0a:32", "if": "1"},
                         {"ip": "10.0.0.9", "mac": "e0:ca:3c:f2:da:a7", "if": "3"}]
+    assert d["ficha"] == {"fabricante": "SonicWall", "modelo": "TZ 370", "serie": "2CB8EDAB4BE0",
+                          "firmware": "SonicOS 7.3.4-7015-R10257", "rom": "7.0.0.9", "nome": "Inviolavel Chapeco"}
+
+
+async def test_ler_sem_mib_sonicwall_fica_sem_ficha():
+    get, walk = falsos(sem={O[k] for k in ("modelo", "serie", "firmware", "rom", "nome")})
+    d = await fw_snmp.ler("192.168.88.1", "seg", get=get, walk=walk)
+    assert d["cpu"] == 35 and d["ficha"] is None
 
 
 A, B = "00:00:00:00:00:0a", "00:00:00:00:00:0b"
@@ -151,6 +162,20 @@ async def test_run_fw_snmp_grava_amostra_e_tunel(db):
     await run_fw_snmp(db, r, SET, agora + timedelta(minutes=1), ler=ler)
     assert await db.fw_amostras.count_documents({"fw_id": fw}) == 2
     assert await db.alertas_fw.count_documents({"tipo": "tunel_caiu", "ip_externo": "198.51.100.7"}) == 1
+    assert await r.get(f"fw:ficha:{fw}") is None  # leitura sem ficha não grava
+
+
+async def test_run_fw_snmp_grava_a_ficha(db):
+    from nodebeat.worker import run_fw_snmp
+    r = fakeredis.FakeAsyncRedis(decode_responses=True)
+    fw = await store.inserir_firewall(db, {"nome": "fw", "ip": "192.168.88.1",
+                                           "community_cifrada": crypto.encrypt("seg", KEY)})
+    ficha = {"fabricante": "SonicWall", "modelo": "TZ 370"}
+
+    async def ler(ip, community):
+        return {"cpu": 1, "interfaces": [], "tuneis": [], "ficha": ficha}
+    await run_fw_snmp(db, r, SET, AGORA, ler=ler)
+    assert json.loads(await r.get(f"fw:ficha:{fw}")) == ficha
 
 
 async def test_run_fw_snmp_conflito_de_ip(db):

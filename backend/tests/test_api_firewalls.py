@@ -315,3 +315,10 @@ async def test_exportar_bloqueados_fw(client, db):
 
 async def test_exportar_bloqueados_fw_exige_login(anon):
     assert (await anon.get(f"/api/firewalls/{OUTRO}/bloqueados.csv")).status_code == 401
+
+
+async def test_lista_traz_a_ficha_do_snmp(client, r):
+    id = await _novo(client)
+    assert (await client.get("/api/firewalls")).json()[0]["ficha"] is None
+    await r.set(f"fw:ficha:{id}", json.dumps({"fabricante": "SonicWall", "modelo": "TZ 370"}))
+    assert (await client.get("/api/firewalls")).json()[0]["ficha"] == {"fabricante": "SonicWall", "modelo": "TZ 370"}

@@ -8,11 +8,12 @@ import 'common.dart';
 typedef ItemFicha = ({String rotulo, String? valor, String? selo});
 
 /// Ficha do equipamento (modelo, firmware…). Item sem valor não aparece; sem nenhum, nada aparece.
-/// [emLinha]: rótulo em cima e valor embaixo, lado a lado (cards largos); senão uma linha por item (ficha da MK).
+/// [emLinha]: rótulo em cima e valor embaixo, lado a lado (cards largos); senão uma linha por item (ficha da MK),
+/// com os avisos de atualização juntos no fim (valores alinhados). [recolhida]: só os avisos.
 class FichaEquipamento extends StatelessWidget {
-  const FichaEquipamento({super.key, required this.itens, this.emLinha = false});
+  const FichaEquipamento({super.key, required this.itens, this.emLinha = false, this.recolhida = false});
   final List<ItemFicha> itens;
-  final bool emLinha;
+  final bool emLinha, recolhida;
 
   @override
   Widget build(BuildContext context) {
@@ -38,14 +39,23 @@ class FichaEquipamento extends StatelessWidget {
           ]),
       ]);
     }
+    final avisos = [for (final i in vis) if (i.selo != null) '${i.rotulo}: ${i.selo}'];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      for (final i in vis)
+      if (!recolhida)
+        for (final i in vis)
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: t.space1),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Text(i.rotulo, style: rotulo)),
+              Flexible(
+                  flex: 2,
+                  child: Align(alignment: Alignment.centerRight, child: SelectableText(i.valor!.trim(), style: nums))),
+            ]),
+          ),
+      if (avisos.isNotEmpty)
         Padding(
-          padding: EdgeInsets.symmetric(vertical: t.space1),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: Text(i.rotulo, style: rotulo)),
-            Flexible(flex: 2, child: Align(alignment: Alignment.centerRight, child: valor(i))),
-          ]),
+          padding: EdgeInsets.only(top: t.space2),
+          child: Wrap(spacing: t.space2, runSpacing: t.space2, children: [for (final a in avisos) Selo(a, t.info)]),
         ),
     ]);
   }

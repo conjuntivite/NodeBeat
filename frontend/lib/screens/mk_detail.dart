@@ -33,6 +33,7 @@ class MkDetailScreen extends StatefulWidget {
 }
 
 class _MkDetailScreenState extends State<MkDetailScreen> {
+  bool _fichaAberta = true;
   MkDetail? _mk;
   List<HistEvent> _hist = const [];
   List<String> _ipsSede = const []; // atalhos do diálogo de trocar peer; falha vira lista vazia
@@ -338,9 +339,16 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
         metric('Usuário', mk.usuario),
         if (fichaMk(mk.ficha).any((i) => i.valor != null)) ...[
           SizedBox(height: t.space4),
-          eyebrow('Equipamento', cor: t.fgSecondary),
-          SizedBox(height: t.space1),
-          FichaEquipamento(itens: fichaMk(mk.ficha)),
+          Row(children: [
+            Expanded(child: eyebrow('Equipamento', cor: t.fgSecondary)),
+            IconButton(
+              tooltip: _fichaAberta ? 'Recolher equipamento' : 'Mostrar equipamento',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(_fichaAberta ? Icons.arrow_drop_down : Icons.arrow_right, size: 24, color: t.fgSecondary),
+              onPressed: () => setState(() => _fichaAberta = !_fichaAberta),
+            ),
+          ]),
+          FichaEquipamento(itens: fichaMk(mk.ficha), recolhida: !_fichaAberta),
         ],
         SizedBox(height: t.space4),
         // ações empilhadas na largura da ficha; remover por último, em vermelho

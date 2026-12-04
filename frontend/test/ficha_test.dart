@@ -13,9 +13,27 @@ void main() {
       'firmware': '7.24.2', 'firmware_novo': true,
     }))));
     expect(find.text('RB4011iGS+'), findsOneWidget);
-    expect(find.text('atualização disponível · 7.25.2'), findsOneWidget);
-    expect(find.text('atualização disponível'), findsOneWidget);
+    expect(find.text('RouterOS: atualização disponível · 7.25.2'), findsOneWidget);
+    expect(find.text('Firmware: atualização disponível'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('MK: avisos de atualização ficam no fim, abaixo de todos os itens', (t) async {
+    await t.pumpWidget(_app(FichaEquipamento(itens: fichaMk({
+      'modelo': 'RB4011iGS+', 'serie': 'HF1', 'routeros': '7.24.2', 'atualizacao': '7.25.2', 'firmware': '7.24.2',
+    }))));
+    final serie = t.getBottomLeft(find.text('HF1')).dy;
+    expect(t.getTopLeft(find.text('RouterOS: atualização disponível · 7.25.2')).dy, greaterThan(serie));
+    // valores alinhados: o 7.24.2 do RouterOS termina na mesma borda que o modelo
+    expect(t.getTopRight(find.text('7.24.2').first).dx, t.getTopRight(find.text('RB4011iGS+')).dx);
+  });
+
+  testWidgets('recolhida: só os avisos de atualização', (t) async {
+    await t.pumpWidget(_app(FichaEquipamento(recolhida: true, itens: fichaMk({
+      'modelo': 'RB4011iGS+', 'routeros': '7.24.2', 'atualizacao': '7.25.2',
+    }))));
+    expect(find.text('RB4011iGS+'), findsNothing);
+    expect(find.text('RouterOS: atualização disponível · 7.25.2'), findsOneWidget);
   });
 
   testWidgets('sem atualização: nenhum selo; item vazio some', (t) async {

@@ -200,7 +200,22 @@ void main() {
     await _show(t, alertas: []);
     expect(find.text('EQUIPAMENTO'), findsOneWidget);
     expect(find.text('RB4011iGS+'), findsOneWidget);
-    expect(find.text('atualização disponível · 7.25.2'), findsOneWidget);
-    expect(find.text('atualização disponível'), findsNothing); // firmware em dia
+    expect(find.text('RouterOS: atualização disponível · 7.25.2'), findsOneWidget);
+    expect(find.textContaining('Firmware:'), findsNothing); // firmware em dia
+  });
+
+  testWidgets('triângulo recolhe a ficha e sobe os botões; o aviso de atualização continua', (t) async {
+    await _show(t, alertas: []);
+    final antes = t.getTopLeft(find.text('Editar')).dy;
+    await t.tap(find.byTooltip('Recolher equipamento'));
+    await t.pump();
+    expect(find.text('RB4011iGS+'), findsNothing);
+    expect(find.text('RouterOS: atualização disponível · 7.25.2'), findsOneWidget);
+    expect(t.getTopLeft(find.text('Editar')).dy, lessThan(antes));
+    await t.tap(find.byTooltip('Mostrar equipamento'));
+    await t.pump();
+    expect(find.text('RB4011iGS+'), findsOneWidget);
+    expect(t.getTopLeft(find.text('Editar')).dy, antes);
+    await t.pumpWidget(const SizedBox());
   });
 }

@@ -8,6 +8,7 @@ import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
+import '../widgets/ficha.dart';
 import '../widgets/shell.dart';
 import '../widgets/heartbeat.dart';
 import '../widgets/eventos.dart';
@@ -336,6 +337,12 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
         if (!mk.interna) metric('IP público', mk.ipPublico, copiavel: true),
         if (mk.provedor != null) metric('Provedor', mk.provedor!),
         metric('Usuário', mk.usuario),
+        if (fichaMk(mk.ficha).any((i) => i.valor != null)) ...[
+          SizedBox(height: t.space4),
+          eyebrow('Equipamento', cor: t.fgSecondary),
+          SizedBox(height: t.space1),
+          FichaEquipamento(itens: fichaMk(mk.ficha)),
+        ],
         SizedBox(height: t.space4),
         // ações empilhadas na largura da ficha; remover por último, em vermelho
         for (final b in [

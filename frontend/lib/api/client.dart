@@ -108,8 +108,10 @@ class Equipamento {
         portasUp = j['portas_up'] ?? 0,
         uplinks = Map<String, dynamic>.from(j['uplinks'] ?? (j['estado'] as Map?)?['uplinks'] ?? {}),
         portas = portasVista((j['estado'] as Map?)?['portas'], j['uplinks'] ?? (j['estado'] as Map?)?['uplinks'] ?? const {}),
-        unifi = j['unifi'] is Map ? UnifiSwitch.fromJson(Map<String, dynamic>.from(j['unifi'])) : null;
+        unifi = j['unifi'] is Map ? UnifiSwitch.fromJson(Map<String, dynamic>.from(j['unifi'])) : null,
+        ficha = j['ficha'] is Map ? Map<String, dynamic>.from(j['ficha']) : null;
   final String id, tipo, nome, ip;
+  final Map<String, dynamic>? ficha; // fabricante, modelo, firmware, atualizacao
   final UnifiSwitch? unifi;
   /// Provedor do local (MK ou sede); só nos cadastrados à mão.
   final String? local, localNome, origem, provedor;
@@ -131,8 +133,10 @@ class Firewall {
         apiPorta = j['api_porta'] ?? 443,
         api = j['api'],
         versao = j['versao'],
-        licencas = [for (final l in j['licencas'] ?? const []) (servico: '${l['servico']}', venceEm: l['vence_em'] as String?)];
+        licencas = [for (final l in j['licencas'] ?? const []) (servico: '${l['servico']}', venceEm: l['vence_em'] as String?)],
+        ficha = j['ficha'] is Map ? Map<String, dynamic>.from(j['ficha']) : null;
   final String id, nome, ip;
+  final Map<String, dynamic>? ficha; // SNMP: fabricante, modelo, firmware, rom, serie, nome
   final String? ultimoEvento, apiUsuario, versao;
   final int apiPorta; // HTTPS da gerência do SonicWall (a sede usa 10075)
 
@@ -351,8 +355,10 @@ class MkDetail {
         temRw = j['tem_rw'] == true,
         provedor = j['provedor'],
         provedorManual = j['provedor_manual'] ?? '',
-        estado = j['estado'] == null ? null : MkEstado.fromJson(j['estado']);
+        estado = j['estado'] == null ? null : MkEstado.fromJson(j['estado']),
+        ficha = j['ficha'] is Map ? Map<String, dynamic>.from(j['ficha']) : null;
   final String id, nome, ipTunel, ipPublico, usuario, provedorManual;
+  final Map<String, dynamic>? ficha; // modelo, serie, routeros, atualizacao, firmware, firmware_novo
   final String? provedor;
   final bool semIpsec, interna, temRw;
   final List<String> interfacesVigiadas;

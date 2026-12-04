@@ -34,6 +34,8 @@ Future<void> _show(WidgetTester t,
         return _json({
           'id': 'x', 'nome': 'cliente-v7', 'ip_tunel': '10.0.0.2', 'ip_publico': ipPublico, 'usuario': 'monitor',
           'interfaces_vigiadas': ['ether1'], 'cert_sha256': null,
+          'ficha': {'modelo': 'RB4011iGS+', 'serie': 'HF1', 'routeros': '7.14', 'atualizacao': '7.25.2',
+            'firmware': '7.14', 'firmware_novo': false},
           'estado': {'status': _estado, 'detalhe': null, 'desde': '2026-01-01T10:00:00-03:00', 'cpu': 92, 'mem': 40,
             'uptime': '1d', 'ifaces': {'ether1': false}, 'versao': '7.14', 'atualizado_em': null, 'portas': ?portas},
         });
@@ -82,7 +84,7 @@ void main() {
     t.view.physicalSize = const Size(1600, 1400);
     await t.pump();
     expect(t.getTopLeft(find.text('Editar')).dx, lessThan(t.getTopLeft(find.text('CPU')).dx));
-    expect(t.getTopLeft(find.text('Editar')).dy, lessThan(t.getTopLeft(find.text('Mapa de rede')).dy));
+    expect(t.getTopLeft(find.text('Editar')).dx, lessThan(t.getTopLeft(find.text('Mapa de rede')).dx)); // ficha na coluna da esquerda
     await t.pumpWidget(const SizedBox());
   });
 
@@ -192,5 +194,13 @@ void main() {
     await t.pump();
     expect(find.textContaining('VPN caiu'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('ficha lateral mostra o equipamento e o selo do RouterOS', (t) async {
+    await _show(t, alertas: []);
+    expect(find.text('EQUIPAMENTO'), findsOneWidget);
+    expect(find.text('RB4011iGS+'), findsOneWidget);
+    expect(find.text('atualização disponível · 7.25.2'), findsOneWidget);
+    expect(find.text('atualização disponível'), findsNothing); // firmware em dia
   });
 }

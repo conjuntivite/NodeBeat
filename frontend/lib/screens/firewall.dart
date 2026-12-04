@@ -6,6 +6,7 @@ import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import '../widgets/common.dart';
+import '../widgets/ficha.dart';
 import '../widgets/ataques_tv.dart' show rotuloVia, viasSonicwall;
 import '../widgets/graficos.dart';
 import '../widgets/grade.dart';
@@ -238,8 +239,7 @@ class _Status extends StatelessWidget {
         : mudo
             ? 'sem eventos há $rel'
             : 'recebendo · último há $rel';
-    return TradeCard(
-      child: Wrap(
+    final cabecalho = Wrap(
         spacing: t.space3,
         runSpacing: t.space2,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -257,7 +257,12 @@ class _Status extends StatelessWidget {
             periodos: periodosBloqueio,
           ),
         ],
-      ),
+      );
+    return TradeCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        cabecalho,
+        if (fw.ficha != null) ...[SizedBox(height: t.space4), FichaEquipamento(emLinha: true, itens: fichaFirewall(fw.ficha))],
+      ]),
     );
   }
 }

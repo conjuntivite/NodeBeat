@@ -76,6 +76,7 @@ Future<void> _show(WidgetTester t,
               'uplinks': {'0/12': {'filho': null, 'vigiados': 4}}},
             'uplinks': {'0/12': {'filho': null, 'vigiados': 4}},
             'unifi': unifi,
+            'ficha': {'fabricante': 'Dell', 'modelo': 'N1148T-ON', 'firmware': '6.4.2.8', 'atualizacao': false},
           }),
         _ => _json([]),
       };
@@ -176,11 +177,9 @@ void main() {
     expect(find.text('53 °C'), findsOneWidget);
     expect(find.text('51,0 W'), findsOneWidget);
     expect(find.text('de 195 W'), findsOneWidget);
-    expect(find.textContaining('Firmware 7.6.11 · atualização disponível'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await _show(t);
     expect(find.text('CPU'), findsNothing);
-    expect(find.textContaining('Firmware'), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -230,4 +229,11 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('ficha do switch no topo, sem selo pelo SNMP', (t) async {
+    await _show(t);
+    expect(find.text('N1148T-ON'), findsOneWidget);
+    expect(find.text('6.4.2.8'), findsOneWidget);
+    expect(find.textContaining('atualização disponível'), findsNothing);
+  });
 }

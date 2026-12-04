@@ -18,6 +18,8 @@ Map<String, dynamic> _fw({String? api, Duration ultimo = const Duration(minutes:
       'licencas': [
         {'servico': 'Gateway Anti-Virus', 'vence_em': '2026-12-29'},
       ],
+      'ficha': {'fabricante': 'SonicWall', 'modelo': 'TZ 370', 'firmware': 'SonicOS 7.3.4-7015-R10257', 'rom': '7.0.0.9',
+        'serie': '2CB8EDAB4BE0', 'nome': 'Inviolavel Chapeco'},
     };
 
 final _alerta = {
@@ -130,6 +132,8 @@ void main() {
     expect(find.text('Alertas abertos'), findsWidgets);
     expect(find.text('Portas de entrada'), findsOneWidget);
     expect(find.text('Exportar IPs bloqueados'), findsOneWidget);
+    expect(find.text('TZ 370'), findsOneWidget); // ficha pelo SNMP
+    expect(find.text('Inviolavel Chapeco'), findsOneWidget);
     expect(find.text('Visto'), findsNothing);
     await t.tap(find.byKey(const Key('recolher-Alertas abertos')));
     await t.pump();

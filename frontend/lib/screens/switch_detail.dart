@@ -5,6 +5,7 @@ import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
+import '../widgets/ficha.dart';
 import '../widgets/eventos.dart';
 import '../widgets/painel_portas.dart';
 import '../widgets/grade.dart';
@@ -149,7 +150,6 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
               eq.localNome ?? 'Sem local',
               if (eq.provedor != null) 'Internet ${eq.provedor}',
               if (eq.estado?['detalhe'] != null) '${eq.estado!['detalhe']}',
-              if (eq.unifi?.firmware != null) 'Firmware ${eq.unifi!.firmware}${eq.unifi!.atualizacao ? ' · atualização disponível' : ''}',
             ].join(' · '),
       migalhas: Migalhas(anterior: 'Switches', atual: eq?.nome ?? 'Switch', aoVoltar: () => voltar(context)),
       acoes: eq == null
@@ -173,6 +173,10 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
           : ListView(padding: margemPagina(context), children: [
               _indicadores(t, eq),
               SizedBox(height: t.space4),
+              if (eq.ficha != null) ...[
+                TradeCard(titulo: 'Ficha', child: FichaEquipamento(emLinha: true, itens: fichaSwitch(eq.ficha))),
+                SizedBox(height: t.space4),
+              ],
               TradeCard(
                 titulo: 'Painel frontal',
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

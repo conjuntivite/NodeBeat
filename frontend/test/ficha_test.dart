@@ -1,0 +1,48 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:nodebeat/theme/theme.dart';
+import 'package:nodebeat/widgets/ficha.dart';
+
+Widget _app(Widget w, [Brightness b = Brightness.light]) =>
+    MaterialApp(theme: tradeTheme(b), home: Scaffold(body: SizedBox(width: 320, child: w)));
+
+void main() {
+  testWidgets('MK: selo do RouterOS com a versão nova e do firmware', (t) async {
+    await t.pumpWidget(_app(FichaEquipamento(itens: fichaMk({
+      'modelo': 'RB4011iGS+', 'serie': 'HF1', 'routeros': '7.24.2', 'atualizacao': '7.25.2',
+      'firmware': '7.24.2', 'firmware_novo': true,
+    }))));
+    expect(find.text('RB4011iGS+'), findsOneWidget);
+    expect(find.text('atualização disponível · 7.25.2'), findsOneWidget);
+    expect(find.text('atualização disponível'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('sem atualização: nenhum selo; item vazio some', (t) async {
+    await t.pumpWidget(_app(FichaEquipamento(itens: fichaMk({
+      'modelo': 'CHR', 'serie': null, 'routeros': '7.25.2', 'atualizacao': null, 'firmware': null, 'firmware_novo': false,
+    }))));
+    expect(find.textContaining('atualização'), findsNothing);
+    expect(find.text('Série'), findsNothing);
+    expect(find.text('Firmware'), findsNothing);
+    expect(find.text('CHR'), findsOneWidget);
+  });
+
+  testWidgets('sem ficha não desenha nada', (t) async {
+    await t.pumpWidget(_app(FichaEquipamento(itens: fichaMk(null))));
+    expect(find.byType(Text), findsNothing);
+  });
+
+  testWidgets('firewall em linha e switch UniFi com selo, nos dois temas', (t) async {
+    for (final b in [Brightness.light, Brightness.dark]) {
+      await t.pumpWidget(_app(Column(children: [
+        FichaEquipamento(emLinha: true, itens: fichaFirewall({'fabricante': 'SonicWall', 'modelo': 'TZ 370', 'firmware': 'SonicOS 7.3.4'})),
+        FichaEquipamento(emLinha: true, itens: fichaSwitch({'fabricante': 'Ubiquiti', 'modelo': 'US48PRO', 'firmware': '7.6.11', 'atualizacao': true})),
+        FichaEquipamento(emLinha: true, itens: fichaSwitch({'fabricante': 'Dell', 'modelo': 'N1148T-ON', 'firmware': '6.4.2.8', 'atualizacao': false})),
+      ]), b));
+      expect(find.text('TZ 370'), findsOneWidget);
+      expect(find.text('atualização disponível'), findsOneWidget); // só o UniFi
+      expect(t.takeException(), isNull);
+    }
+  });
+}

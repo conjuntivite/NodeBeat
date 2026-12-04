@@ -9,6 +9,7 @@ import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
+import '../widgets/faixas_mk.dart';
 import '../widgets/ficha.dart';
 import '../widgets/shell.dart';
 import '../widgets/heartbeat.dart';
@@ -262,6 +263,7 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
                   _interfaces(context, t, mk),
                   MapaRedeCard(key: ValueKey('m$_inv'), api: widget.api, id: widget.id),
                   IpsCard(key: ValueKey('i$_inv'), api: widget.api, id: widget.id),
+                  FaixasMkCard(key: ValueKey('f$_inv'), api: widget.api, id: widget.id),
                   if (!mk.semIpsec && !mk.interna)
                     IpsecCard(key: ValueKey('ipsec$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw, ipsSede: _ipsSede),
                   PortasMkCard(key: ValueKey('pl$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw),

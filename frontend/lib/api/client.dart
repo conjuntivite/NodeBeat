@@ -1311,7 +1311,6 @@ class ApiClient {
   Future<Conferencia> conferirFaixa(String cidr) async =>
       Conferencia.fromJson(await _send('GET', '/faixas/conferir?cidr=${Uri.encodeQueryComponent(cidr)}'));
 
-  Future<void> pedirAtualizarFaixas() => _send('POST', '/faixas/atualizar');
 
   Future<PrepararMkInfo> prepararMk() async => PrepararMkInfo.fromJson(await _send('GET', '/preparar-mk'));
 

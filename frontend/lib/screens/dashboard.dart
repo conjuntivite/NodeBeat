@@ -310,7 +310,6 @@ class _DashboardScreenState extends State<DashboardScreen>
           'switch' => _tabs.index = 1,
           'firewall' => _tabs.index = 2,
           'eventos' => Navigator.of(context).pushNamed('/eventos'),
-          'faixas' => Navigator.of(context).pushNamed('/faixas'),
           _ => Navigator.of(context).pushNamed('/preparar-mk'),
         },
         topo: [

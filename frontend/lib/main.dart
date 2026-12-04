@@ -5,7 +5,6 @@ import 'api/client.dart';
 import 'screens/ataques.dart';
 import 'screens/login.dart';
 import 'screens/dashboard.dart';
-import 'screens/faixas.dart';
 import 'screens/mk_detail.dart';
 import 'screens/mapa_ataques_tv.dart';
 import 'screens/mk_form.dart';
@@ -45,7 +44,7 @@ class NodeBeatApp extends StatelessWidget {
       ['painel'] => DashboardScreen(api: api),
       ['tv'] => MapaAtaquesTvScreen(api: api),
       ['tv', 'sonicwall'] => MapaAtaquesTvScreen(api: api, titulo: 'Ataques à Sede · SonicWall', fonte: '/tv/sonicwall'),
-      ['faixas'] => FaixasScreen(api: api),
+      ['faixas'] => DashboardScreen(api: api), // tela antiga: as faixas agora ficam dentro de cada MK
       ['ataques'] => AtaquesScreen(api: api),
       ['ataques', 'sede'] => AtaquesScreen(api: api, sede: true), // link antigo do mapa da sede
       ['seguranca'] => SegurancaScreen(api: api),

@@ -13,7 +13,7 @@ import httpx
 import redis.asyncio
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from . import alertas_fw, aparelhos, crypto, fw_snmp, geoip, sonicos_api, history, inventario, mapa, probes
+from . import alertas_fw, aparelhos, crypto, firmware, fw_snmp, geoip, sonicos_api, history, inventario, mapa, probes
 from . import portas as portas_mod
 from . import routeros, seguranca, snmp, store, switches, unifi, webhook
 from .classify import classify
@@ -781,6 +781,7 @@ async def main() -> None:
         ap_task, ultimo_ap = None, None
         fs_task, ultimo_fs = None, None
         fa_task, ultimo_fa = None, None
+        fm_task = None  # versões RouterOS publicadas: a própria função só consulta 1x por dia
         # ponytail: o SonicWall usa certificado autoassinado na LAN; verify=False só neste cliente, como no UniFi
         fa_client = httpx.AsyncClient(verify=False, timeout=15)
         try:
@@ -863,6 +864,11 @@ async def main() -> None:
                     ultimo_fa = loop.time()
             except Exception as e:
                 log.warning("agendamento da API do firewall falhou: %s", type(e).__name__)
+            try:  # idem as versões RouterOS publicadas (selo de atualização)
+                if fm_task is None or fm_task.done():
+                    fm_task = asyncio.create_task(firmware.atualizar_ultimas(r, client, datetime.now(UTC)))
+            except Exception as e:
+                log.warning("agendamento das versões RouterOS falhou: %s", type(e).__name__)
             try:  # idem o UniFi (só com URL e chave)
                 if (un_client and (un_task is None or un_task.done())
                         and (ultimo_un is None or loop.time() - ultimo_un >= s.mapa_s)):

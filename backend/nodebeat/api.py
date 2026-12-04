@@ -91,12 +91,40 @@ class PeerIn(BaseModel):
         return v.strip()
 
 
+def _ip_publico(v: str) -> str:
+    try:
+        ip = ipaddress.IPv4Address(v.strip())
+    except ValueError:
+        raise ValueError("Use um IPv4 público")
+    if not ip.is_global:
+        raise ValueError("Use um IPv4 público")
+    return str(ip)
+
+
+class AcaoPortaIn(BaseModel):
+    acao: str = Field(pattern="^(bloquear|desbloquear|limitar|deslimitar)$")
+    ids: list[str] = Field(min_length=1, max_length=8)
+    impressao: list[str] = Field(min_length=1, max_length=8)
+    ip: str | None = None
+
+    @field_validator("ip")
+    @classmethod
+    def _ip(cls, v: str | None) -> str | None:
+        return None if v is None else _ip_publico(v)
+
+
 class PortaIn(BaseModel):
     protocolo: str = Field(pattern="^(tcp|udp|ambos)$")
     porta_externa: int = Field(ge=1, le=65535)
     ip_interno: str
     porta_interna: int | None = Field(default=None, ge=1, le=65535)
     descricao: str = Field(pattern=r"^[A-Za-z0-9 ._-]{1,40}$")
+    so_de: str | None = None  # IP externo único que pode acessar (empresa de monitoramento no DVR)
+
+    @field_validator("so_de")
+    @classmethod
+    def _so_de(cls, v: str | None) -> str | None:
+        return None if v is None or not v.strip() else _ip_publico(v)
 
     @field_validator("ip_interno")
     @classmethod
@@ -636,6 +664,52 @@ def create_app(db, r, settings) -> FastAPI:
                                       if res["policies_erro"] else ""))
         return res | {"via": via}
 
+    @mks.get("/mks/{id}/portas")
+    async def portas_mk(id: str):
+        """Card único: todas as regras dst-nat e os serviços, lidos ao vivo com o usuário monitor."""
+        mk = await _achar(id)
+        try:
+            senha = crypto.decrypt(mk["senha_cifrada"], settings.secret_key)
+            res, via = await _na_mk(mk, lambda host, **kw: routeros.sessao(
+                host, mk["usuario"], senha, mk.get("cert_sha256"), alteracoes.ler_portas, **kw))
+        except routeros.RouterOsError as e:
+            return JSONResponse({"detalhe": e.detalhe}, status_code=502)
+        except Exception:  # nunca ecoar str(e): pode conter segredo
+            return JSONResponse({"detalhe": "Resposta inesperada da API"}, status_code=502)
+        return res | {"via": via}
+
+    _FEITO = {"bloquear": "bloqueada", "desbloquear": "desbloqueada", "limitar": "limitada a {ip}",
+              "deslimitar": "aberta de novo para todos"}
+
+    @mks.post("/mks/{id}/portas/acao")
+    async def acao_porta(id: str, body: AcaoPortaIn, user: dict = Depends(auth.current_user)):
+        mk = await _achar(id)
+        if body.acao == "limitar" and not body.ip:
+            raise HTTPException(422, "Informe o IP externo que pode acessar")
+        senha = _senha_rw(mk)
+        escreveu = []
+        try:
+            n, via = await _na_mk(mk, lambda host, **kw: routeros.sessao(
+                host, USUARIO_RW, senha, mk.get("cert_sha256"),
+                lambda api: alteracoes.aplicar(api, body.acao, body.ids, body.impressao, body.ip,
+                                               lambda: escreveu.append(1)), **kw))
+        except alteracoes.RegraMudou as e:
+            raise HTTPException(409, str(e))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        except routeros.RouterOsError as e:
+            if escreveu:
+                await _registrar_alteracao(mk, f"Falhou: {e.detalhe}")
+            return JSONResponse({"detalhe": e.detalhe}, status_code=502)
+        except Exception:  # nunca ecoar str(e): pode conter segredo
+            if escreveu:
+                await _registrar_alteracao(mk, "Falhou: resposta inesperada da API")
+            return JSONResponse({"detalhe": "Resposta inesperada da API"}, status_code=502)
+        porta = body.impressao[0].split("|")
+        await _registrar_alteracao(mk, f"Porta {porta[1]} → {porta[2]} {_FEITO[body.acao].format(ip=body.ip)}, "
+                                   f"por {user['usuario']}" + (" pelo túnel" if via == "tunel" else " pelo IP público"))
+        return {"regras": n, "via": via}
+
     @mks.get("/mks/{id}/portas-liberadas")
     async def portas_liberadas(id: str):
         mk = await _achar(id)
@@ -682,7 +756,8 @@ def create_app(db, r, settings) -> FastAPI:
             return JSONResponse({"detalhe": "Resposta inesperada da API"}, status_code=502)
         proto = "tcp+udp" if body.protocolo == "ambos" else body.protocolo
         await _registrar_alteracao(mk, f"Porta {proto} {body.porta_externa} → {body.ip_interno}:"
-                                   f"{pedido['porta_interna']} liberada ({body.descricao}), por {user['usuario']}"
+                                   f"{pedido['porta_interna']} liberada ({body.descricao})"
+                                   + (f" só para {body.so_de}" if body.so_de else "") + f", por {user['usuario']}"
                                    + (" pelo túnel" if via == "tunel" else " pelo IP público"))
         return res | {"via": via, "avisos": avisos}
 

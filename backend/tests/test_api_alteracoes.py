@@ -293,3 +293,96 @@ async def test_queda_apos_escrever_502_com_historico_sem_outro_caminho(client, r
     assert resp.status_code == 502 and "Conexão caiu" in resp.json()["detalhe"]
     assert len(logins) == 1
     assert any(h["detalhe"].startswith("Falhou:") for h in await history.history(r, id))
+
+
+# ---- card único de portas ----
+class PortasApi(NatApi):
+    def __init__(self):
+        super().__init__()
+        self.regras = [{".id": "*1", "action": "dst-nat", "disabled": False, "protocol": "tcp", "dst-port": "8000",
+                        "to-addresses": "192.168.88.50", "to-ports": "8000", "comment": "DVR"}]
+
+    def __call__(self, cmd, **kw):
+        if cmd == NAT + "/set":
+            self.chamadas.append((cmd, kw))
+            row = next(x for x in self.regras if x[".id"] == kw[".id"])
+            for k, v in kw.items():
+                if k != ".id":
+                    row[k] = (v == "yes") if k == "disabled" else v
+            return
+        if cmd == "/ip/service/print":
+            self.chamadas.append((cmd, kw))
+            yield {"name": "winbox", "port": 8291, "disabled": False}
+            return
+        yield from super().__call__(cmd, **kw)
+
+
+@pytest.fixture
+def portas_sessao(monkeypatch):
+    api, logins = PortasApi(), []
+
+    def fake(host, user, password, pin, usar, porta=8729, timeout=10.0):
+        logins.append(user)
+        return usar(api)
+    monkeypatch.setattr(routeros, "sessao", fake)
+    api.logins = logins
+    return api
+
+
+async def test_get_portas_ao_vivo_com_o_monitor(client, portas_sessao):
+    id = await criar(client)
+    body = (await client.get(f"/api/mks/{id}/portas")).json()
+    assert body["regras"][0]["nome"] == "DVR" and body["regras"][0]["aberta"] is True
+    assert body["servicos"][0]["nome"] == "winbox" and body["via"] in ("tunel", "publico")
+    assert portas_sessao.logins == ["admin"]
+
+
+async def _acao(client, id, api, acao, **kw):
+    reg = (await client.get(f"/api/mks/{id}/portas")).json()["regras"][0]
+    return await client.post(f"/api/mks/{id}/portas/acao",
+                             json={"acao": acao, "ids": reg["ids"], "impressao": reg["impressao"], **kw})
+
+
+async def test_acao_bloquear_desfazer_e_historico(client, r, portas_sessao):
+    id = await criar(client, senha_rw="senha-rw-123")
+    resp = await _acao(client, id, portas_sessao, "bloquear")
+    assert resp.status_code == 200, resp.text
+    assert portas_sessao.regras[0]["disabled"] is True and "nodebeat-rw" in portas_sessao.logins
+    assert (await _acao(client, id, portas_sessao, "desbloquear")).status_code == 200
+    assert portas_sessao.regras[0]["disabled"] is False and portas_sessao.regras[0]["comment"] == "DVR"
+    hist = [h["detalhe"] for h in await history.history(r, id)]
+    assert any("8000" in m and "bloqueada" in m and "ana" in m for m in hist)
+    assert any("desbloqueada" in m for m in hist)
+
+
+async def test_acao_limitar_ip_privado_422_e_publico_ok(client, portas_sessao):
+    id = await criar(client, senha_rw="senha-rw-123")
+    assert (await _acao(client, id, portas_sessao, "limitar", ip="192.168.1.9")).status_code == 422
+    assert (await _acao(client, id, portas_sessao, "limitar")).status_code == 422  # sem IP
+    assert (await _acao(client, id, portas_sessao, "limitar", ip="200.1.2.3")).status_code == 200
+    assert portas_sessao.regras[0]["src-address"] == "200.1.2.3"
+
+
+async def test_acao_regra_mudou_409_sem_escrever(client, portas_sessao):
+    id = await criar(client, senha_rw="senha-rw-123")
+    reg = (await client.get(f"/api/mks/{id}/portas")).json()["regras"][0]
+    portas_sessao.regras[0]["to-addresses"] = "192.168.88.99"
+    resp = await client.post(f"/api/mks/{id}/portas/acao",
+                             json={"acao": "bloquear", "ids": reg["ids"], "impressao": reg["impressao"]})
+    assert resp.status_code == 409 and "recarregue" in resp.json()["detail"]
+    assert not [c for c in portas_sessao.chamadas if c[0] == NAT + "/set"]
+
+
+async def test_acao_que_nao_cabe_422_e_sem_rw_409(client, portas_sessao):
+    sem = await criar(client)
+    assert (await _acao(client, sem, portas_sessao, "bloquear")).status_code == 409
+    id = await criar(client, nome="MK Sul", ip_tunel="10.8.0.3", senha_rw="senha-rw-123")
+    resp = await _acao(client, id, portas_sessao, "desbloquear")
+    assert resp.status_code == 422 and "não foi bloqueada" in resp.json()["detail"]
+    assert (await _acao(client, id, portas_sessao, "apagar")).status_code == 422
+
+
+async def test_liberar_so_de_ip_privado_422(client, nat_sessao):
+    id = await criar(client, senha_rw="senha-rw-123")
+    resp = await client.post(f"/api/mks/{id}/portas-liberadas", json=PED | {"so_de": "10.0.0.1"})
+    assert resp.status_code == 422

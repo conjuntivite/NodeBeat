@@ -314,3 +314,16 @@ def test_sessao_trap_na_escrita_e_texto_da_mk_nao_sem_conexao(monkeypatch, trap,
     with pytest.raises(RouterOsError) as e:
         routeros.sessao("h", "nodebeat-rw", "p", None, usar)
     assert e.value.detalhe == detalhe and not isinstance(e.value, routeros.SemConexao)
+
+
+def test_sessao_repassa_encoding(monkeypatch):
+    vistos = []
+
+    def fake(host, user, password, **kw):
+        vistos.append(kw.get("encoding"))
+        raise TimeoutError()
+    monkeypatch.setattr(routeros.librouteros, "connect", fake)
+    for kw in ({"encoding": "latin-1"}, {}):
+        with pytest.raises(routeros.SemConexao):
+            routeros.sessao("h", "u", "p", None, lambda api: None, **kw)
+    assert vistos == ["latin-1", "ASCII"]

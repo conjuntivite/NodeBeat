@@ -312,12 +312,13 @@ class SetApi(FakeApi):
             row = next(r for r in self.rows if r[".id"] == kw[".id"])
             for k, v in kw.items():
                 if k != ".id":
-                    if v == "":
-                        row.pop(k, None)
-                    else:
-                        row[k] = v == "yes" if k == "disabled" else v
+                    row[k] = v == "yes" if k == "disabled" else v  # "" fica "": não provado que limpa na MK
             return
             yield
+        if cmd == NAT + "/unset":
+            self.chamadas.append((cmd, kw))
+            next(r for r in self.rows if r[".id"] == kw["numbers"]).pop(kw["value-name"], None)
+            return
         yield from super().__call__(cmd, **kw)
 
 
@@ -444,5 +445,75 @@ def test_bloquear_regra_ja_desativada_na_mk_recusa():
     rows = [_r("*1", disabled=True)]
     api = SetApi(rows)
     with pytest.raises(ValueError, match="desativada"):
+        alteracoes.aplicar(api, "bloquear", ["*1"], alteracoes.regras_nat(rows)[0]["impressao"])
+    assert api.sets(NAT) == []
+
+
+# ---- correções da revisão do lote 3 ----
+def test_deslimitar_usa_unset_e_nao_src_address_vazio():
+    rows = [_r("*1")]
+    api = SetApi(rows)
+    imp = alteracoes.regras_nat(rows)[0]["impressao"]
+    alteracoes.aplicar(api, "limitar", ["*1"], imp, ip="200.1.2.3")
+    alteracoes.aplicar(api, "deslimitar", ["*1"], imp)
+    assert "src-address" not in rows[0] and rows[0]["comment"] == "DVR"
+    assert (NAT + "/unset", {"numbers": "*1", "value-name": "src-address"}) in api.chamadas
+    assert not [kw for c, kw in api.chamadas if c == NAT + "/set" and kw.get("src-address") == ""]
+
+
+def test_mk_que_ignora_a_mudanca_vira_erro():
+    rows = [_r("*1")]
+    orig = SetApi.__call__
+
+    def ignora(self, cmd, **kw):
+        if cmd == NAT + "/set":
+            return  # a MK "aceita" e não muda nada
+            yield
+        yield from orig(self, cmd, **kw)
+    api = type("Ignora", (SetApi,), {"__call__": ignora})(rows)
+    imp = alteracoes.regras_nat(rows)[0]["impressao"]
+    with pytest.raises(alteracoes.RouterOsError) as e:
+        alteracoes.aplicar(api, "bloquear", ["*1"], imp)
+    assert "recarregue" in e.value.detalhe
+
+
+def test_par_pela_metade_repetir_termina_o_que_faltou():
+    rows = [_r("*1"), _r("*2", proto="udp")]
+    imp = alteracoes.regras_nat(rows)[0]["impressao"]
+    rows[0]["disabled"], rows[0]["comment"] = True, "[bloqueado NodeBeat] DVR"  # o tcp passou, a conexão caiu
+    api = SetApi(rows)
+    assert alteracoes.aplicar(api, "bloquear", ["*1", "*2"], imp) == 1
+    assert rows[1]["disabled"] is True and rows[1]["comment"] == "[bloqueado NodeBeat] DVR"
+    assert [kw[".id"] for c, kw in api.chamadas if c == NAT + "/set"] == ["*2"]
+    with pytest.raises(ValueError, match="já está bloqueada"):  # nada a fazer: continua recusando
+        alteracoes.aplicar(api, "bloquear", ["*1", "*2"], imp)
+
+
+def test_conexao_caiu_manda_recarregar():
+    assert "recarregue" in alteracoes._MSG_CAIU and "nodebeat:" not in alteracoes._MSG_CAIU
+
+
+def test_prefixo_bloqueado_mas_religada_no_winbox_nao_mostra_bloqueada_e_rebloqueia():
+    rows = [_r("*1", comment="[bloqueado NodeBeat] DVR")]  # alguém religou sem tirar o prefixo
+    reg = alteracoes.regras_nat(rows)[0]
+    assert reg["bloqueada"] is False and reg["aberta"] is True
+    api = SetApi(rows)
+    alteracoes.aplicar(api, "bloquear", ["*1"], reg["impressao"])
+    assert rows[0]["comment"] == "[bloqueado NodeBeat] DVR" and rows[0]["disabled"] is True
+
+
+def test_prefixo_limitado_sem_src_address_pode_limitar_de_novo():
+    rows = [_r("*1", comment="[limitado NodeBeat] DVR")]  # src-address apagado no Winbox
+    reg = alteracoes.regras_nat(rows)[0]
+    assert reg["limitada"] is False and reg["aberta"] is True
+    api = SetApi(rows)
+    alteracoes.aplicar(api, "limitar", ["*1"], reg["impressao"], ip="200.1.2.3")
+    assert rows[0]["comment"] == "[limitado NodeBeat] DVR" and rows[0]["src-address"] == "200.1.2.3"
+
+
+def test_comentario_yes_no_vindo_como_bool_recusa_mexer():
+    rows = [_r("*1", comment=True)]  # o librouteros transforma "yes"/"true" em True
+    api = SetApi(rows)
+    with pytest.raises(ValueError, match="comentário"):
         alteracoes.aplicar(api, "bloquear", ["*1"], alteracoes.regras_nat(rows)[0]["impressao"])
     assert api.sets(NAT) == []

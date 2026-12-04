@@ -320,9 +320,11 @@ class PortasApi(NatApi):
 @pytest.fixture
 def portas_sessao(monkeypatch):
     api, logins = PortasApi(), []
+    api.encodings = []
 
-    def fake(host, user, password, pin, usar, porta=8729, timeout=10.0):
+    def fake(host, user, password, pin, usar, porta=8729, timeout=10.0, encoding="ASCII"):
         logins.append(user)
+        api.encodings.append(encoding)
         return usar(api)
     monkeypatch.setattr(routeros, "sessao", fake)
     api.logins = logins
@@ -386,3 +388,10 @@ async def test_liberar_so_de_ip_privado_422(client, nat_sessao):
     id = await criar(client, senha_rw="senha-rw-123")
     resp = await client.post(f"/api/mks/{id}/portas-liberadas", json=PED | {"so_de": "10.0.0.1"})
     assert resp.status_code == 422
+
+
+async def test_acao_escreve_com_latin1_para_nao_perder_acento(client, portas_sessao):
+    id = await criar(client, senha_rw="senha-rw-123")
+    portas_sessao.encodings.clear()
+    assert (await _acao(client, id, portas_sessao, "bloquear")).status_code == 200
+    assert portas_sessao.encodings[-1] == "latin-1"

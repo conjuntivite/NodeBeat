@@ -12,7 +12,7 @@ PEER = "/ip/ipsec/peer"
 POLICY = "/ip/ipsec/policy"
 NAT = "/ip/firewall/nat"
 PREFIXO = "nodebeat:"
-_MSG_CAIU = "Conexão caiu durante a alteração; confira as regras nodebeat: na MK"
+_MSG_CAIU = "Conexão caiu durante a alteração; a mudança pode ter ficado pela metade: recarregue e confira na MK"
 
 
 def _por_dominio(endereco: str) -> bool:
@@ -220,7 +220,8 @@ def regras_nat(nat_rows: list[dict]) -> list[dict]:
             "porta_interna": _txt(n.get("to-ports")), "wan": _txt(n.get("in-interface")),
             "origem": "nodebeat" if nodebeat else "mk", "nome": orig[len(PREFIXO):] if nodebeat else orig,
             "so_de": so_de, "lista": lista, "aberta": ativa and not so_de and not lista, "ativa": ativa,
-            "bloqueada": bloq or (nodebeat and not ativa), "limitada": lim,
+            # prefixo com a regra religada (ou o IP apagado) no Winbox não conta: vale o que a MK faz de fato
+            "bloqueada": (bloq or nodebeat) and not ativa, "limitada": lim and bool(so_de),
         })
     return sorted(out, key=lambda r: (int(m) if (m := (r["porta_externa"] or "").split("-")[0].split(",")[0]).isdigit()
                                       else 1 << 30, r["nome"].casefold()))
@@ -232,8 +233,18 @@ def ler_portas(api) -> dict:
     return {"regras": regras_nat(list(api(NAT + "/print"))), "servicos": inv["servicos"]}
 
 
+def _no_alvo(acao: str, row: dict, ip: str | None) -> bool:
+    """A regra já está como a ação a deixaria (repetir depois de cair no meio de um par só termina o resto)."""
+    bloq, lim, orig = _partes(_txt(row.get("comment")) or "")
+    desligada, src = bool(row.get("disabled")), _txt(row.get("src-address"))
+    return {"bloquear": desligada and (bloq or orig.startswith(PREFIXO)), "desbloquear": not desligada and not bloq,
+            "limitar": lim and src == ip, "deslimitar": not lim and not src}.get(acao, False)
+
+
 def _novo_estado(acao: str, row: dict, ip: str | None) -> dict:
-    """Campos do /set de uma regra; ValueError se a ação não cabe nela."""
+    """Campos do /set de uma regra (None = /unset do campo); ValueError se a ação não cabe nela."""
+    if isinstance(row.get("comment"), bool):  # o librouteros vira "yes"/"true" em True: o original se perderia
+        raise ValueError("O comentário desta regra (yes, no, true ou false) não pode ser preservado; troque-o na MK antes")
     comentario = _txt(row.get("comment")) or ""
     bloq, lim, orig = _partes(comentario)
     nodebeat = orig.startswith(PREFIXO)
@@ -249,13 +260,13 @@ def _novo_estado(acao: str, row: dict, ip: str | None) -> dict:
             return {"disabled": "no"} | ({} if nodebeat else {"comment": coment(False, lim)})
         raise ValueError("Esta regra não foi bloqueada pelo NodeBeat")
     if acao == "limitar":
-        if nodebeat or lim or row.get("src-address") or row.get("src-address-list"):
+        if nodebeat or row.get("src-address") or row.get("src-address-list"):
             raise ValueError("Só dá para limitar regra da MK aberta para todos")
         return {"src-address": ip, "comment": coment(bloq, True)}
     if acao == "deslimitar":
         if not lim:
             raise ValueError("Esta regra não foi limitada pelo NodeBeat")
-        return {"src-address": "", "comment": coment(bloq, False)}
+        return {"src-address": None, "comment": coment(bloq, False)}
     raise ValueError(f"Ação desconhecida: {acao}")
 
 
@@ -265,14 +276,22 @@ def aplicar(api, acao: str, ids: list[str], impressao: list[str], ip: str | None
     if len(ids) != len(impressao) or any(i not in atuais or _impressao(atuais[i]) != imp
                                          for i, imp in zip(ids, impressao)):
         raise RegraMudou("A regra mudou na MK; recarregue as portas")
-    novos = [(i, _novo_estado(acao, atuais[i], ip)) for i in ids]  # tudo validado antes da 1ª escrita
+    faltam = [i for i in ids if not _no_alvo(acao, atuais[i], ip)]
+    if not faltam:
+        _novo_estado(acao, atuais[ids[0]], ip)  # levanta o motivo ("já está bloqueada"...)
+    novos = [(i, _novo_estado(acao, atuais[i], ip)) for i in faltam]  # tudo validado antes da 1ª escrita
     if ao_escrever:
         ao_escrever()
     try:
         for i, campos in novos:
-            list(api(NAT + "/set", **{".id": i}, **campos))
+            for k in [k for k, v in campos.items() if v is None]:  # unset primeiro: se der trap, nada mudou
+                list(api(NAT + "/unset", numbers=i, **{"value-name": k}))
+            list(api(NAT + "/set", **{".id": i}, **{k: v for k, v in campos.items() if v is not None}))
+        depois = {n[".id"]: n for n in list(api(NAT + "/print"))}
     except (OSError, LibRouterosError) as e:
         if isinstance(e, TrapError):
             raise
         raise RouterOsError(_MSG_CAIU)
+    if any(i not in depois or not _no_alvo(acao, depois[i], ip) for i, _ in novos):
+        raise RouterOsError("A MK não confirmou a mudança; recarregue as portas e confira")
     return len(novos)

@@ -45,7 +45,7 @@ bool _ipPublico(String s) {
 
 final _descOk = RegExp(r'^[A-Za-z0-9 ._-]{1,40}$');
 
-/// Base dos dois cartões: lê a MK só quando o usuário pede e guarda o resultado da última ação.
+/// Base dos cartões de alteração: lê a MK e guarda o resultado da última ação.
 abstract class _EstadoAlteracao<W extends StatefulWidget, T> extends State<W> {
   T? dados;
   String? erro, msg;
@@ -264,7 +264,15 @@ class _PortasMkCardState extends _EstadoAlteracao<PortasMkCard, PortasMk> {
       false;
 
   Future<void> _acao(RegraPorta r, String acao, {String? ip}) => executar(() async {
-        final via = await widget.api.acaoPorta(widget.id, acao, r, ip: ip);
+        final String? via;
+        try {
+          via = await widget.api.acaoPorta(widget.id, acao, r, ip: ip);
+        } catch (_) {
+          try {
+            dados = await buscar(); // pode ter ficado pela metade: mostra o que a MK tem agora
+          } catch (_) {}
+          rethrow;
+        }
         msg = '${_rotulo(r)}: ${switch (acao) {
           'bloquear' => 'bloqueada',
           'desbloquear' => 'desbloqueada',
@@ -280,6 +288,14 @@ class _PortasMkCardState extends _EstadoAlteracao<PortasMkCard, PortasMk> {
       return;
     }
     if (mounted) await _acao(r, 'bloquear');
+  }
+
+  Future<void> _deslimitar(RegraPorta r) async {
+    if (!await _confirmar('Abrir para todos', '${_rotulo(r)} volta a aceitar qualquer IP da internet, '
+        'não só ${r.soDe ?? 'o IP limitado'}.', 'Abrir para todos')) {
+      return;
+    }
+    if (mounted) await _acao(r, 'deslimitar');
   }
 
   Future<void> _limitar(RegraPorta r) async {
@@ -326,7 +342,7 @@ class _PortasMkCardState extends _EstadoAlteracao<PortasMkCard, PortasMk> {
     final menu = <(String, VoidCallback)>[
       if (!r.bloqueada && r.ativa) ('Bloquear', () => _bloquear(r)),
       if (!r.nodebeat && r.aberta) ('Limitar a um IP', () => _limitar(r)),
-      if (r.bloqueada && r.limitada) ('Desfazer limitação', () => _acao(r, 'deslimitar')),
+      if (r.bloqueada && r.limitada) ('Desfazer limitação', () => _deslimitar(r)),
       if (r.nodebeat) ('Remover', () => _remover(r)),
     ];
     return Padding(
@@ -347,7 +363,7 @@ class _PortasMkCardState extends _EstadoAlteracao<PortasMkCard, PortasMk> {
         ),
         if (desfazer != null)
           TextButton(
-            onPressed: pode ? () => _acao(r, desfazer) : null,
+            onPressed: pode ? () => desfazer == 'deslimitar' ? _deslimitar(r) : _acao(r, desfazer) : null, // desbloquear: 1 clique
             child: Text('Desfazer', semanticsLabel: 'Desfazer ${_rotulo(r)}'),
           ),
         if (menu.isNotEmpty)

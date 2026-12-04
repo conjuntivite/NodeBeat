@@ -84,7 +84,7 @@ def _erro(e: Exception, logando: bool) -> RouterOsError:
     raise e
 
 
-def _com_api(host, user, password, pinned_sha256, timeout, usar, porta=8729):
+def _com_api(host, user, password, pinned_sha256, timeout, usar, porta=8729, encoding="ASCII"):
     """Conecta (TLS fixado), roda usar(api, seen) e sempre fecha a conexão."""
     seen: list[str] = []
     ctx = _ctx()
@@ -94,7 +94,7 @@ def _com_api(host, user, password, pinned_sha256, timeout, usar, porta=8729):
         api = librouteros.connect(
             host, user, password, port=porta, timeout=timeout,
             ssl_wrapper=lambda s: pinned_wrap(ctx, s, pinned_sha256, seen),
-            login_method=_login)
+            login_method=_login, encoding=encoding)
         logando = False
         return usar(api, seen)
     except RouterOsError:  # inclui CertMismatch e "anterior a 6.43"
@@ -188,8 +188,9 @@ def reboot(host: str, user: str, password: str, pinned_sha256: str | None, porta
 
 
 def sessao(host: str, user: str, password: str, pinned_sha256: str | None, usar,
-           porta: int = 8729, timeout: float = 10.0):
-    """Síncrono: abre a sessão e devolve usar(api). Sem permissão do nodebeat-rw vira mensagem própria."""
+           porta: int = 8729, timeout: float = 10.0, encoding: str = "ASCII"):
+    """Síncrono: abre a sessão e devolve usar(api). Sem permissão do nodebeat-rw vira mensagem própria.
+    encoding="latin-1" faz ida e volta byte a byte: quem reescreve comentário não perde acento (ASCII os apaga)."""
     def _usar(api, seen):
         try:
             return usar(api)
@@ -197,7 +198,7 @@ def sessao(host: str, user: str, password: str, pinned_sha256: str | None, usar,
             if user == "nodebeat-rw" and "permission" in str(e):
                 raise RouterOsError("Usuário nodebeat-rw sem permissão de escrita") from None
             raise RouterOsError(str(e)) from None  # texto da propria MK (ex.: place-before recusado)
-    return _com_api(host, user, password, pinned_sha256, timeout, _usar, porta)
+    return _com_api(host, user, password, pinned_sha256, timeout, _usar, porta, encoding)
 
 
 async def na_mk(mk: dict, chamar: Callable[..., T], publico_primeiro: bool = False) -> tuple[T, str]:

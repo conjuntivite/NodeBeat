@@ -692,7 +692,7 @@ def create_app(db, r, settings) -> FastAPI:
             n, via = await _na_mk(mk, lambda host, **kw: routeros.sessao(
                 host, USUARIO_RW, senha, mk.get("cert_sha256"),
                 lambda api: alteracoes.aplicar(api, body.acao, body.ids, body.impressao, body.ip,
-                                               lambda: escreveu.append(1)), **kw))
+                                               lambda: escreveu.append(1)), encoding="latin-1", **kw))
         except alteracoes.RegraMudou as e:
             raise HTTPException(409, str(e))
         except ValueError as e:

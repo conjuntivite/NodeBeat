@@ -324,5 +324,38 @@ void main() {
         expect(find.textContaining('1–10 de 23'), findsOneWidget);
       });
     });
+  
+    group('$b revisão', () {
+      testWidgets('desfazer limitação pede confirmação (reabre a porta para todos)', (t) async {
+        final posts = <http.Request>[];
+        await _mostra(t, (a) => PortasMkCard(api: a, id: 'x', temRw: true), b, (r) async {
+          if (r.method == 'POST') {
+            posts.add(r);
+            return _json({'regras': 1, 'via': 'tunel'});
+          }
+          return _json({'via': 'tunel', 'servicos': [], 'regras': [
+            _regra('Monit', porta: '37777', origem: 'mk', aberta: false, limitada: true, soDe: '200.1.2.3')]});
+        });
+        await _toque(t, find.text('Desfazer'));
+        expect(posts, isEmpty);
+        await _toque(t, find.widgetWithText(FilledButton, 'Abrir para todos'));
+        expect(jsonDecode(posts.single.body)['acao'], 'deslimitar');
+      });
+
+      testWidgets('ação que falha relê a MK (a regra pode ter ficado pela metade)', (t) async {
+        var leituras = 0;
+        await _mostra(t, (a) => PortasMkCard(api: a, id: 'x', temRw: true), b, (r) async {
+          if (r.method == 'POST') return _json({'detalhe': 'Conexão caiu'}, 502);
+          leituras++;
+          return _json(_lib);
+        });
+        final antes = leituras;
+        await _toque(t, find.byTooltip('Ações de 8000 → DVR recepcao'));
+        await _toque(t, find.text('Bloquear').last);
+        await _toque(t, find.widgetWithText(FilledButton, 'Bloquear'));
+        expect(find.text('Conexão caiu'), findsOneWidget);
+        expect(leituras, antes + 1);
+      });
+    });
   }
 }

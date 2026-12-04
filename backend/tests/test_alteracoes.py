@@ -291,3 +291,158 @@ def test_remover_so_mexe_com_prefixo():
     assert alteracoes.remover_porta(api, "dvr bloco b") == 2
     assert api.removidos == ["*1", "*2"]
     assert alteracoes.remover_porta(RwApi(), "x") == 0
+
+
+# --- card único de portas: lista, bloquear, limitar e desfazer ---
+
+def _r(id, proto="tcp", porta="8000", dst="192.168.1.50", to="8000", comment="DVR", **kw):
+    return nat(**{".id": id, "protocol": proto, "dst-port": porta, "to-addresses": dst, "to-ports": to,
+                  "comment": comment}, **kw)
+
+
+class SetApi(FakeApi):
+    """Aplica os /set na lista, como a MK: o /print seguinte já vê a mudança."""
+    def __init__(self, rows):
+        super().__init__({NAT + "/print": rows})
+        self.rows = rows
+
+    def __call__(self, cmd, **kw):
+        if cmd == NAT + "/set":
+            self.chamadas.append((cmd, kw))
+            row = next(r for r in self.rows if r[".id"] == kw[".id"])
+            for k, v in kw.items():
+                if k != ".id":
+                    if v == "":
+                        row.pop(k, None)
+                    else:
+                        row[k] = v == "yes" if k == "disabled" else v
+            return
+            yield
+        yield from super().__call__(cmd, **kw)
+
+
+def test_regras_nat_agrupa_protocolos_e_marca_origem():
+    rows = [_r("*1"), _r("*2", proto="udp"), _r("*3", porta="8080", to="80", comment="nodebeat:camera lab",
+                                                 **{"src-address": "200.1.2.3"}),
+            {".id": "*4", "chain": "srcnat", "action": "masquerade"}]
+    regs = alteracoes.regras_nat(rows)
+    assert [r["ids"] for r in regs] == [["*1", "*2"], ["*3"]]
+    a, b = regs
+    assert a | {} == a and a["protocolos"] == ["tcp", "udp"] and a["origem"] == "mk" and a["nome"] == "DVR"
+    assert a["aberta"] is True and a["so_de"] is None and a["bloqueada"] is False and a["limitada"] is False
+    assert b["origem"] == "nodebeat" and b["nome"] == "camera lab" and b["so_de"] == "200.1.2.3" and b["aberta"] is False
+    assert a["impressao"] == ["tcp|8000|192.168.1.50|8000", "udp|8000|192.168.1.50|8000"]
+
+
+def test_bloquear_e_desfazer_volta_ao_original():
+    rows = [_r("*1"), _r("*2", proto="udp")]
+    api = SetApi(rows)
+    imp = alteracoes.regras_nat(rows)[0]["impressao"]
+    assert alteracoes.aplicar(api, "bloquear", ["*1", "*2"], imp) == 2
+    reg = alteracoes.regras_nat(rows)[0]
+    assert reg["bloqueada"] and not reg["ativa"] and reg["nome"] == "DVR"
+    assert rows[0]["comment"] == "[bloqueado NodeBeat] DVR" and rows[0]["disabled"] is True
+    alteracoes.aplicar(api, "desbloquear", ["*1", "*2"], reg["impressao"])
+    assert rows[0]["comment"] == "DVR" and rows[0]["disabled"] is False and rows[1]["comment"] == "DVR"
+
+
+def test_bloquear_regra_sem_comentario_desfaz_para_vazio():
+    rows = [_r("*1", comment="")]
+    api = SetApi(rows)
+    imp = alteracoes.regras_nat(rows)[0]["impressao"]
+    alteracoes.aplicar(api, "bloquear", ["*1"], imp)
+    alteracoes.aplicar(api, "desbloquear", ["*1"], imp)
+    assert rows[0].get("comment", "") == "" and rows[0]["disabled"] is False
+
+
+def test_regra_do_nodebeat_bloqueia_sem_mexer_no_comentario():
+    rows = [_r("*1", comment="nodebeat:DVR bloco B")]
+    api = SetApi(rows)
+    imp = alteracoes.regras_nat(rows)[0]["impressao"]
+    alteracoes.aplicar(api, "bloquear", ["*1"], imp)
+    assert rows[0]["comment"] == "nodebeat:DVR bloco B" and rows[0]["disabled"] is True
+    reg = alteracoes.regras_nat(rows)[0]
+    assert reg["bloqueada"] is True and reg["origem"] == "nodebeat"
+    alteracoes.aplicar(api, "desbloquear", ["*1"], imp)
+    assert rows[0]["disabled"] is False
+
+
+def test_limitar_e_desfazer():
+    rows = [_r("*1")]
+    api = SetApi(rows)
+    imp = alteracoes.regras_nat(rows)[0]["impressao"]
+    alteracoes.aplicar(api, "limitar", ["*1"], imp, ip="200.1.2.3")
+    reg = alteracoes.regras_nat(rows)[0]
+    assert reg["limitada"] and reg["so_de"] == "200.1.2.3" and not reg["aberta"] and reg["nome"] == "DVR"
+    assert rows[0]["comment"] == "[limitado NodeBeat] DVR"
+    # bloquear por cima e desfazer os dois, em qualquer ordem
+    alteracoes.aplicar(api, "bloquear", ["*1"], imp)
+    assert rows[0]["comment"] == "[bloqueado NodeBeat] [limitado NodeBeat] DVR"
+    alteracoes.aplicar(api, "deslimitar", ["*1"], imp)
+    assert rows[0]["comment"] == "[bloqueado NodeBeat] DVR" and "src-address" not in rows[0]
+    alteracoes.aplicar(api, "desbloquear", ["*1"], imp)
+    assert rows[0]["comment"] == "DVR" and rows[0]["disabled"] is False
+
+
+def test_limitar_so_regra_aberta_da_mk():
+    for row in (_r("*1", **{"src-address": "200.9.9.9"}), _r("*1", **{"src-address-list": "parceiros"}),
+                _r("*1", comment="nodebeat:x")):
+        api = SetApi([row])
+        imp = alteracoes.regras_nat([row])[0]["impressao"]
+        with pytest.raises(ValueError):
+            alteracoes.aplicar(api, "limitar", ["*1"], imp, ip="200.1.2.3")
+        assert api.sets(NAT) == []
+
+
+def test_regra_mudou_entre_leitura_e_acao_nao_escreve_nada():
+    rows = [_r("*1"), _r("*2", proto="udp")]
+    imp = alteracoes.regras_nat(rows)[0]["impressao"]
+    rows[1]["to-addresses"] = "192.168.1.99"  # alguém mexeu no Winbox
+    api = SetApi(rows)
+    with pytest.raises(alteracoes.RegraMudou):
+        alteracoes.aplicar(api, "bloquear", ["*1", "*2"], imp)
+    assert api.sets(NAT) == []
+    with pytest.raises(alteracoes.RegraMudou):
+        alteracoes.aplicar(SetApi([_r("*1")]), "bloquear", ["*1", "*7"], imp)  # id sumiu
+
+
+def test_desfazer_o_que_nao_foi_o_nodebeat_recusa():
+    rows = [_r("*1", disabled=True)]  # desativada por alguém, sem prefixo
+    api = SetApi(rows)
+    imp = alteracoes.regras_nat(rows)[0]["impressao"]
+    with pytest.raises(ValueError):
+        alteracoes.aplicar(api, "desbloquear", ["*1"], imp)
+    assert api.sets(NAT) == []
+
+
+def test_conexao_cai_no_set_vira_routeroserror():
+    rows = [_r("*1")]
+    api = SetApi(rows)
+    api.falhas = {NAT + "/set": OSError("caiu")}
+    imp = alteracoes.regras_nat(rows)[0]["impressao"]
+    orig = SetApi.__call__
+
+    def cai(self, cmd, **kw):
+        if cmd == NAT + "/set":
+            raise OSError("caiu")
+        yield from orig(self, cmd, **kw)
+    api.__class__ = type("Cai", (SetApi,), {"__call__": cai})
+    with pytest.raises(alteracoes.RouterOsError):
+        alteracoes.aplicar(api, "bloquear", ["*1"], imp)
+
+
+def test_liberar_so_de_um_ip():
+    api = RwApi()
+    alteracoes.liberar_porta(api, PEDIDO | {"so_de": "200.1.2.3"}, "8.8.4.4", RES)
+    assert api.adds()[0]["src-address"] == "200.1.2.3"
+    api = RwApi()
+    alteracoes.liberar_porta(api, PEDIDO | {"so_de": None}, "8.8.4.4", RES)
+    assert "src-address" not in api.adds()[0]
+
+
+def test_bloquear_regra_ja_desativada_na_mk_recusa():
+    rows = [_r("*1", disabled=True)]
+    api = SetApi(rows)
+    with pytest.raises(ValueError, match="desativada"):
+        alteracoes.aplicar(api, "bloquear", ["*1"], alteracoes.regras_nat(rows)[0]["impressao"])
+    assert api.sets(NAT) == []

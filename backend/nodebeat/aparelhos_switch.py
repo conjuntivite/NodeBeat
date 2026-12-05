@@ -74,11 +74,19 @@ def montar(linhas: list[dict], portas: dict[str, dict], ips_switches: set[str],
             por_ip.setdefault(l["ip"], []).append(l["mac"])
     recentes = [l["porta"] for l in linhas if l["visto_ultimo"] >= agora - PORTA_LIVRE]
     vistas, vistas_num = set(recentes), {_chave(p) for p in recentes} - {None}
+    livres = sorted((n for n, v in portas.items() if not v.get("up") and n not in vistas and num_porta(n) not in vistas_num),
+                    key=_num)
+    up_num = {_chave(u) for u in uplink} - {None}
+
+    def estado(n: str) -> str:
+        if n in uplink or num_porta(n) in up_num:
+            return "uplink"
+        return "livre" if n in livres else "uso"
     return {
+        "portas": [{"nome": n, "estado": estado(n)} for n in sorted(portas, key=_num)],
         "aparelhos": aparelhos,
         "uplinks": sorted(({"porta": p, "n": sum(l["porta"] == p for l in linhas)} for p in uplink),
                           key=lambda u: _num(u["porta"])),
         "ips_repetidos": [{"ip": ip, "macs": sorted(m)} for ip, m in sorted(por_ip.items()) if len(m) > 1],
-        "portas_livres": sorted((n for n, v in portas.items() if not v.get("up") and n not in vistas and num_porta(n) not in vistas_num),
-                                key=_num),
+        "portas_livres": livres,
     }

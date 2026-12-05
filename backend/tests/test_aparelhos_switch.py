@@ -109,3 +109,10 @@ def test_uplink_pelo_mac_de_outro_switch_sem_ip():
     linhas = [linha("02:00:00:00:00:09", "0/24"), linha("cc:00:00:00:00:03", "0/24")]
     r = a.montar(linhas, PORTAS, set(), set(), T, macs_switches={"02:00:00:00:00:09"})
     assert r["aparelhos"] == [] and r["uplinks"] == [{"porta": "0/24", "n": 2}]
+
+
+def test_montar_lista_portas_em_ordem_com_estado():
+    linhas = [linha("aa:00:00:00:00:01", "0/1"), linha("02:00:00:00:00:09", "0/24")]
+    r = a.montar(linhas, PORTAS, set(), set(), T, macs_switches={"02:00:00:00:00:09"})
+    assert r["portas"] == [{"nome": "0/1", "estado": "uso"}, {"nome": "0/2", "estado": "livre"},
+                           {"nome": "0/3", "estado": "livre"}, {"nome": "0/24", "estado": "uplink"}]

@@ -777,7 +777,8 @@ async def run_unifi(db, r, settings: Settings, now: datetime, *, ler=unifi.ler, 
                     if str(idx) in sw["portas"]:
                         sw["portas"][str(idx)]["clientes"] = cli
                 await r.set(f"unifi:eq:{eq['id']}", json.dumps(
-                    {"lido_em": now.isoformat(), "sistema": sw["sistema"], "portas": sw["portas"]}), ex=600)  # velho expira se o controlador some
+                    {"lido_em": now.isoformat(), "sistema": sw["sistema"], "portas": sw["portas"],
+                     "mac": (sw["mac"] or "").lower()}), ex=600)  # velho expira se o controlador some
                 try:
                     if await r.set(f"unifi:hist:{eq['id']}", "1", nx=True, ex=300):  # 1 retrato a cada 5 min
                         await store.inserir_retrato(db, unifi.retrato(eq["id"], sw, now))

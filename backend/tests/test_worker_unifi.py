@@ -164,3 +164,9 @@ async def test_unifi_grava_clientes_com_fio_no_switch(db, r):
     [l] = await store.listar_aparelhos_switch(db, eq)
     assert (l["porta"], l["mac"], l["ip"], l["nome"], l["fabricante"]) == (
         "12", "02:00:00:00:00:aa", "198.51.100.7", "dvr", "Hikvision")
+
+
+async def test_estado_unifi_guarda_o_mac_do_switch(db, r):
+    eq = await com_switch(db)
+    await run_unifi(db, r, CFG, T0, ler=falso())
+    assert json.loads(await r.get(f"unifi:eq:{eq}"))["mac"] == MAC

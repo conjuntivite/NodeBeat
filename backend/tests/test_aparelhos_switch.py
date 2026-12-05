@@ -94,3 +94,18 @@ async def test_gravar_upsert_troca_de_porta_ip_ultimo_conhecido_e_limpeza(db):
     assert await store.listar_aparelhos_switch(db, "outro") == []
     await store.gravar_aparelhos_switch(db, "e1", [], T + timedelta(days=31))
     assert await store.listar_aparelhos_switch(db, "e1") == []      # > 30 dias sem ver: some
+
+
+def test_portas_livres_e_link_pelo_nome_exato_quando_ha_nome():
+    portas = {"Gi1/0/1": {"up": False, "velocidade": None, "desde": T.isoformat()},
+              "Te1/0/1": {"up": False, "velocidade": None, "desde": T.isoformat()}}
+    r = a.montar([linha("aa:00:00:00:00:01", "Gi1/0/1")], portas, set(), set(), T)
+    assert r["portas_livres"] == ["Te1/0/1"]  # Te1/0/1 não é a "1" do Gi1/0/1
+    r = a.montar([linha("aa:00:00:00:00:01", "1")], portas, set(), set(), T)  # linha do UniFi: casa pelo número
+    assert r["portas_livres"] == []
+
+
+def test_uplink_pelo_mac_de_outro_switch_sem_ip():
+    linhas = [linha("02:00:00:00:00:09", "0/24"), linha("cc:00:00:00:00:03", "0/24")]
+    r = a.montar(linhas, PORTAS, set(), set(), T, macs_switches={"02:00:00:00:00:09"})
+    assert r["aparelhos"] == [] and r["uplinks"] == [{"porta": "0/24", "n": 2}]

@@ -44,11 +44,17 @@ def _iso(d):
     return d.isoformat() if isinstance(d, datetime) else d
 
 
+def _chave(porta: str) -> str | None:
+    """Linha do UniFi ("12") casa pelo número; nome SNMP ("Gi1/0/1") só pelo nome exato (Te1/0/1 também é "1")."""
+    return num_porta(porta) if str(porta).isdigit() else None
+
+
 def montar(linhas: list[dict], portas: dict[str, dict], ips_switches: set[str],
-           portas_uplink_unifi: set[str], agora: datetime) -> dict:
+           portas_uplink_unifi: set[str], agora: datetime, macs_switches: set[str] = frozenset()) -> dict:
     por_num = {num_porta(n): v for n, v in portas.items()}
     uplink = {l["porta"] for l in linhas
-              if (l.get("ip") and l["ip"] in ips_switches) or num_porta(l["porta"]) in portas_uplink_unifi}
+              if (l.get("ip") and l["ip"] in ips_switches) or l["mac"] in macs_switches
+              or num_porta(l["porta"]) in portas_uplink_unifi}
     aparelhos = []
     for l in linhas:
         if l["porta"] in uplink:
@@ -56,7 +62,7 @@ def montar(linhas: list[dict], portas: dict[str, dict], ips_switches: set[str],
         trocou = l.get("trocou_em") and l["trocou_em"] >= agora - TROCA
         aparelhos.append({
             "mac": l["mac"], "ip": l.get("ip"), "nome": l.get("nome"), "fabricante": l.get("fabricante"),
-            "porta": l["porta"], "link": portas.get(l["porta"]) or por_num.get(num_porta(l["porta"])),
+            "porta": l["porta"], "link": portas.get(l["porta"]) or por_num.get(_chave(l["porta"])),
             "visto_ultimo": _iso(l["visto_ultimo"]), "presente": l["visto_ultimo"] >= agora - PRESENTE,
             "porta_anterior": l.get("porta_anterior") if trocou else None,
             "trocou_em": _iso(l["trocou_em"]) if trocou else None,
@@ -66,12 +72,13 @@ def montar(linhas: list[dict], portas: dict[str, dict], ips_switches: set[str],
     for l in linhas:
         if l.get("ip") and l["visto_ultimo"] >= agora - REPETIDO:
             por_ip.setdefault(l["ip"], []).append(l["mac"])
-    vistas = {num_porta(l["porta"]) for l in linhas if l["visto_ultimo"] >= agora - PORTA_LIVRE}
+    recentes = [l["porta"] for l in linhas if l["visto_ultimo"] >= agora - PORTA_LIVRE]
+    vistas, vistas_num = set(recentes), {_chave(p) for p in recentes} - {None}
     return {
         "aparelhos": aparelhos,
         "uplinks": sorted(({"porta": p, "n": sum(l["porta"] == p for l in linhas)} for p in uplink),
                           key=lambda u: _num(u["porta"])),
         "ips_repetidos": [{"ip": ip, "macs": sorted(m)} for ip, m in sorted(por_ip.items()) if len(m) > 1],
-        "portas_livres": sorted((n for n, v in portas.items() if not v.get("up") and num_porta(n) not in vistas),
+        "portas_livres": sorted((n for n, v in portas.items() if not v.get("up") and n not in vistas and num_porta(n) not in vistas_num),
                                 key=_num),
     }

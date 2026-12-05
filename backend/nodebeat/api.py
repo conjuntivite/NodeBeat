@@ -1488,18 +1488,24 @@ def create_app(db, r, settings) -> FastAPI:
         apelido = {str(a["mac"]).lower(): a["apelido"] for a in arp if a.get("apelido")}
         for l in linhas:
             l["nome"] = l.get("nome") or apelido.get(l["mac"])
+        outros = [e for e in todos if e["tipo"] == "switch" and e["id"] != id]
         bruto = await r.get(f"unifi:eq:{id}")
         uplink_unifi = {str(i) for i, p in ((json.loads(bruto).get("portas") or {}) if bruto else {}).items()
                         if p.get("uplink")}
+        macs_sw = {m for e in outros if (b := await r.get(f"unifi:eq:{e['id']}")) and (m := json.loads(b).get("mac"))}
         out = aparelhos_switch.montar(
             linhas, ((await history.load_eq_states(r)).get(id) or {}).get("portas") or {},
-            {e["ip"] for e in todos if e["tipo"] == "switch" and e["id"] != id}, uplink_unifi, agora)
-        usados = {e["ip"] for e in todos} | {l["ip"] for l in linhas if l.get("ip") and l["visto_ultimo"] >= mes}
+            {e["ip"] for e in outros}, uplink_unifi, agora, macs_sw)
+        firewalls = await store.listar_firewalls(db)
+        usados = {e["ip"] for e in todos} | {fw["ip"] for fw in firewalls if fw.get("ip")}  # gateway nunca é livre
+        usados |= {l["ip"] for l in linhas if l.get("ip") and l["visto_ultimo"] >= mes}
         usados |= {a["ip"] for a in arp if a.get("ip") and a.get("visto_ultimo") and a["visto_ultimo"] >= mes}
         if eq["local"] == "sede":
             redes = list(settings.sede_redes)
         else:
-            redes = [x["rede"] for x in ((await store.get_inventario(db, eq["local"])) or {}).get("redes") or []]
+            inv = ((await store.get_inventario(db, eq["local"])) or {}).get("redes") or []
+            redes = [x["rede"] for x in inv]
+            usados |= {x["ip"] for x in inv if x.get("ip")}  # o endereço da própria MK (gateway)
             usados |= {a["ip"] for a in await store.listar_ips(db, eq["local"])}
         ip = ipaddress.ip_address(eq["ip"])
         rede = next((x for x in redes if ip in ipaddress.ip_network(x, strict=False)), None)

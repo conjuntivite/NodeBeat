@@ -149,7 +149,7 @@ async def _monta_e_calcula(client, db):
     mac = "44:19:b6:00:00:01"
     await store.gravar_aparelhos_switch(db, id, [{"mac": mac, "porta": "0/1", "ip": "192.168.1.4",
                                                  "nome": None, "fabricante": None}], agora)
-    fw = await store.inserir_firewall(db, {"nome": "fw", "ip": "192.168.1.254", "arp_base": agora})
+    fw = await store.inserir_firewall(db, {"nome": "fw", "ip": "192.168.1.6", "arp_base": agora})  # gateway: nunca livre
     await store.registrar_aparelhos(db, fw, [("192.168.1.2", mac)], agora)
     await store.apelidar_aparelho(db, fw, mac, "DVR")
     body = (await client.get(f"/api/equipamentos/{id}/aparelhos")).json()
@@ -157,8 +157,28 @@ async def _monta_e_calcula(client, db):
     [ap] = body["aparelhos"]
     assert ap["nome"] == "DVR" and ap["porta"] == "0/1"
     assert body["ips_livres"]["faixas"] == [{"de": "192.168.1.3", "ate": "192.168.1.3", "n": 1},
-                                            {"de": "192.168.1.5", "ate": "192.168.1.6", "n": 2}]
+                                            {"de": "192.168.1.5", "ate": "192.168.1.5", "n": 1}]
 
 
 async def test_aparelhos_equipamento_inexistente_404(client):
     assert (await client.get(f"/api/equipamentos/{OUTRO}/aparelhos")).status_code == 404
+
+
+async def test_aparelhos_uplink_pelo_mac_do_unifi_vizinho(client, db, r):
+    from datetime import UTC, datetime
+    id = await _novo(client)
+    vizinho = await _novo(client, ip="10.0.0.6", nome="Unifi")
+    await r.set(f"unifi:eq:{vizinho}", json.dumps({"mac": "02:00:00:00:00:09", "portas": {}}))
+    await store.gravar_aparelhos_switch(db, id, [{"mac": "02:00:00:00:00:09", "porta": "0/24", "ip": None,
+                                                 "nome": None, "fabricante": None}], datetime.now(UTC))
+    body = (await client.get(f"/api/equipamentos/{id}/aparelhos")).json()
+    assert body["aparelhos"] == [] and body["uplinks"] == [{"porta": "0/24", "n": 1}]
+
+
+async def test_aparelhos_switch_de_mk_nao_oferece_o_ip_da_mk(client, db):
+    from datetime import UTC, datetime
+    mk = await criar(client)
+    id = await _novo(client, local=mk, ip="10.9.0.2")
+    await store.salvar_inventario(db, mk, {"redes": [{"rede": "10.9.0.0/29", "ip": "10.9.0.1"}]}, datetime.now(UTC))
+    body = (await client.get(f"/api/equipamentos/{id}/aparelhos")).json()
+    assert body["ips_livres"]["faixas"] == [{"de": "10.9.0.3", "ate": "10.9.0.6", "n": 4}]

@@ -630,3 +630,13 @@ async def set_anterior(db, mk_id: str, chave: str, anterior: dict | None) -> Non
     campo = "anteriores." + chave.encode().hex()
     op = {"$unset": {campo: ""}} if anterior is None else {"$set": {campo: anterior}}
     await db.seguranca.update_one({"_id": mk_id}, op, upsert=True)
+
+
+async def gravar_estado_backup(db, mk_id: str, situacao: str, motivo: str | None, agora: datetime, ok: bool) -> None:
+    """situacao: ok | falhou | sem_permissao | device_mode | sem_tunel; ultimo_ok só anda quando ok."""
+    campos = {"situacao": situacao, "motivo": motivo, "ultima_tentativa": agora} | ({"ultimo_ok": agora} if ok else {})
+    await db.backup_estado.update_one({"_id": mk_id}, {"$set": campos}, upsert=True)
+
+
+async def estados_backup(db) -> dict[str, dict]:
+    return {d.pop("_id"): d async for d in db.backup_estado.find()}

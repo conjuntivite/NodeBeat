@@ -10,6 +10,7 @@ import time
 from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Callable, Literal, TypeVar
 
 from bson import ObjectId
@@ -20,7 +21,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, aparelhos_switch, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, aparelhos_switch, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -493,6 +494,7 @@ def create_app(db, r, settings) -> FastAPI:
     async def status() -> dict:
         estados = await history.load_states(r)
         resumo = {"no_ar": 0, "com_alerta": 0, "fora": 0}
+        bk = await store.estados_backup(db)
         linhas = []
         for mk in await store.list_mks(db):
             st = estados.get(mk["id"])
@@ -507,7 +509,8 @@ def create_app(db, r, settings) -> FastAPI:
                             "cpu": (st or {}).get("cpu"), "mem": (st or {}).get("mem"),
                             "uptime": (st or {}).get("uptime"), "ifaces_ok": sum(ifaces.get(n) is True for n in vig),
                             "ifaces_total": len(vig), "alertas": alertas, "versao": (st or {}).get("versao"),
-                            "provedor": _provedor(mk)},
+                            "provedor": _provedor(mk),
+                            "backup_falhou": (bk.get(mk["id"]) or {}).get("situacao") in ("falhou", "sem_permissao")},
                            s in FORA))
         linhas.sort(key=lambda x: (not x[1], not x[0]["alertas"], x[0]["nome"].casefold()))
         eng = await r.get("engine")
@@ -754,6 +757,73 @@ def create_app(db, r, settings) -> FastAPI:
 
     def _via_txt(via: str) -> str:
         return " pelo túnel" if via == "tunel" else " pelo IP público"
+
+    _DIA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+    def _dia_ok(dia: str) -> None:
+        if not _DIA.match(dia):
+            raise HTTPException(422, "Dia inválido")
+
+    @mks.get("/mks/{id}/backups")
+    async def backups_da_mk(id: str) -> dict:
+        mk = await _achar(id)
+        e = (await store.estados_backup(db)).get(id) or {}
+        agora = datetime.now(UTC)
+        return {"situacao": e.get("situacao"), "motivo": e.get("motivo"), "ultimo_ok": e.get("ultimo_ok"),
+                "proximo": backups.proxima(agora).isoformat(),
+                "backups": [{"dia": b["dia"], "em": b["em"], "tamanhos": b["tamanhos"]}
+                            for b in await backups.listar(db, mk["id"])],
+                "admin_pode_adicionar_test": e.get("situacao") == "sem_permissao"}
+
+    @mks.get("/mks/{id}/backups/{dia}/mudancas")
+    async def mudancas_backup(id: str, dia: str, _: dict = Depends(auth.admin_user)) -> dict:
+        mk = await _achar(id)
+        _dia_ok(dia)
+        dias = [b["dia"] for b in await backups.listar(db, mk["id"])]
+        if dia not in dias:
+            raise HTTPException(404, "Backup não encontrado")
+        anteriores = [d for d in dias if d < dia]
+        if not anteriores:
+            return {"anterior": None, "linhas": []}
+        raiz, ler = Path(settings.backup_dir), backups.ler
+        antes = ler(raiz, settings.secret_key, mk["id"], anteriores[0], "rsc").decode("utf-8", "replace")
+        depois = ler(raiz, settings.secret_key, mk["id"], dia, "rsc").decode("utf-8", "replace")
+        return {"anterior": anteriores[0],
+                "linhas": [{"tipo": t, "texto": x} for t, x in backups.mudancas(antes, depois)]}
+
+    @mks.get("/mks/{id}/backups/{dia}/{formato}")
+    async def baixar_backup(id: str, dia: str, formato: str, user: dict = Depends(auth.admin_user)) -> Response:
+        mk = await _achar(id)
+        _dia_ok(dia)
+        if formato not in backups.NOMES:
+            raise HTTPException(422, "Formato inválido: backup ou rsc")
+        try:
+            dados = backups.ler(Path(settings.backup_dir), settings.secret_key, mk["id"], dia, formato)
+        except FileNotFoundError:
+            raise HTTPException(404, "Backup não encontrado") from None
+        await _registrar_alteracao(mk, f"Backup de {dia} (.{formato}) baixado por {user['usuario']}")
+        nome = re.sub(r"[^A-Za-z0-9_-]+", "_", mk["nome"]).strip("_") or "mk"
+        return Response(dados, media_type="application/octet-stream" if formato == "backup" else "text/plain",
+                        headers={"Content-Disposition": f'attachment; filename="{nome}-{dia}.{formato}"'})
+
+    @mks.post("/mks/{id}/backups")
+    async def backup_agora(id: str, user: dict = Depends(auth.admin_user)) -> dict:
+        mk = await _achar(id)
+        situacao = await backups.fazer_backup(db, r, settings, mk, datetime.now(UTC))
+        e = (await store.estados_backup(db)).get(mk["id"]) or {}
+        await _registrar_alteracao(mk, f"Backup pedido por {user['usuario']}: "
+                                       + ("feito" if situacao == "ok" else e.get("motivo") or situacao))
+        return {"situacao": situacao, "motivo": e.get("motivo")}
+
+    @mks.post("/mks/{id}/backups/permissao", status_code=204)
+    async def permitir_backup(id: str, user: dict = Depends(auth.admin_user)) -> Response:
+        mk = await _achar(id)
+        try:
+            await _na_mk_rw(mk, lambda api, ao: backup_mk.adicionar_test(api, ao), "permissão do backup")
+        except _Falha as e:
+            return JSONResponse({"detalhe": e.detalhe}, status_code=502)
+        await _registrar_alteracao(mk, f"Permissão test adicionada ao grupo nodebeat-rw (backup) por {user['usuario']}")
+        return Response(status_code=204)
 
     @mks.get("/mks/{id}/redes")
     async def redes_da_mk(id: str):

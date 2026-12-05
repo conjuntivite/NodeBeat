@@ -11,5 +11,5 @@ DEST=/opt/nodebeat
 git archive HEAD | ssh "$HOST" "pct exec $CT -- tar -x -C $DEST"
 # a tela vai inteira e substitui a anterior (sem sobra de arquivos de versões velhas)
 ssh "$HOST" "pct exec $CT -- bash -c 'rm -rf $DEST/frontend/build/web && mkdir -p $DEST/frontend/build/web'"
-tar -C frontend/build/web -c . | ssh "$HOST" "pct exec $CT -- tar -x -C $DEST/frontend/build/web"
+tar -C frontend/build/web -c . | ssh "$HOST" "pct exec $CT -- tar -x --no-same-owner -C $DEST/frontend/build/web"
 ssh "$HOST" "pct exec $CT -- bash -c 'cd $DEST && docker compose -f deploy/compose.yml --env-file deploy/.env up -d --build && conntrack -D -p udp --dport 514; docker compose -f deploy/compose.yml ps'"

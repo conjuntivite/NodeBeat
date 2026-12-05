@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Publica o commit atual: compila a tela aqui, manda código + tela ao CT 119 e reconstrói os containers.
+# Uso (da raiz do repo): bash deploy/deploy.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+HOST=root@192.168.60.200
+CT=119
+DEST=/opt/nodebeat
+
+(cd frontend && flutter build web --release --no-web-resources-cdn)
+git archive HEAD | ssh "$HOST" "pct exec $CT -- tar -x -C $DEST"
+# a tela vai inteira e substitui a anterior (sem sobra de arquivos de versões velhas)
+ssh "$HOST" "pct exec $CT -- bash -c 'rm -rf $DEST/frontend/build/web && mkdir -p $DEST/frontend/build/web'"
+tar -C frontend/build/web -c . | ssh "$HOST" "pct exec $CT -- tar -x -C $DEST/frontend/build/web"
+ssh "$HOST" "pct exec $CT -- bash -c 'cd $DEST && docker compose -f deploy/compose.yml --env-file deploy/.env up -d --build && conntrack -D -p udp --dport 514; docker compose -f deploy/compose.yml ps'"

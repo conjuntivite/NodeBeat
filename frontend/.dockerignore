@@ -1,4 +1,4 @@
-build
-.dart_tool
-.idea
-*.iml
+# Só a tela já compilada entra na imagem
+**
+!build/web
+!build/web/**

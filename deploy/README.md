@@ -31,7 +31,7 @@ Só o nginx (`web`) escuta fora; Mongo, Redis, API e worker ficam na rede intern
 Funciona num CT Debian 12 sem privilégios, com estes ajustes:
 
 - `features: nesting=1,keyctl=1` e `lxc.apparmor.profile: unconfined` no `/etc/pve/lxc/<ID>.conf`; sem o AppArmor liberado o runc não inicia containers.
-- **4 GB de RAM**: com 2 GB o build do Flutter web fica sem memória.
+- **4 GB de RAM**. A tela **não** é compilada no servidor: `bash deploy/deploy.sh` compila na máquina de quem publica (precisa do Flutter 3.50.0) e manda pronta. Compilar no CT esgotou a memória e derrubou o NodeBeat em 05/12/2026.
 - **Faixa do Docker**: se alguma rede de MK cair em `172.17.0.0/16` (padrão do `docker0`), troque em `/etc/docker/daemon.json`, por exemplo `{"bip":"10.250.0.1/24","default-address-pools":[{"base":"10.251.0.0/16","size":24}]}`.
 - **Origem coberta pelo IPsec**: se os túneis das MKs só aceitam uma rede da sede (ex.: `<REDE_SEDE_IPSEC>`), dê ao CT uma 2ª placa nessa rede (`<IP_CT_IPSEC>`) e um serviço no boot com rotas para as redes das MKs saindo com essa origem, mais SNAT dos containers (o MASQUERADE do Docker usaria o IP da outra placa):
   ```sh

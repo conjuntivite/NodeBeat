@@ -93,11 +93,14 @@ Card **"Backups"** no detalhe da MK:
 - Receptor que aceite login sem a senha de uso único, ou que deixe ler ou listar arquivos.
 - Rotina de backup atrasar o monitoramento.
 
+## Teste de 05/12 (KALAHARI, COSMOBRITA, PLAZA)
+
+- **`/tool fetch` exige a policy `test`** no grupo `nodebeat-rw` (sem ela: "not enough permissions"). Adicionada pelo NodeBeat, com registro no histórico, na KALAHARI, COSMOBRITA e PLAZA. As outras MKs precisam dela também: a rotina detecta a falta e o card mostra o comando (`/user group set nodebeat-rw policy=read,write,api,policy,ftp,sensitive,test`) e um botão para o admin adicionar pelo NodeBeat.
+- **Device-mode `home` bloqueia o `fetch`** na v7 ("not allowed by device-mode"), e só se muda com acesso físico. Hoje: NDTV, RESERVA DO LAGO, FEAT COLIVING, KALAHARI e GRAN PALAZZO (as 5 já anotadas para liberar em campo). A rotina pula essas MKs, sem contar como falha, e o card mostra "Envio bloqueado pelo device-mode da MK".
+- **A porta 2222 passa:** COSMOBRITA (v7) e PLAZA (v6) buscaram um arquivo em `192.168.1.253:2222` pelo túnel. A origem chega com NAT (192.168.60.250 e 192.168.50.254), então o receptor **não** pode filtrar pelo IP da MK: a senha de uso único é o que identifica a MK.
+
 ## Riscos a confirmar na 1ª MK de teste
 
-- **Se o SonicWall deixa passar TCP 2222 das redes dos túneis até o servidor.** O syslog (UDP 514) passa, mas isso não garante a porta nova. Se for bloqueada: parar e avisar o dono antes de seguir (decisão de 05/12), sem mexer no firewall.
-
-- Se o `nodebeat-rw` pode usar `/tool fetch` com as policies atuais (`read,write,api,policy,ftp,sensitive`).
 - Se o `fetch` com `mode=sftp upload=yes` funciona nas versões mais antigas (6.47).
 
 ## Deixado para quem constrói

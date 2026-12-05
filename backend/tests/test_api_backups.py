@@ -110,7 +110,7 @@ async def test_backup_agora_roda_em_segundo_plano(admin, db, r, raiz, monkeypatc
     id = (await admin.post("/api/mks", json=MK)).json()["id"]
     chamados, libera = [], asyncio.Event()
 
-    async def fazer(db_, r_, s, mk, agora):
+    async def fazer(db_, r_, s, mk, agora, **kw):
         chamados.append(mk["id"])
         await libera.wait()
         return "ok"
@@ -154,3 +154,30 @@ async def test_status_marca_backup_falhou(admin, db):
     await store.gravar_estado_backup(db, b, "device_mode", "x", T, ok=False)
     linhas = {m["id"]: m for m in (await admin.get("/api/status")).json()["mks"]}
     assert linhas[a]["backup_falhou"] is True and linhas[b]["backup_falhou"] is False
+
+
+async def test_pedido_ja_aparece_em_andamento_antes_do_backup_comecar(admin, db, r, raiz, monkeypatch):
+    """O card relê logo após o 202: se a tarefa ainda não pegou a trava, não pode parecer parado."""
+    import asyncio
+    id = (await admin.post("/api/mks", json=MK)).json()["id"]
+    libera, recebido = asyncio.Event(), {}
+
+    async def fazer(db_, r_, s, mk, agora, **kw):
+        recebido.update(kw)
+        await libera.wait()
+        return "ok"
+    monkeypatch.setattr(backups, "fazer_backup", fazer)
+    await admin.post(f"/api/mks/{id}/backups")
+    assert (await admin.get(f"/api/mks/{id}/backups")).json()["em_andamento"] is True
+    libera.set()
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert (await admin.get(f"/api/mks/{id}/backups")).json()["em_andamento"] is False
+    assert recebido == {"manual": True}
+
+
+async def test_lista_diz_se_o_backup_foi_manual(admin, db, raiz):
+    id = (await admin.post("/api/mks", json=MK)).json()["id"]
+    await backups.guardar(db, raiz, KEY, id, "2026-12-04", {"backup": b"B", "rsc": b"R"}, T)
+    await backups.guardar(db, raiz, KEY, id, "2026-12-05", {"backup": b"B", "rsc": b"R"}, T, manual=True)
+    assert [b["manual"] for b in (await admin.get(f"/api/mks/{id}/backups")).json()["backups"]] == [True, False]

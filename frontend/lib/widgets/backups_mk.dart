@@ -136,7 +136,7 @@ class _BackupsMkCardState extends State<BackupsMkCard> with Carrega<BackupsMkCar
     }
   }
 
-  Widget _linha(TradeTokens t, ({String dia, String em, int tamanhoBackup, int tamanhoRsc}) b, bool admin, bool temAnterior) {
+  Widget _linha(TradeTokens t, ({String dia, String em, int tamanhoBackup, int tamanhoRsc, bool manual}) b, bool admin, bool temAnterior) {
     final num = TradeType.bodyMd.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     return Container(
       padding: EdgeInsets.symmetric(vertical: t.space2),
@@ -144,7 +144,7 @@ class _BackupsMkCardState extends State<BackupsMkCard> with Carrega<BackupsMkCar
       child: Row(children: [
         Text(_diaMes(b.dia), style: num.copyWith(color: t.fgPrimary)),
         SizedBox(width: t.space2),
-        Text(_hora(b.em), style: num.copyWith(color: t.fgSecondary)),
+        Text(b.manual ? '${_hora(b.em)} · manual' : _hora(b.em), style: num.copyWith(color: t.fgSecondary)),
         SizedBox(width: t.space4),
         Expanded(child: Text('${_kb(b.tamanhoBackup)} · ${_kb(b.tamanhoRsc)}', style: num.copyWith(color: t.fgSecondary))),
         if (admin) ...[

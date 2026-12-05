@@ -1026,13 +1026,14 @@ class BackupsMk {
               em: b['em'] as String,
               tamanhoBackup: ((b['tamanhos'] ?? const {})['backup'] as num? ?? 0).toInt(),
               tamanhoRsc: ((b['tamanhos'] ?? const {})['rsc'] as num? ?? 0).toInt(),
+              manual: b['manual'] == true,
             )
         ];
 
   /// ok | falhou | sem_permissao | device_mode | sem_tunel | null (nunca rodou)
   final String? situacao, motivo, proximo, ultimoOk;
   final bool podeAdicionarTest, emAndamento;
-  final List<({String dia, String em, int tamanhoBackup, int tamanhoRsc})> backups;
+  final List<({String dia, String em, int tamanhoBackup, int tamanhoRsc, bool manual})> backups;
 }
 
 class RedesMk {

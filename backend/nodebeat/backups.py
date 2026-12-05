@@ -38,7 +38,8 @@ def _arq(raiz: Path, mk_id: str, dia: str, formato: str) -> Path:
     return Path(raiz) / mk_id / f"{dia}.{formato}.enc"
 
 
-async def guardar(db, raiz: Path, chave: str, mk_id: str, dia: str, arquivos: dict[str, bytes], agora: datetime) -> None:
+async def guardar(db, raiz: Path, chave: str, mk_id: str, dia: str, arquivos: dict[str, bytes], agora: datetime,
+                  manual: bool = False) -> None:
     """Cifra e grava o dia (sobrescreve o mesmo dia); só depois apaga os dias além dos MANTER mais recentes."""
     f = Fernet(chave.encode())
     (Path(raiz) / mk_id).mkdir(parents=True, exist_ok=True)
@@ -48,7 +49,7 @@ async def guardar(db, raiz: Path, chave: str, mk_id: str, dia: str, arquivos: di
         tmp.write_bytes(f.encrypt(dados))
         tmp.replace(destino)
     await db.backups.update_one({"_id": f"{mk_id}:{dia}"}, {"$set": {
-        "mk_id": mk_id, "dia": dia, "em": agora,
+        "mk_id": mk_id, "dia": dia, "em": agora, "manual": manual,
         "tamanhos": {k: len(v) for k, v in arquivos.items()},
         "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in arquivos.items()}}}, upsert=True)
     for velho in (await listar(db, mk_id))[MANTER:]:
@@ -87,7 +88,7 @@ def proxima(agora: datetime) -> datetime:
 
 
 async def fazer_backup(db, r, settings, mk: dict, agora: datetime, *, enviar=None, na_mk=routeros.na_mk,
-                       sessao=routeros.sessao) -> str:
+                       sessao=routeros.sessao, manual: bool = False) -> str:
     """Backup de uma MK só pelo túnel; devolve e grava a situação. Nunca apaga o que já estava guardado se falhar."""
     from nodebeat import backup_mk, backup_receptor  # receptor importa este módulo
     enviar = enviar or backup_mk.enviar
@@ -104,12 +105,12 @@ async def fazer_backup(db, r, settings, mk: dict, agora: datetime, *, enviar=Non
     if not await r.set(trava, "1", nx=True, ex=TRAVA_S):  # botão e rotina na mesma MK: o 2º não mexe no 1º
         return "em_andamento"
     try:
-        return await _fazer(db, r, settings, mk, agora, enviar, na_mk, sessao, estado)
+        return await _fazer(db, r, settings, mk, agora, enviar, na_mk, sessao, estado, manual)
     finally:
         await r.delete(trava)
 
 
-async def _fazer(db, r, settings, mk, agora, enviar, na_mk, sessao, estado) -> str:
+async def _fazer(db, r, settings, mk, agora, enviar, na_mk, sessao, estado, manual) -> str:
     from nodebeat import backup_ftp, backup_mk, backup_receptor
     raiz = Path(settings.backup_dir)
     entrada = raiz / "entrada" / mk["id"]
@@ -135,7 +136,7 @@ async def _fazer(db, r, settings, mk, agora, enviar, na_mk, sessao, estado) -> s
             if not arq.exists() or arq.stat().st_size != tamanhos[formato]:
                 return await estado("falhou", MSG_INCOMPLETO)
             arquivos[formato] = arq.read_bytes()
-        await guardar(db, raiz, settings.secret_key, mk["id"], dia_de(agora), arquivos, agora)
+        await guardar(db, raiz, settings.secret_key, mk["id"], dia_de(agora), arquivos, agora, manual)
         return await estado("ok")
     except Exception as e:  # nunca ecoar str(e): pode conter segredo
         log.warning("backup de %s falhou: %s", mk["id"], type(e).__name__)

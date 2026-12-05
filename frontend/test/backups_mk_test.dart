@@ -64,6 +64,14 @@ void main() {
     });
   }
 
+  testWidgets('backup manual aparece marcado na linha do dia', (t) async {
+    final d = _dados();
+    (d['backups'] as List).first['manual'] = true;
+    await _show(t, d);
+    expect(find.text('03:02 · manual'), findsOneWidget);
+    expect(find.textContaining('manual'), findsOneWidget); // só o do dia 05
+  });
+
   testWidgets('não-admin vê a lista sem as ações', (t) async {
     await _show(t, _dados(), admin: false);
     expect(find.textContaining('312 KB'), findsNWidgets(3));

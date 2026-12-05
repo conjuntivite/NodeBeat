@@ -771,10 +771,10 @@ def create_app(db, r, settings) -> FastAPI:
         agora = datetime.now(UTC)
         return {"situacao": e.get("situacao"), "motivo": e.get("motivo"), "ultimo_ok": e.get("ultimo_ok"),
                 "proximo": backups.proxima(agora).isoformat(),
-                "backups": [{"dia": b["dia"], "em": b["em"], "tamanhos": b["tamanhos"]}
+                "backups": [{"dia": b["dia"], "em": b["em"], "tamanhos": b["tamanhos"], "manual": b.get("manual", False)}
                             for b in await backups.listar(db, mk["id"])],
                 "admin_pode_adicionar_test": e.get("situacao") == "sem_permissao",
-                "em_andamento": bool(await r.exists(f"backup:lock:{mk['id']}"))}
+                "em_andamento": bool(await r.exists(f"backup:lock:{mk['id']}", f"backup:pedido:{mk['id']}"))}
 
     @mks.get("/mks/{id}/backups/{dia}/mudancas")
     async def mudancas_backup(id: str, dia: str, _: dict = Depends(auth.admin_user)) -> dict:
@@ -813,10 +813,12 @@ def create_app(db, r, settings) -> FastAPI:
     async def backup_agora(id: str, user: dict = Depends(auth.admin_user)) -> dict:
         """Responde na hora e roda em segundo plano: o backup pode passar do tempo do nginx (60 s)."""
         mk = await _achar(id)
+        pedido = f"backup:pedido:{mk['id']}"  # em andamento já na resposta: a tarefa ainda não pegou a trava
+        await r.set(pedido, "1", ex=backups.TRAVA_S)
 
         async def rodar():
             try:
-                situacao = await backups.fazer_backup(db, r, settings, mk, datetime.now(UTC))
+                situacao = await backups.fazer_backup(db, r, settings, mk, datetime.now(UTC), manual=True)
                 if situacao == "em_andamento":
                     return
                 e = (await store.estados_backup(db)).get(mk["id"]) or {}
@@ -824,6 +826,8 @@ def create_app(db, r, settings) -> FastAPI:
                                                + ("feito" if situacao == "ok" else e.get("motivo") or situacao))
             except Exception as e:  # nunca ecoar str(e): pode conter segredo
                 log.warning("backup pedido de %s falhou: %s", mk["id"], type(e).__name__)
+            finally:
+                await r.delete(pedido)
         tarefa = asyncio.create_task(rodar())
         _backups_rodando.add(tarefa)
         tarefa.add_done_callback(_backups_rodando.discard)

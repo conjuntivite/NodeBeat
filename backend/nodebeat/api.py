@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, aparelhos_switch, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -1476,6 +1476,34 @@ def create_app(db, r, settings) -> FastAPI:
             ficha = None
         return await _linha(eq, estado, await _mks_por_id()) | {"uplinks": (estado or {}).get("uplinks") or {},
                                                                "unifi": unifi_, "ficha": ficha}
+
+    @mks.get("/equipamentos/{id}/aparelhos")
+    async def aparelhos_eq(id: str) -> dict:
+        eq = await _eq(id)
+        agora = datetime.now(UTC)
+        mes = agora - timedelta(days=30)
+        linhas = await store.listar_aparelhos_switch(db, id)
+        todos = await store.listar_equipamentos(db)
+        arp = [a for fw in await store.listar_firewalls(db) for a in await store.listar_aparelhos(db, fw["id"])]
+        apelido = {str(a["mac"]).lower(): a["apelido"] for a in arp if a.get("apelido")}
+        for l in linhas:
+            l["nome"] = l.get("nome") or apelido.get(l["mac"])
+        bruto = await r.get(f"unifi:eq:{id}")
+        uplink_unifi = {str(i) for i, p in ((json.loads(bruto).get("portas") or {}) if bruto else {}).items()
+                        if p.get("uplink")}
+        out = aparelhos_switch.montar(
+            linhas, ((await history.load_eq_states(r)).get(id) or {}).get("portas") or {},
+            {e["ip"] for e in todos if e["tipo"] == "switch" and e["id"] != id}, uplink_unifi, agora)
+        usados = {e["ip"] for e in todos} | {l["ip"] for l in linhas if l.get("ip") and l["visto_ultimo"] >= mes}
+        usados |= {a["ip"] for a in arp if a.get("ip") and a.get("visto_ultimo") and a["visto_ultimo"] >= mes}
+        if eq["local"] == "sede":
+            redes = list(settings.sede_redes)
+        else:
+            redes = [x["rede"] for x in ((await store.get_inventario(db, eq["local"])) or {}).get("redes") or []]
+            usados |= {a["ip"] for a in await store.listar_ips(db, eq["local"])}
+        ip = ipaddress.ip_address(eq["ip"])
+        rede = next((x for x in redes if ip in ipaddress.ip_network(x, strict=False)), None)
+        return out | {"ips_livres": aparelhos_switch.ips_livres(rede, usados), "lido": bool(linhas)}
 
     @mks.put("/equipamentos/{id}", status_code=204)
     async def editar_eq(id: str, body: EquipamentoPut) -> Response:

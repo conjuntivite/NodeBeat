@@ -123,3 +123,42 @@ async def test_ficha_do_switch_pelo_snmp_ou_pelo_unifi(client, r):
         "modelo": "US48PRO", "firmware": "7.6.11.17272", "atualizacao": True}}))
     f = (await client.get(f"/api/equipamentos/{id}")).json()["ficha"]
     assert f == {"fabricante": "Ubiquiti", "modelo": "US48PRO", "firmware": "7.6.11.17272", "atualizacao": True}
+
+
+async def test_aparelhos_do_switch_sem_leitura(client):
+    id = await _novo(client)
+    resp = await client.get(f"/api/equipamentos/{id}/aparelhos")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["lido"] is False and body["aparelhos"] == [] and body["ips_livres"]["motivo"]
+
+
+async def test_aparelhos_do_switch_monta_e_calcula_ips_livres(client, db):
+    redes = client._transport.app.state.settings.sede_redes
+    redes.append("192.168.1.0/29")
+    try:
+        await _monta_e_calcula(client, db)
+    finally:
+        redes.remove("192.168.1.0/29")
+
+
+async def _monta_e_calcula(client, db):
+    from datetime import UTC, datetime
+    id = await _novo(client, ip="192.168.1.1")
+    agora = datetime.now(UTC)
+    mac = "44:19:b6:00:00:01"
+    await store.gravar_aparelhos_switch(db, id, [{"mac": mac, "porta": "0/1", "ip": "192.168.1.4",
+                                                 "nome": None, "fabricante": None}], agora)
+    fw = await store.inserir_firewall(db, {"nome": "fw", "ip": "192.168.1.254", "arp_base": agora})
+    await store.registrar_aparelhos(db, fw, [("192.168.1.2", mac)], agora)
+    await store.apelidar_aparelho(db, fw, mac, "DVR")
+    body = (await client.get(f"/api/equipamentos/{id}/aparelhos")).json()
+    assert body["lido"] is True
+    [ap] = body["aparelhos"]
+    assert ap["nome"] == "DVR" and ap["porta"] == "0/1"
+    assert body["ips_livres"]["faixas"] == [{"de": "192.168.1.3", "ate": "192.168.1.3", "n": 1},
+                                            {"de": "192.168.1.5", "ate": "192.168.1.6", "n": 2}]
+
+
+async def test_aparelhos_equipamento_inexistente_404(client):
+    assert (await client.get(f"/api/equipamentos/{OUTRO}/aparelhos")).status_code == 404

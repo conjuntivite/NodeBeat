@@ -972,6 +972,8 @@ class AparelhosSwitch {
         uplinks = [for (final u in j['uplinks'] ?? const []) (porta: u['porta'] as String, n: (u['n'] as num).toInt())],
         ipsRepetidos = [for (final r in j['ips_repetidos'] ?? const []) (ip: r['ip'] as String, n: (r['macs'] as List).length)],
         portasLivres = List<String>.from(j['portas_livres'] ?? const []),
+        portas = [for (final p in j['portas'] ?? const []) (nome: p['nome'] as String, estado: p['estado'] as String)],
+        ipsRede = (j['ips_livres'] ?? const {})['rede'] as String?,
         ipsMotivo = (j['ips_livres'] ?? const {})['motivo'] as String?,
         ipsFaixas = [
           for (final f in (j['ips_livres'] ?? const {})['faixas'] ?? const [])
@@ -982,7 +984,8 @@ class AparelhosSwitch {
   final List<({String porta, int n})> uplinks;
   final List<({String ip, int n})> ipsRepetidos;
   final List<String> portasLivres;
-  final String? ipsMotivo;
+  final List<({String nome, String estado})> portas;
+  final String? ipsRede, ipsMotivo;
   final List<({String de, String ate, int n})> ipsFaixas;
 }
 

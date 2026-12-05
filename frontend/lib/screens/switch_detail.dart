@@ -14,7 +14,6 @@ import '../widgets/shell.dart';
 import '../widgets/paginador.dart';
 
 /// Velocidade em Mbps: 1000 -> "1 Gbps", 100 -> "100 Mbps".
-String velocidadeTxt(int mbps) => mbps >= 1000 ? '${mbps % 1000 == 0 ? mbps ~/ 1000 : mbps / 1000} Gbps' : '$mbps Mbps';
 
 /// Decimal com vírgula e 1 casa: 2.5 -> "2,5"; null -> "—".
 String _dec(double? v) => v == null ? '—' : v.toStringAsFixed(1).replaceAll('.', ',');

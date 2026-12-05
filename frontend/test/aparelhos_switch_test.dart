@@ -33,7 +33,14 @@ final _cheio = {
   'uplinks': [{'porta': '0/24', 'n': 2}],
   'ips_repetidos': [{'ip': '192.168.1.80', 'macs': ['aa:00:00:00:00:01', 'aa:00:00:00:00:02']}],
   'portas_livres': ['0/3'],
-  'ips_livres': {'rede': '192.168.1.0/24', 'motivo': null, 'faixas': [{'de': '192.168.1.5', 'ate': '192.168.1.6', 'n': 2}]},
+  'portas': [
+    {'nome': '0/1', 'estado': 'uso'}, {'nome': '0/2', 'estado': 'uso'}, {'nome': '0/3', 'estado': 'livre'},
+    {'nome': '0/24', 'estado': 'uplink'},
+  ],
+  'ips_livres': {
+    'rede': '192.168.1.0/24', 'motivo': null,
+    'faixas': [{'de': '192.168.1.5', 'ate': '192.168.1.6', 'n': 2}, {'de': '192.168.1.197', 'ate': '192.168.1.225', 'n': 29}],
+  },
 };
 
 Future<void> _show(WidgetTester t, Map<String, dynamic> dados, Brightness b) async {
@@ -48,6 +55,19 @@ Future<void> _show(WidgetTester t, Map<String, dynamic> dados, Brightness b) asy
 }
 
 void main() {
+  test('resumirPortas agrupa por prefixo e junta sequências', () {
+    expect(resumirPortas(['Gi1/0/1', 'Gi1/0/2', 'Gi1/0/3', 'Gi1/0/5', 'Te1/0/25', 'Te1/0/26', 'Gi1/0/29', 'Gi1/0/30']),
+        'Gi1/0/1–3, 5, 29–30 · Te1/0/25–26');
+    expect(resumirPortas(['3', '4', '7']), '3–4, 7');
+    expect(resumirPortas([]), 'nenhuma');
+  });
+
+  test('curtoIp encurta faixas da mesma /24', () {
+    expect(curtoFaixa('192.168.1.197', '192.168.1.225'), '.197–.225');
+    expect(curtoFaixa('10.0.0.255', '10.0.1.3'), '10.0.0.255–10.0.1.3');
+    expect(curtoFaixa('192.168.1.21', '192.168.1.21'), '.21');
+  });
+
   for (final b in [Brightness.light, Brightness.dark]) {
     testWidgets('$b: sem leitura mostra o aviso', (t) async {
       await _show(t, {
@@ -62,7 +82,7 @@ void main() {
       expect(find.text('192.168.1.50'), findsOneWidget);
       expect(find.text('DVR recepcao'), findsOneWidget);
       expect(find.textContaining('Hikvision'), findsOneWidget);
-      expect(find.textContaining('porta 0/1'), findsOneWidget);
+      expect(find.text('0/1'), findsOneWidget);
       expect(find.textContaining('era a porta 0/3'), findsOneWidget);
     });
 
@@ -71,13 +91,25 @@ void main() {
       expect(find.textContaining('visto há 2 h'), findsOneWidget);
     });
 
-    testWidgets('$b: IP repetido no topo, uplink resumido e faixa livre', (t) async {
+    testWidgets('$b: IP repetido, números do topo e faixa livre', (t) async {
       await _show(t, _cheio, b);
       expect(find.text('192.168.1.80 em uso por 2 aparelhos'), findsOneWidget);
-      expect(find.textContaining('porta 0/24: outro switch (2 aparelhos)'), findsOneWidget);
-      expect(find.text('Portas: 0/3'), findsOneWidget);
-      expect(find.textContaining('192.168.1.5 – 192.168.1.6 (2)'), findsOneWidget);
-      expect(find.text('Aparelho desligado com IP fixo não aparece: livre quer dizer sem uso visto'), findsOneWidget);
+      expect(find.text('Aparelhos aqui'), findsOneWidget);
+      expect(find.text('1 de 4'), findsOneWidget); // portas livres
+      expect(find.text('31 de 254'), findsOneWidget); // IPs livres
+      expect(find.text('0/24'), findsOneWidget);
+      expect(find.text('2 aparelhos atrás dele'), findsOneWidget);
+      expect(find.text('0/3'), findsOneWidget); // texto resumido das portas livres
+      expect(find.textContaining('Primeiro livre 192.168.1.5'), findsOneWidget);
+      expect(find.textContaining('.197–.225 (29)'), findsOneWidget);
+      expect(find.textContaining('Aparelho desligado com IP fixo não aparece: livre quer dizer sem uso visto'), findsOneWidget);
+    });
+
+    testWidgets('$b: ver as faixas abre a lista completa', (t) async {
+      await _show(t, _cheio, b);
+      await t.tap(find.text('ver as 2 faixas'));
+      await t.pump();
+      expect(find.text('192.168.1.5 – 192.168.1.6'), findsOneWidget);
     });
   }
 

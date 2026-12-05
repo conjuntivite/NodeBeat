@@ -16,6 +16,9 @@ String relativo(String? iso, {DateTime? now}) {
   return '${m ~/ 1440} d';
 }
 
+/// 1000 -> "1 Gbps", 100 -> "100 Mbps".
+String velocidadeTxt(int mbps) => mbps >= 1000 ? '${mbps % 1000 == 0 ? mbps ~/ 1000 : mbps / 1000} Gbps' : '$mbps Mbps';
+
 String two(int n) => n.toString().padLeft(2, '0');
 
 /// ISO 8601 -> "dd/MM/yyyy HH:mm" no horário local.

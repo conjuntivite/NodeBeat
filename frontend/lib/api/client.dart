@@ -978,15 +978,11 @@ class RedeCriada {
         cidr = j['cidr'] as String?,
         interface = j['interface'] as String?,
         separada = j['separada'] == true,
-        sede = j['sede'] as String?,
         dhcp = j['dhcp'] == true;
   final String nome;
 
   /// null: a criação ficou pela metade (sem endereço); só dá para remover.
   final String? cidr, interface;
-
-  /// 'ligada' | 'desligada' | null (sem caminho pelo túnel).
-  final String? sede;
   final bool separada, dhcp;
 }
 
@@ -1337,7 +1333,7 @@ class ApiClient {
 
   Future<RedesMk> redesMk(String id) async => RedesMk.fromJson(await _send('GET', '/mks/$id/redes'));
 
-  /// Devolve os avisos (ex.: o passo manual no SonicWall da sede).
+  /// Devolve os avisos (ex.: a sede ainda não alcança a rede pela VPN).
   Future<List<String>> criarRede(String id,
           {required String nome, required String cidr, required String modo, required String interface, int? vlanId,
           required bool separada}) async =>
@@ -1346,9 +1342,6 @@ class ApiClient {
       }))['avisos'] ?? const []);
 
   Future<void> removerRede(String id, String nome) => _send('DELETE', '/mks/$id/redes/${Uri.encodeComponent(nome)}');
-
-  Future<void> ligarSedeRede(String id, String nome, bool ligada) =>
-      _send('PUT', '/mks/$id/redes/${Uri.encodeComponent(nome)}/sede', body: {'ligada': ligada});
 
   Future<void> separarRede(String id, String nome, bool separada) =>
       _send('PUT', '/mks/$id/redes/${Uri.encodeComponent(nome)}/separada', body: {'separada': separada});

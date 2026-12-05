@@ -1,8 +1,9 @@
-"""Rede nova na MK (lote 4): porta livre, VLAN ou mesmo cabo/bridge; separada ou não; alcançável pela sede.
+"""Rede nova na MK (lote 4): porta livre, VLAN ou mesmo cabo/bridge; separada ou não.
 
 Tudo que é criado leva o comentário `nodebeat-rede:<nome>`, e "Remover rede" desfaz só o que tem esse comentário.
-Validação inteira antes da 1ª escrita. O caminho da sede (policy IPsec) nasce desligado: liga depois que a rede
-entra na VPN do SonicWall (passo manual), para a fase 2 não ficar falhando em loop.
+Validação inteira antes da 1ª escrita. O caminho da sede pelo túnel IPsec está em standby (decisão do dono, 05/12/2026):
+precisa da rede também na VPN do SonicWall, e o NodeBeat ainda não gerencia o firewall. Até lá, túnel e NAT da MK
+não são tocados; a versão com policy + exceção de NAT está no histórico do git (commit ae17488).
 """
 from __future__ import annotations
 
@@ -19,10 +20,9 @@ FILTRO = "/ip/firewall/filter"
 NAT = "/ip/firewall/nat"
 MODOS = ("porta", "vlan", "bridge")
 NOME = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
-# sa-src/sa-dst ficam de fora: só leitura na v7 (o peer já leva os endereços)
-_COPIAR = ("peer", "proposal", "protocol", "ipsec-protocols")
+AVISO_SEDE = "A sede ainda não alcança esta rede pela VPN: fica para quando o NodeBeat gerenciar o firewall"
 _TABELAS = (POLICY, NAT, FILTRO, "/ip/dhcp-server", "/ip/dhcp-server/network", "/ip/pool", "/ip/address",
-            "/interface/list/member", "/interface/vlan")  # também a ordem de remover
+            "/interface/list/member", "/interface/vlan")  # também a ordem de remover (policy e NAT: limpa sobra de versões antigas)
 
 
 def _l(api, caminho: str) -> list[dict]:
@@ -72,13 +72,10 @@ def ler_opcoes(api) -> dict:
         tag = TAG + nome
         com = {c: [r for r in rows if r.get("comment") == tag] for c, rows in tabelas.items()}
         end = next(iter(com["/ip/address"]), None)
-        pols = com[POLICY]
         criadas.append({
             "nome": nome, "cidr": str(_rede(end["address"])) if end else None,
             "interface": str(end.get("interface")) if end else None,
             "separada": bool(com[FILTRO]), "dhcp": bool(com["/ip/dhcp-server"]),
-            "sede": None if not pols else "desligada" if all(p.get("disabled") in (True, "yes", "true") for p in pols)
-            else "ligada",
         })
     return {"interfaces": e["interfaces"], "vlans": e["vlans"], "criadas": criadas}
 
@@ -154,31 +151,13 @@ def _topo_forward(api) -> str | None:
     return next((r[".id"] for r in _l(api, FILTRO) if r.get("chain") == "forward" and not r.get("dynamic")), None)
 
 
-def _na_sede(dst, sede: list[ipaddress.IPv4Network]) -> bool:
-    d = _rede(dst)
-    return bool(d and d.prefixlen > 0 and any(d.subnet_of(s) for s in sede))
-
-
-def criar_rede(api, pedido: dict, bloqueadas: list[tuple[str, str]] = (), ao_escrever=None,
-               sede: list[str] = ()) -> dict:
-    """Cria a rede; ValueError (nada escrito) se não cabe.
-    bloqueadas: (dono, rede) do túnel de outras MKs e da sede; sede: redes da sede (o caminho da VPN só vai para elas)."""
+def criar_rede(api, pedido: dict, bloqueadas: list[tuple[str, str]] = (), ao_escrever=None) -> dict:
+    """Cria a rede; ValueError (nada escrito) se não cabe. bloqueadas: (dono, rede) do túnel de outras MKs e da sede."""
     v = _validar(api, pedido, list(bloqueadas))
     rede, tag, nome = v["rede"], v["tag"], v["nome"]
-    redes_sede = [ipaddress.ip_network(s, strict=False) for s in sede]
     hosts = list(rede.hosts())
     gw = str(hosts[0])
     dhcp = v["modo"] != "bridge"  # dois DHCP na mesma bridge brigam
-    locais = [ipaddress.ip_network(x) for x in v["locais"]]
-    # só túnel estático para a sede: encrypt, com peer, saindo de uma rede local desta MK
-    tuneis = [p for p in _l(api, POLICY)
-              if not p.get("template") and not p.get("dynamic") and not p.get("disabled") and p.get("peer")
-              and str(p.get("action", "encrypt")) == "encrypt" and _na_sede(p.get("dst-address"), redes_sede)
-              and (src := _rede(p.get("src-address", ""))) and any(src.overlaps(x) for x in locais)]
-    destinos = {str(p["dst-address"]): p for p in tuneis}
-    nats = [n for n in _l(api, NAT) if n.get("chain") == "srcnat" and n.get("action") == "accept" and not n.get("dynamic")
-            and _na_sede(n.get("dst-address"), redes_sede)
-            and (src := _rede(n.get("src-address", ""))) and any(src.overlaps(x) for x in locais)]
 
     passos: list[tuple[str, dict]] = []
     iface = v["iface"]
@@ -200,13 +179,6 @@ def criar_rede(api, pedido: dict, bloqueadas: list[tuple[str, str]] = (), ao_esc
         ]
     if v["separada"]:
         passos += [(FILTRO + "/add", d) for d in _drops(str(rede), v["locais"], tag, _topo_forward(api))]
-    for n in {str(n["dst-address"]): n for n in nats}.values():  # sem NAT no caminho da sede, como as redes antigas
-        passos.append((NAT + "/add", {"chain": "srcnat", "action": "accept", "src-address": str(rede),
-                                      "dst-address": str(n["dst-address"]), "comment": tag, "place-before": n[".id"]}))
-    for dst, orig in destinos.items():
-        passos.append((POLICY + "/add", {"src-address": str(rede), "dst-address": dst, "tunnel": "yes",
-                                         "action": "encrypt", "level": "unique", "disabled": "yes", "comment": tag,
-                                         **{k: _sim(orig[k]) for k in _COPIAR if orig.get(k) not in (None, "")}}))
     if ao_escrever:
         ao_escrever()
     try:
@@ -220,14 +192,8 @@ def criar_rede(api, pedido: dict, bloqueadas: list[tuple[str, str]] = (), ao_esc
         avisos.append("Mesmo cabo: um aparelho pode trocar o próprio IP e entrar na outra rede; a separação é frágil")
     if v["modo"] == "vlan":
         avisos.append(f"Configure a VLAN {v['vlan']} nos switches entre a MK e os aparelhos")
-    if destinos:
-        avisos.append(f"No SonicWall da sede, inclua {rede} na rede remota da VPN desta MK; depois use "
-                      "'Ligar acesso da sede' (o NodeBeat não altera o firewall)")
-    elif not redes_sede:
-        avisos.append("Redes da sede não cadastradas no NodeBeat: a sede não alcança esta rede")
-    else:
-        avisos.append("MK sem túnel IPsec para a sede: a sede não alcança esta rede")
-    return {"gateway": gw, "interface": iface, "dhcp": dhcp, "sede": len(destinos), "avisos": avisos}
+    avisos.append(AVISO_SEDE)
+    return {"gateway": gw, "interface": iface, "dhcp": dhcp, "avisos": avisos}
 
 
 def remover_rede(api, nome: str) -> int:
@@ -259,12 +225,3 @@ def separar(api, nome: str, separada: bool) -> None:
         for d in _drops(str(rede), _locais(enderecos, rede), tag, _topo_forward(api)):
             list(api(FILTRO + "/add", **d))
 
-
-def ligar_sede(api, nome: str, ligada: bool) -> int:
-    """Liga (depois do passo no SonicWall) ou desliga as policies da sede desta rede."""
-    pols = [p for p in _l(api, POLICY) if p.get("comment") == TAG + nome]
-    if not pols:
-        raise ValueError(f"A rede '{nome}' não tem caminho pelo túnel para a sede")
-    for p in pols:
-        list(api(POLICY + "/set", **{".id": p[".id"], "disabled": "no" if ligada else "yes"}))
-    return len(pols)

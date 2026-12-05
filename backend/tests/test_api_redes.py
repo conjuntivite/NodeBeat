@@ -104,11 +104,9 @@ async def test_queda_no_meio_502_e_historico(client, r, fake):
     assert any("Falhou" in h["detalhe"] for h in await history.history(r, id))
 
 
-async def test_ligar_acesso_da_sede_e_nome_invalido(client, r, fake):
+async def test_sem_rota_de_ligar_sede_e_nome_invalido_422(client, fake):
     id = await criar(client, senha_rw="senha-rw-123")
     assert (await client.post(f"/api/mks/{id}/redes", json=PED)).status_code == 201
-    assert fake.com_tag("/ip/ipsec/policy")[0]["disabled"] == "yes"
-    resp = await client.put(f"/api/mks/{id}/redes/gerencia/sede", json={"ligada": True})
-    assert resp.status_code == 200 and fake.com_tag("/ip/ipsec/policy")[0]["disabled"] == "no"
-    assert any("sede" in h["detalhe"] and "ligado" in h["detalhe"] for h in await history.history(r, id))
+    assert fake.com_tag("/ip/ipsec/policy") == []
+    assert (await client.put(f"/api/mks/{id}/redes/gerencia/sede", json={"ligada": True})).status_code in (404, 405)
     assert (await client.delete(f"/api/mks/{id}/redes/a%20b")).status_code == 422

@@ -89,8 +89,8 @@ final _redes = {
   ],
   'vlans': [],
   'criadas': [
-    {'nome': 'cameras', 'cidr': '192.168.71.0/24', 'interface': 'vlan71', 'separada': true, 'sede': 'desligada', 'dhcp': true},
-    {'nome': 'meia', 'cidr': null, 'interface': null, 'separada': false, 'sede': null, 'dhcp': false},
+    {'nome': 'cameras', 'cidr': '192.168.71.0/24', 'interface': 'vlan71', 'separada': true, 'dhcp': true},
+    {'nome': 'meia', 'cidr': null, 'interface': null, 'separada': false, 'dhcp': false},
   ],
 };
 
@@ -103,8 +103,8 @@ Future<List<http.Request>> _comRedes(WidgetTester t, {bool temRw = true}) async 
     if (req.method != 'GET') {
       envios.add(req);
       return _json(req.method == 'POST'
-          ? {'gateway': '192.168.70.1', 'interface': 'ether5', 'dhcp': true, 'sede': 1, 'via': 'tunel',
-              'avisos': ['No SonicWall da sede, inclua 192.168.70.0/24 na rede remota da VPN desta MK']}
+          ? {'gateway': '192.168.70.1', 'interface': 'ether5', 'dhcp': true, 'via': 'tunel',
+              'avisos': ['A sede ainda não alcança esta rede pela VPN: fica para quando o NodeBeat gerenciar o firewall']}
           : {'via': 'tunel'}, req.method == 'POST' ? 201 : 200);
     }
     return switch (req.url.path) {
@@ -130,11 +130,11 @@ void redes() {
   testWidgets('redes criadas: nome e faixa em cima, interface e estado embaixo', (t) async {
     await _comRedes(t);
     expect(find.text('cameras · 192.168.71.0/24'), findsOneWidget);
-    expect(find.textContaining('vlan71 · DHCP · separada · acesso da sede desligado'), findsOneWidget);
+    expect(find.text('vlan71 · DHCP · separada'), findsOneWidget);
     expect(find.textContaining('criação ficou pela metade'), findsOneWidget);
   });
 
-  testWidgets('criar rede em porta livre: só portas livres, manda o pedido e mostra o passo do SonicWall', (t) async {
+  testWidgets('criar rede em porta livre: só portas livres, manda o pedido e mostra o aviso da sede', (t) async {
     final envios = await _comRedes(t);
     await _toque(t, find.text('Criar rede'));
     final campos = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
@@ -147,7 +147,7 @@ void redes() {
     await _toque(t, find.widgetWithText(FilledButton, 'Criar'));
     expect(jsonDecode(envios.single.body), {'nome': 'gerencia', 'cidr': '192.168.70.0/24', 'modo': 'porta',
       'interface': 'ether5', 'vlan_id': null, 'separada': true});
-    expect(find.textContaining('SonicWall'), findsOneWidget);
+    expect(find.textContaining('gerenciar o firewall'), findsOneWidget);
   });
 
   testWidgets('faixa pública ou máscara fora de /16–/29 não deixa criar', (t) async {
@@ -184,13 +184,14 @@ void redes() {
     expect(envios.last.url.path, '/api/mks/a/redes/cameras');
   });
 
-  testWidgets('ligar acesso da sede manda ligada=true; rede pela metade só tem Remover', (t) async {
-    final envios = await _comRedes(t);
+  testWidgets('menu sem acesso da sede (standby); rede pela metade só tem Remover', (t) async {
+    await _comRedes(t);
     await _toque(t, find.byTooltip('Ações da rede cameras'));
-    await _toque(t, find.text('Ligar acesso da sede'));
-    expect(envios.single.method, 'PUT');
-    expect(envios.single.url.path, '/api/mks/a/redes/cameras/sede');
-    expect(jsonDecode(envios.single.body), {'ligada': true});
+    expect(find.textContaining('acesso da sede'), findsNothing);
+    expect(find.text('Separar das outras redes'), findsNothing);
+    expect(find.text('Juntar com as outras redes'), findsOneWidget);
+    await t.tapAt(Offset.zero);
+    await t.pumpAndSettle();
     await _toque(t, find.byTooltip('Ações da rede meia'));
     expect(find.text('Separar das outras redes'), findsNothing);
     expect(find.text('Remover rede'), findsOneWidget);

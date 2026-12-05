@@ -37,6 +37,10 @@ Pedidos 11 e 15 da lista de 03/12 (`docs/2026-12-03-lista-melhorias-original.md`
 - **Remover rede:** apaga só o que tem a etiqueta. Uma rede que ficou pela metade aparece na lista para ser removida.
 - **Sobreposição:** só colide com redes **de túnel** de outras MKs e com a sede. Rede só local de outra MK não colide.
 
+## Standby (decisão do dono, 05/12)
+
+- **Caminho da sede pela VPN em standby** até o NodeBeat gerenciar o SonicWall. "Criar rede" não cria policy IPsec nem exceção de NAT, e o item "Ligar acesso da sede" saiu. A tela avisa que a sede ainda não alcança a rede. A versão com o caminho (policy desligada + NAT) está no commit `ae17488`. "Remover rede" ainda limpa policy/NAT etiquetados, se sobrar de antes.
+
 ## Fora deste lote
 
 - Configurar o lado do SonicWall: falta usuário de API com escrita. Depois dá para ao menos **conferir** pela API (só leitura), que já lê as VPNs site-to-site.

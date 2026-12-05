@@ -64,7 +64,6 @@ def mk(**extra):
     return Mk(base | extra)
 
 
-SEDE = ["192.168.0.0/24"]
 PED = {"nome": "gerencia", "cidr": "192.168.70.0/24", "modo": "porta", "interface": "ether5", "vlan_id": None,
        "separada": True}
 
@@ -76,9 +75,9 @@ def test_opcoes_lista_porta_livre_bridges_e_vlans():
     assert o["vlans"] == [{"id": 10, "interface": "bridge"}] and o["criadas"] == []
 
 
-def test_criar_em_porta_livre_com_dhcp_separada_e_sede():
+def test_criar_em_porta_livre_com_dhcp_e_separada_sem_tocar_no_tunel():
     api = mk()
-    res = redes_mk.criar_rede(api, PED, bloqueadas=[], sede=SEDE)
+    res = redes_mk.criar_rede(api, PED, bloqueadas=[])
     [a] = api.com_tag("/ip/address")
     assert a["address"] == "192.168.70.1/24" and a["interface"] == "ether5"
     [pool] = api.t["/ip/pool"]
@@ -94,16 +93,11 @@ def test_criar_em_porta_livre_com_dhcp_separada_e_sede():
                                                                        ("192.168.1.0/24", "192.168.70.0/24")}
     assert all(r["action"] == "drop" and r["chain"] == "forward" for r in drops)
     assert fw.index(drops[0]) < fw.index(next(r for r in fw if r[".id"] == "*f2"))
-    # sede: policy nova copiando o túnel existente, sem mexer na original
-    [pol] = api.com_tag("/ip/ipsec/policy")
-    assert pol["src-address"] == "192.168.70.0/24" and pol["dst-address"] == "192.168.0.0/24"
-    assert pol["peer"] == "sede" and pol["proposal"] == "prop-sede" and pol["tunnel"] == "yes"
-    assert pol["level"] == "unique"  # SA própria por par de redes, mesmo com a original em require
-    assert pol["disabled"] == "yes"  # liga depois do passo manual no SonicWall
-    assert "sa-src-address" not in pol and "sa-dst-address" not in pol  # só leitura na v7
-    assert next(r for r in api.t["/ip/ipsec/policy"] if r[".id"] == "*p1")["src-address"] == "192.168.1.0/24"
-    assert res["gateway"] == "192.168.70.1" and res["dhcp"] is True and res["sede"] == 1
-    assert any("SonicWall" in a and "192.168.70.0/24" in a for a in res["avisos"])
+    # caminho da sede em standby (05/12): túnel e NAT da MK ficam intactos
+    assert api.com_tag("/ip/ipsec/policy") == [] and api.com_tag("/ip/firewall/nat") == []
+    assert not [c for c, _ in api.chamadas if c.startswith(("/ip/ipsec", "/ip/firewall/nat")) and not c.endswith("/print")]
+    assert res == {"gateway": "192.168.70.1", "interface": "ether5", "dhcp": True,
+                   "avisos": [redes_mk.AVISO_SEDE]}
 
 
 def test_criar_em_vlan_cria_a_interface_e_recusa_id_repetido():
@@ -160,12 +154,6 @@ def test_nome_repetido_recusa():
         redes_mk.criar_rede(api, PED | {"cidr": "192.168.71.0/24", "interface": "bridge", "modo": "bridge"})
 
 
-def test_mk_sem_ipsec_cria_e_avisa_que_a_sede_nao_alcanca():
-    api = mk(**{"/ip/ipsec/policy": []})
-    res = redes_mk.criar_rede(api, PED, sede=SEDE)
-    assert res["sede"] == 0 and any("sem túnel" in a for a in res["avisos"])
-
-
 def test_remover_apaga_tudo_que_tem_a_etiqueta_e_nada_mais():
     api = mk()
     redes_mk.criar_rede(api, PED | {"modo": "vlan", "interface": "bridge", "vlan_id": 70})
@@ -182,11 +170,11 @@ def test_remover_apaga_tudo_que_tem_a_etiqueta_e_nada_mais():
 
 def test_separar_e_juntar_depois():
     api = mk()
-    redes_mk.criar_rede(api, PED | {"separada": False}, sede=SEDE)
+    redes_mk.criar_rede(api, PED | {"separada": False})
     redes_mk.separar(api, "gerencia", True)
     assert len(api.com_tag("/ip/firewall/filter")) == 2
     assert redes_mk.ler_opcoes(api)["criadas"] == [{"nome": "gerencia", "cidr": "192.168.70.0/24", "interface": "ether5",
-                                                   "separada": True, "sede": "desligada", "dhcp": True}]
+                                                   "separada": True, "dhcp": True}]
     redes_mk.separar(api, "gerencia", False)
     assert api.com_tag("/ip/firewall/filter") == []
 
@@ -234,58 +222,11 @@ def test_porta_que_parece_livre_mas_e_wan_ou_escrava_nao_esta_livre(extra):
         redes_mk.criar_rede(api, PED)
 
 
-def test_so_copia_policy_encrypt_estatica_para_a_sede():
-    api = mk()
-    api.t["/ip/ipsec/policy"] += [
-        {".id": "*p2", "src-address": "192.168.1.0/24", "dst-address": "10.50.0.0/16", "peer": "fornecedor",
-         "action": "encrypt", "tunnel": True},  # túnel de fornecedor: não é a sede
-        {".id": "*p3", "src-address": "192.168.1.0/24", "dst-address": "192.168.0.0/24", "action": "none"},  # bypass
-        {".id": "*p4", "src-address": "192.168.1.0/24", "dst-address": "192.168.0.0/24", "peer": "sede",
-         "action": "encrypt", "dynamic": True},
-        {".id": "*p5", "src-address": "192.168.1.0/24", "dst-address": "0.0.0.0/0", "peer": "sede", "action": "encrypt"},
-    ]
-    res = redes_mk.criar_rede(api, PED, sede=SEDE)
-    assert [(p["dst-address"], p["peer"]) for p in api.com_tag("/ip/ipsec/policy")] == [("192.168.0.0/24", "sede")]
-    assert res["sede"] == 1
-
-
-def test_sem_redes_da_sede_cadastradas_nao_cria_policy_e_avisa():
-    api = mk()
-    res = redes_mk.criar_rede(api, PED, sede=[])
-    assert api.com_tag("/ip/ipsec/policy") == [] and any("sede" in a for a in res["avisos"])
-
-
-def test_ligar_e_desligar_o_caminho_da_sede():
-    api = mk()
-    redes_mk.criar_rede(api, PED, sede=SEDE)
-    redes_mk.ligar_sede(api, "gerencia", True)
-    assert api.com_tag("/ip/ipsec/policy")[0]["disabled"] == "no"
-    assert redes_mk.ler_opcoes(api)["criadas"][0]["sede"] == "ligada"
-    redes_mk.ligar_sede(api, "gerencia", False)
-    assert api.com_tag("/ip/ipsec/policy")[0]["disabled"] == "yes"
-    api2 = mk()
-    redes_mk.criar_rede(api2, PED, sede=[])
-    with pytest.raises(ValueError, match="túnel"):
-        redes_mk.ligar_sede(api2, "gerencia", True)
-
-
 def test_place_before_pula_a_regra_dinamica_do_fasttrack():
     api = mk()
     api.t["/ip/firewall/filter"].insert(0, {".id": "*dummy", "chain": "forward", "action": "passthrough", "dynamic": True})
-    redes_mk.criar_rede(api, PED, sede=SEDE)
+    redes_mk.criar_rede(api, PED)
     assert all(kw.get("place-before") == "*f2" for c, kw in api.chamadas if c == "/ip/firewall/filter/add")
-
-
-def test_excecao_de_nat_para_a_sede_ganha_uma_igual_para_a_rede_nova():
-    api = mk(**{"/ip/firewall/nat": [
-        {".id": "*n1", "chain": "srcnat", "action": "accept", "src-address": "192.168.1.0/24", "dst-address": "192.168.0.0/24"},
-        {".id": "*n2", "chain": "srcnat", "action": "masquerade", "out-interface": "ether1"}]})
-    redes_mk.criar_rede(api, PED, sede=SEDE)
-    [n] = api.com_tag("/ip/firewall/nat")
-    assert n["src-address"] == "192.168.70.0/24" and n["dst-address"] == "192.168.0.0/24" and n["action"] == "accept"
-    assert [r[".id"] for r in api.t["/ip/firewall/nat"]].index(n[".id"]) < 2  # antes do masquerade
-    redes_mk.remover_rede(api, "gerencia")
-    assert [r[".id"] for r in api.t["/ip/firewall/nat"]] == ["*n1", "*n2"]
 
 
 def test_trap_da_mk_aparece_na_mensagem():
@@ -299,7 +240,7 @@ def test_trap_da_mk_aparece_na_mensagem():
         yield from orig(self, cmd, **kw)
     api.__class__ = type("Recusa", (Mk,), {"__call__": recusa})
     with pytest.raises(RouterOsError) as e:
-        redes_mk.criar_rede(api, PED, sede=SEDE)
+        redes_mk.criar_rede(api, PED)
     assert "unknown parameter comment" in e.value.detalhe and "Remover rede" in e.value.detalhe
 
 

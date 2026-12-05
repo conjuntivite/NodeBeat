@@ -93,7 +93,7 @@ class _FaixasMkCardState extends State<FaixasMkCard> with Carrega<FaixasMkCard, 
           builder: (d) => AlertDialog(
             title: const Text('Remover rede'),
             content: Text('Remover a rede ${c.nome} (${c.cidr}) da MK? Sai tudo que o NodeBeat criou para ela: '
-                'endereço, DHCP, bloqueios e o caminho da sede. Aparelhos nessa rede perdem a conexão.'),
+                'endereço, DHCP e bloqueios. Aparelhos nessa rede perdem a conexão.'),
             actions: [
               TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
               FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Remover')),
@@ -113,22 +113,13 @@ class _FaixasMkCardState extends State<FaixasMkCard> with Carrega<FaixasMkCard, 
         return c.separada ? 'Rede ${c.nome} agora se enxerga com as outras' : 'Rede ${c.nome} separada das outras';
       });
 
-  Future<void> _sede(RedeCriada c) => _escrever(() async {
-        final ligar = c.sede != 'ligada';
-        await widget.api.ligarSedeRede(widget.id, c.nome, ligar);
-        return ligar ? 'Acesso da sede à rede ${c.nome} ligado' : 'Acesso da sede à rede ${c.nome} desligado';
-      });
-
   Widget _criada(TradeTokens t, RedeCriada c) {
     final inteira = c.cidr != null;
     final estado = inteira
-        ? [c.interface ?? '—', if (c.dhcp) 'DHCP', c.separada ? 'separada' : 'se enxerga com as outras',
-            if (c.sede != null) 'acesso da sede ${c.sede == 'ligada' ? 'ligado' : 'desligado'}']
+        ? [c.interface ?? '—', if (c.dhcp) 'DHCP', c.separada ? 'separada' : 'se enxerga com as outras']
         : ['a criação ficou pela metade: remova e crie de novo'];
     final menu = <(String, VoidCallback)>[
       if (inteira) (c.separada ? 'Juntar com as outras redes' : 'Separar das outras redes', () => _separar(c)),
-      if (inteira && c.sede != null)
-        (c.sede == 'ligada' ? 'Desligar acesso da sede' : 'Ligar acesso da sede', () => _sede(c)),
       ('Remover rede', () => _remover(c)),
     ];
     return Padding(
@@ -329,8 +320,8 @@ class _CriarRedeDialogState extends State<_CriarRedeDialog> {
               value: _separada,
               onChanged: (v) => setState(() => _separada = v),
             ),
-            Text('Acesso da sede: o caminho pela VPN é criado desligado. Inclua a rede na VPN desta MK no SonicWall '
-                'e depois use "Ligar acesso da sede" no menu da rede.', style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
+            Text('A sede ainda não alcança a rede nova pela VPN: fica para quando o NodeBeat gerenciar o firewall.',
+                style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
             if (aviso != null)
               Padding(
                 padding: EdgeInsets.only(top: t.space2),

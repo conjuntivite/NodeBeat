@@ -28,8 +28,13 @@ async def sem_descr(ip, community):
     return None
 
 
+async def sem_fdb(ip, community):
+    return {}
+
+
 async def ciclos(db, r, eng, secs, **kw):
     kw.setdefault("ler_descr", sem_descr)
+    kw.setdefault("ler_fdb", sem_fdb)
     for s in secs:
         await run_equipamentos(db, r, eng, SET, T0 + timedelta(seconds=s), **kw)
 
@@ -151,7 +156,7 @@ async def _ciclos_estado_pai_fixo(db, r, pai_id, status_pai, filho, secs):
 
     eng = AlertEngine()
     for s in secs:
-        await run_equipamentos(db, r, eng, SET, T0 + timedelta(seconds=s), ping=ping, ler_portas=ler, ler_descr=sem_descr)
+        await run_equipamentos(db, r, eng, SET, T0 + timedelta(seconds=s), ping=ping, ler_portas=ler, ler_descr=sem_descr, ler_fdb=sem_fdb)
         await history.save_eq_state(r, pai_id, {"status": status_pai, "desde": T0.isoformat()})
 
 
@@ -180,7 +185,7 @@ async def test_limpeza_usa_todos_os_tipos(db, r):
     outro = await store.inserir_equipamento(db, {"tipo": "camera", "nome": "C", "ip": "1.1.1.1",
                                                  "local": "sede", "origem": "manual"})
     await history.save_eq_state(r, outro, {"status": "no_ar"})
-    await run_equipamentos(db, r, AlertEngine(), SET, T0, ping=ping_no, ler_descr=sem_descr)
+    await run_equipamentos(db, r, AlertEngine(), SET, T0, ping=ping_no, ler_descr=sem_descr, ler_fdb=sem_fdb)
     assert outro in await history.load_eq_states(r)
 
 
@@ -216,7 +221,7 @@ async def test_switch_lento_nao_segura_os_outros(db, r, monkeypatch):
             await asyncio.sleep(10)
         return {}
 
-    await asyncio.wait_for(run_equipamentos(db, r, AlertEngine(), SET, T0, ping=ping_ok, ler_portas=ler, ler_descr=sem_descr), 2)
+    await asyncio.wait_for(run_equipamentos(db, r, AlertEngine(), SET, T0, ping=ping_ok, ler_portas=ler, ler_descr=sem_descr, ler_fdb=sem_fdb), 2)
     st = await history.load_eq_states(r)
     assert st[rapido]["status"] == "no_ar" and lento not in st
 
@@ -280,3 +285,76 @@ async def test_sysdescr_que_falha_so_tenta_de_novo_no_dia_seguinte(db, r):
     await history.save_eq_state(r, id, {**(await history.load_eq_states(r))[id], "ficha_em": "lixo"})
     await ciclos(db, r, AlertEngine(), [90], ping=ping_ok, ler_portas=ler, ler_descr=descr)
     assert len(tentativas) == 2  # ficha_em inválido conta como vencido
+
+
+M1, M2 = "44:19:b6:00:00:01", "44:19:b6:00:00:02"
+
+
+async def porta_01(ip, community):
+    return {"0/1": {"up": True, "velocidade": 1000}}
+
+
+async def test_dell_grava_aparelhos_com_ip_do_arp_e_ignora_porta_inexistente(db, r):
+    from nodebeat.aparelhos import fabricante
+    eq_id = await manual_sede(db)
+    fw = await store.inserir_firewall(db, {"nome": "fw", "ip": "192.168.0.1", "arp_base": T0})
+    await store.registrar_aparelhos(db, fw, [("192.168.1.50", M1)], T0)
+
+    async def fdb(ip, community):
+        assert community == "public"
+        return {M1: "0/1", M2: "CPU"}
+
+    await ciclos(db, r, AlertEngine(), [0], ping=ping_ok, ler_portas=porta_01, ler_fdb=fdb)
+    [l] = await store.listar_aparelhos_switch(db, eq_id)
+    assert (l["mac"], l["porta"], l["ip"]) == (M1, "0/1", "192.168.1.50")
+    assert l["fabricante"] == fabricante(M1) and l["fabricante"]
+
+
+async def test_fdb_lento_nao_muda_status_nem_estado(db, r, monkeypatch):
+    import asyncio
+
+    from nodebeat import worker
+    monkeypatch.setattr(worker, "TIMEOUT_FDB_S", 0.01)
+    eq_id = await manual_sede(db)
+
+    async def fdb(ip, community):
+        await asyncio.sleep(1)
+        return {M1: "0/1"}
+
+    await ciclos(db, r, AlertEngine(), [0], ping=ping_ok, ler_portas=porta_01, ler_fdb=fdb)
+    st = (await history.load_eq_states(r))[eq_id]
+    assert st["status"] == "no_ar" and st["portas"]["0/1"]["up"]
+    assert await store.listar_aparelhos_switch(db, eq_id) == []
+
+
+async def test_fdb_com_erro_nao_muda_status(db, r):
+    eq_id = await manual_sede(db)
+
+    async def fdb(ip, community):
+        raise snmp.SnmpErro("x")
+
+    await ciclos(db, r, AlertEngine(), [0], ping=ping_ok, ler_portas=porta_01, ler_fdb=fdb)
+    assert (await history.load_eq_states(r))[eq_id]["status"] == "no_ar"
+
+
+async def test_switch_unifi_nao_le_fdb(db, r):
+    eq_id = await manual_sede(db)
+    await r.set(f"unifi:eq:{eq_id}", json.dumps({"portas": {}}))
+
+    async def fdb(ip, community):
+        raise AssertionError("não deveria ler")
+
+    await ciclos(db, r, AlertEngine(), [0], ping=ping_ok, ler_portas=porta_01, ler_fdb=fdb)
+    assert (await history.load_eq_states(r))[eq_id]["status"] == "no_ar"
+
+
+async def test_switch_de_mk_usa_ip_do_inventario(db, r):
+    mk_id, eq_id = await descoberto(db, r)
+    await store.registrar_ips(db, mk_id, [{"ip": "10.0.0.60", "mac": M1.upper()}], T0)
+
+    async def fdb(ip, community):
+        return {M1: "0/1"}
+
+    await ciclos(db, r, AlertEngine(), [0], ping=ping_ok, ler_portas=porta_01, ler_fdb=fdb)
+    [l] = await store.listar_aparelhos_switch(db, eq_id)
+    assert l["ip"] == "10.0.0.60"

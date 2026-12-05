@@ -27,6 +27,7 @@ REINICIO = "reinicio:"  # + id da MK; TTL = janela sem alerta após reinício pe
 JANELA_REINICIO = 300
 CARENCIA_RETORNO_S = 300  # MK/switch pai que acabou de voltar: o de baixo ainda está subindo (energia)
 TIMEOUT_EQ_S = 20  # um switch lento não segura a rodada dos outros
+TIMEOUT_FDB_S = 30  # tabela de MACs: à parte, depois do estado salvo; estourar não mexe no switch
 # NODEBEAT_WEBHOOK_ATIVO=0 desliga a abertura de tickets; a queda continua no histórico/painel
 WEBHOOK_ATIVO = os.environ.get("NODEBEAT_WEBHOOK_ATIVO", "1") != "0"
 RECOVER_S = 600  # MK oscilando (cai/volta) dentro dessa janela é UM incidente = um ticket só
@@ -398,7 +399,8 @@ def _ficha_vencida(ant: dict, now: datetime) -> bool:
         return True
 
 
-async def _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas, ler_descr) -> None:
+async def _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas, ler_descr) -> str | None:
+    """Devolve a community quando a leitura de portas deu certo (para a tabela de MACs)."""
     # a community é segredo: nunca no log, no erro ou em texto puro no banco
     antes, mks, mk_estados, ips, sws, por_ip = ctx
     ant = antes.get(eq["id"]) or {}
@@ -408,11 +410,11 @@ async def _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas, ler_
     ups = ant.get("uplinks", {})
     caidos: dict[str, str] = {}
     observar = True
+    lidas = community = None
     if await ping(ip):
         falhas = 0
         cifrada = (eq.get("community_cifrada") if eq.get("origem") == "manual"
                    else sws.get(local, {}).get(ip, {}).get("community_cifrada"))
-        lidas = None
         try:
             community = crypto.decrypt(cifrada or "", settings.secret_key)
             lidas = await ler_portas(ip, community)
@@ -463,10 +465,28 @@ async def _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas, ler_
         "status": status, "detalhe": detalhe, "desde": ant["desde"] if mesmo else now.isoformat(),
         "falhas": falhas, "portas": portas, "uplinks": ups, "atualizado_em": now.isoformat(),
         "ficha": ficha, "ficha_em": ficha_em})
+    return community if lidas is not None else None
+
+
+async def _aparelhos_snmp(db, r, eq, community, ler_fdb, ctx, now) -> None:
+    """Tabela de MACs -> aparelhos_switch, com IP do ARP dos firewalls (sede) ou do inventário da MK."""
+    if await r.exists(f"unifi:eq:{eq['id']}"):
+        return  # UniFi grava pelos clientes do controlador
+    tabela = await ler_fdb(eq["ip"], community)
+    portas = ((await history.load_eq_states(r)).get(eq["id"]) or {}).get("portas", {})
+    if eq["local"] == "sede":
+        ip_de = {str(a["mac"]).lower(): a["ip"] for fw in await store.listar_firewalls(db)
+                 for a in await store.listar_aparelhos(db, fw["id"]) if a.get("ip") and a.get("mac")}
+    else:
+        ip_de = {str(a["mac"]).lower(): a["ip"] for a in ctx[3].get(eq["local"], []) if a.get("mac")}
+    vistos = [{"mac": mac, "porta": porta, "ip": ip_de.get(mac), "nome": None, "fabricante": aparelhos.fabricante(mac)}
+              for mac, porta in tabela.items() if porta in portas]  # porta fora do estado (CPU): ignora
+    await store.gravar_aparelhos_switch(db, eq["id"], vistos, now)
 
 
 async def run_equipamentos(db, r, engine: AlertEngine, settings: Settings, now: datetime, *,
-                           ping=probes.ping, ler_portas=switches.ler_portas, ler_descr=switches.ler_descr) -> None:
+                           ping=probes.ping, ler_portas=switches.ler_portas, ler_descr=switches.ler_descr,
+                           ler_fdb=switches.ler_fdb) -> None:
     """Pinga e lê as portas de cada switch cadastrado; alerta pelo motor; nunca levanta."""
     try:
         todos = await store.listar_equipamentos(db)
@@ -486,11 +506,19 @@ async def run_equipamentos(db, r, engine: AlertEngine, settings: Settings, now: 
 
         async def um(eq):
             async with sem:
+                community = None
                 try:
                     async with asyncio.timeout(TIMEOUT_EQ_S):  # estourou: fica para a próxima rodada
-                        await _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas, ler_descr)
+                        community = await _equipamento(r, engine, settings, now, eq, ctx, ping, ler_portas, ler_descr)
                 except Exception as e:
                     log.warning("equipamento %s: %s", eq.get("id"), type(e).__name__)
+                if community is None:
+                    return
+                try:
+                    async with asyncio.timeout(TIMEOUT_FDB_S):
+                        await _aparelhos_snmp(db, r, eq, community, ler_fdb, ctx, now)
+                except Exception as e:
+                    log.warning("equipamento %s: tabela de MACs: %s", eq.get("id"), type(e).__name__)
 
         await asyncio.gather(*(um(e) for e in eqs))
     except Exception as e:

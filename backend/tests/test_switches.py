@@ -164,3 +164,16 @@ def test_uplinks_filho_e_switch_burro():
            {"ip": "10.0.0.50", "switch_ip": "10.0.0.9", "switch_porta": "0/1", "fabricante": "Hikvision"}]
     assert switches.uplinks("10.0.0.2", ips) == {"0/5": {"filho": "10.0.0.20", "vigiados": 1},
                                                  "0/12": {"filho": None, "vigiados": 3}}
+
+
+def test_ler_fdb_minusculas_e_qbridge():
+    tabelas = {
+        switches.FDB: [],
+        switches.QFDB: [("1.3.6.1.2.1.17.7.1.2.2.1.2.1.68.25.182.0.0.1", 5)],
+        switches.BASE_IFINDEX: [("1.3.6.1.2.1.17.1.4.1.2.5", 10)],
+        switches.IFNAME: [("1.3.6.1.2.1.31.1.1.1.1.10", b"0/1")],
+    }
+
+    async def walk(ip, community, oid):
+        return tabelas[oid]
+    assert rodar(switches.ler_fdb("10.0.0.2", "c", walk=walk)) == {"44:19:b6:00:00:01": "0/1"}

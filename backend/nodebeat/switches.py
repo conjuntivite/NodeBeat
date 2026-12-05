@@ -114,6 +114,14 @@ async def ler_portas(ip: str, community: str, *, walk=snmp.walk) -> dict[str, di
                    await walk(ip, community, IFTYPE))
 
 
+async def ler_fdb(ip: str, community: str, *, walk=snmp.walk) -> dict[str, str]:
+    """Tabela de MACs: {mac minúsculo: nome da porta}. SnmpErro propaga."""
+    fdb = await walk(ip, community, FDB)
+    qbridge = [] if fdb else await walk(ip, community, QFDB)
+    tabela = parse_fdb(fdb, await walk(ip, community, BASE_IFINDEX), await walk(ip, community, IFNAME), qbridge)
+    return {m.lower(): p for m, p in tabela.items()}
+
+
 def uplinks(switch_ip: str, ips: list[dict]) -> dict[str, dict]:
     """Portas que levam a outro switch: com filho gerenciável ou com >= UPLINK_MIN_VIGIADOS vigiados."""
     por_porta: dict[str, dict] = {}

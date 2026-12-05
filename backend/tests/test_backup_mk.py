@@ -8,8 +8,8 @@ from nodebeat.routeros import RouterOsError
 class Mk:
     """MK falsa: backup/export criam o arquivo; /file/print devolve os tamanhos da fila; fetch pode falhar."""
 
-    def __init__(self, versao="6.49.17 (stable)", tamanhos=None, falha_fetch=None):
-        self.versao, self.falha_fetch = versao, falha_fetch
+    def __init__(self, versao="6.49.17 (stable)", tamanhos=None, falha_fetch=None, falha_remove=False):
+        self.versao, self.falha_fetch, self.falha_remove = versao, falha_fetch, falha_remove
         self.tamanhos = tamanhos or {"nb-backup.backup": [300], "nb-export.rsc": [40]}
         self.arquivos: set[str] = set()
         self.chamadas, self.prefixo = [], ""
@@ -33,14 +33,19 @@ class Mk:
                 raise TrapError(self.falha_fetch)
             yield {"status": "finished"}
         elif cmd == "/file/remove":
+            if self.falha_remove:
+                raise TrapError("API sem resposta")
             self.arquivos.discard(kw[".id"][1:])
 
     def cmds(self):
         return [c for c, _ in self.chamadas if c not in ("/file/print", "/system/resource/print")]
 
 
+PORTAS = {"sftp": 2222, "ftp": 2121}
+
+
 def _enviar(mk):
-    return backup_mk.enviar(mk, "192.168.1.253", 2222, "mk-m1", "s3nha", esperar=lambda s: None)
+    return backup_mk.enviar(mk, "192.168.1.253", PORTAS, "mk-m1", "s3nha", esperar=lambda s: None)
 
 
 def test_enviar_ordem_e_limpa():
@@ -50,17 +55,18 @@ def test_enviar_ordem_e_limpa():
     save = dict(mk.chamadas)["/system/backup/save"]
     assert save == {"name": "nb-backup", "dont-encrypt": "yes"}
     fetches = [kw for c, kw in mk.chamadas if c == "/tool/fetch"]
-    assert fetches[0] == {"mode": "sftp", "upload": "yes", "address": "192.168.1.253", "port": "2222",
+    assert fetches[0] == {"mode": "ftp", "upload": "yes", "address": "192.168.1.253", "port": "2121",
                           "user": "mk-m1", "password": "s3nha", "src-path": "nb-backup.backup",
                           "dst-path": "nb-backup.backup"}
     assert fetches[1]["src-path"] == "nb-export.rsc"
     assert mk.arquivos == set()
 
 
-def test_v7_exporta_com_show_sensitive():
+def test_v7_exporta_com_show_sensitive_e_envia_por_sftp():
     mk = Mk(versao="7.21.3 (stable)")
     _enviar(mk)
     assert "show-sensitive" in dict(mk.chamadas)["/export"]
+    assert {(kw["mode"], kw["port"]) for c, kw in mk.chamadas if c == "/tool/fetch"} == {("sftp", "2222")}
 
 
 def test_v6_sem_show_sensitive():
@@ -130,3 +136,16 @@ def test_arquivos_na_pasta_flash():
     assert [f["src-path"] for f in fetches] == ["flash/nb-backup.backup", "flash/nb-export.rsc"]
     assert [f["dst-path"] for f in fetches] == ["nb-backup.backup", "nb-export.rsc"]
     assert mk.arquivos == set()
+
+
+def test_limpa_restos_de_um_backup_anterior_antes_de_gerar():
+    """Se a conexão caiu no meio da última vez, os arquivos ficaram na MK: some antes de gerar os novos."""
+    mk = Mk()
+    mk.arquivos = {"nb-export.rsc"}
+    _enviar(mk)
+    assert mk.cmds()[:2] == ["/file/remove", "/system/backup/save"]
+
+
+def test_falha_ao_apagar_no_fim_nao_derruba_um_envio_que_deu_certo():
+    mk = Mk(falha_remove=True)
+    assert _enviar(mk) == {"backup": 300, "rsc": 40}  # sobra na MK até o próximo backup, que limpa antes

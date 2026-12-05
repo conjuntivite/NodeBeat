@@ -1,6 +1,9 @@
-"""Comandos do backup na MK (lote 5c): gerar .backup e .rsc, enviar por SFTP ao NodeBeat e sempre apagar da MK."""
+"""Comandos do backup na MK (lote 5c): gerar .backup e .rsc, enviar ao NodeBeat e sempre apagar da MK.
+
+A v7 envia por SFTP (backup_receptor); a v6 não tem sftp no /tool fetch e envia por FTP (backup_ftp)."""
 from __future__ import annotations
 
+import logging
 import time
 
 from librouteros.exceptions import MultiTrapError, TrapError
@@ -12,6 +15,7 @@ MSG_TEST = ("O usuário nodebeat-rw precisa da permissão test para enviar o bac
             "/user group set nodebeat-rw policy=read,write,api,policy,ftp,sensitive,test")
 MSG_DEVICE_MODE = "Envio bloqueado pelo device-mode da MK (modo home): libere em campo"
 ESPERA_S, TENTATIVAS = 2, 30  # até 60 s para a MK terminar de gravar os arquivos
+log = logging.getLogger(__name__)
 
 
 class BackupBloqueado(Exception):
@@ -51,17 +55,21 @@ def _remover(api) -> None:
             list(api("/file/remove", **{".id": f[".id"]}))
 
 
-def enviar(api, host: str, porta: int, usuario: str, senha: str, ao_escrever=None, esperar=time.sleep) -> dict[str, int]:
-    """Gera, espera, envia e (sempre) apaga; devolve os tamanhos informados pela MK por formato."""
+def enviar(api, host: str, portas: dict[str, int], usuario: str, senha: str, ao_escrever=None,
+           esperar=time.sleep) -> dict[str, int]:
+    """Limpa restos, gera, espera, envia e (sempre) apaga; devolve os tamanhos informados pela MK por formato.
+    portas: {"sftp": ..., "ftp": ...}."""
     v7 = str(next(iter(api("/system/resource/print")), {}).get("version", "")).startswith("7")
+    modo = "sftp" if v7 else "ftp"
     if ao_escrever:
         ao_escrever()
     try:
+        _remover(api)  # restos de um backup cuja conexão caiu no meio
         list(api("/system/backup/save", name=NOMES["backup"].rsplit(".", 1)[0], **{"dont-encrypt": "yes"}))
         list(api("/export", file=NOMES["rsc"].rsplit(".", 1)[0], **({"show-sensitive": ""} if v7 else {})))
         tamanhos = _esperar(api, esperar)
         for nome in NOMES.values():
-            list(api("/tool/fetch", mode="sftp", upload="yes", address=host, port=str(porta), user=usuario,
+            list(api("/tool/fetch", mode=modo, upload="yes", address=host, port=str(portas[modo]), user=usuario,
                      password=senha, **{"src-path": tamanhos[nome][0], "dst-path": nome}))
         return {formato: tamanhos[nome][1] for formato, nome in NOMES.items()}
     except (TrapError, MultiTrapError) as e:
@@ -72,7 +80,10 @@ def enviar(api, host: str, porta: int, usuario: str, senha: str, ao_escrever=Non
             raise BackupBloqueado("device_mode", MSG_DEVICE_MODE) from None
         raise RouterOsError(f"A MK recusou: {texto}") from None
     finally:
-        _remover(api)
+        try:
+            _remover(api)
+        except Exception as e:  # conexão já caída: o próximo backup limpa antes de gerar
+            log.warning("não apagou os arquivos do backup na MK: %s", type(e).__name__)
 
 
 def adicionar_test(api, ao_escrever=None) -> None:

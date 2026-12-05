@@ -2,7 +2,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from nodebeat import backup_mk, backup_receptor, backups, crypto, store
+from nodebeat import backup_ftp, backup_mk, backup_receptor, backups, crypto, store
 from nodebeat.routeros import SemConexao
 from tests.test_worker import KEY, SET, db, r  # noqa: F401
 
@@ -18,8 +18,12 @@ def _mk(**kw):
             "cert_sha256": None, "usuario": "monitor", "senha_rw_cifrada": crypto.encrypt("rw", KEY)} | kw
 
 
+TIMEOUTS = []
+
+
 def _sessao(host, user, senha, cert, usar, **kw):
     assert user == "nodebeat-rw" and senha == "rw"
+    TIMEOUTS.append(kw.get("timeout"))
     return usar(object())
 
 
@@ -40,8 +44,9 @@ class Rede:
 def _enviar_que_escreve(tmp_path, r_, conteudo=None, devolve=None):
     conteudo = conteudo or {"backup": b"BIN", "rsc": b"/ip\n"}
 
-    def enviar(api, host, porta, usuario, senha, **kw):
-        assert (host, porta, usuario) == ("192.168.1.253", backup_receptor.PORTA, "mk-m1") and senha
+    def enviar(api, host, portas, usuario, senha, **kw):
+        assert (host, usuario) == ("192.168.1.253", "mk-m1") and senha
+        assert portas == {"sftp": backup_receptor.PORTA, "ftp": backup_ftp.PORTA}
         pasta = Path(tmp_path) / "entrada" / "m1"
         pasta.mkdir(parents=True, exist_ok=True)
         for formato, nome in backups.NOMES.items():
@@ -110,7 +115,7 @@ async def test_nunca_usa_ip_publico(db, r, tmp_path):
 async def test_senha_de_uso_unico_emitida_para_a_mk(db, r, tmp_path):
     vistas = []
 
-    def enviar(api, host, porta, usuario, senha, **kw):
+    def enviar(api, host, portas, usuario, senha, **kw):
         vistas.append(senha)
         raise backup_mk.BackupBloqueado("sem_permissao", backup_mk.MSG_TEST)
     await _fazer(db, r, tmp_path, enviar=enviar)
@@ -199,3 +204,10 @@ async def test_backup_usa_pool_proprio(db, r, tmp_path):
     rede = Rede()
     await _fazer(db, r, tmp_path, rede=rede)
     assert rede.executores == [backups.POOL]
+
+
+async def test_conexao_espera_o_export_lento_da_v7(db, r, tmp_path):
+    """O export da v7 levou 43 s na COSMOBRITA: 60 s de limite cortava a conexão no meio."""
+    TIMEOUTS.clear()
+    await _fazer(db, r, tmp_path)
+    assert TIMEOUTS == [180]

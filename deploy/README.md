@@ -155,8 +155,8 @@ Limites e cuidados:
 
 ## Backup diário das MKs
 
-- Às 03:00 (São Paulo) o worker pede a cada MK com túnel que gere `nb-backup.backup` e `nb-export.rsc` e os envie por SFTP ao serviço `backup`, na porta **2222** do mesmo IP do syslog (`NODEBEAT_SYSLOG_BIND_IP`; outro IP com `NODEBEAT_BACKUP_HOST`). Depois os arquivos são apagados da MK.
-- O receptor só aceita escrita, com uma senha de uso único por MK e por noite. A chave SSH dele fica no volume `backups` (`.chave_servidor`).
+- Às 03:00 (São Paulo) o worker pede a cada MK com túnel que gere `nb-backup.backup` e `nb-export.rsc` e os envie ao NodeBeat no IP do syslog (`NODEBEAT_SYSLOG_BIND_IP`). A v7 envia por SFTP ao serviço `backup` (porta **2222**). A v6, cujo `/tool fetch` não tem sftp, envia por FTP ao serviço `backup-ftp` (porta **2121**, passivas **30000-30009**). Depois os arquivos são apagados da MK, e os restos de um envio interrompido são apagados no começo do backup seguinte.
+- Os dois receptores só aceitam escrita dos dois nomes, com uma senha por MK e por noite (2 logins, 15 min). No FTP a senha passa aberta, mas dentro do túnel IPsec. A chave SSH do receptor SFTP fica no volume `backups` (`.chave_servidor`). As portas são publicadas sempre no IP do syslog: se definir `NODEBEAT_BACKUP_HOST`, use esse mesmo IP.
 - Ficam os 3 dias mais recentes, **cifrados com `NODEBEAT_SECRET_KEY`**: trocar a chave torna os backups ilegíveis.
 - A MK precisa da policy `test` no grupo `nodebeat-rw` (`/user group set nodebeat-rw policy=read,write,api,policy,ftp,sensitive,test`; o card "Backups" tem um botão para o admin fazer isso). Na v7 em device-mode `home`, o envio é bloqueado até liberar o modo em campo. MKs sem túnel IPsec ficam sem backup.
 

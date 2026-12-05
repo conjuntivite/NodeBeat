@@ -30,7 +30,7 @@ class Settings:
     ip_lan_sede: str | None = None  # IP/máscara do NodeBeat na rede da sede: o Preparar MK libera esse IP nas MKs dela
     seguranca_s: int = 3600  # intervalo da leitura de segurança das MKs (somente leitura)
     entradas_dias: int = 7  # retenção das entradas da WAN do firewall (portas de entrada)
-    backup_host: str | None = None  # IP do receptor SFTP que as MKs alcançam pelo túnel (vazio = sem backup)
+    backup_host: str | None = None  # IP dos receptores de backup (SFTP e FTP) que as MKs alcançam pelo túnel (vazio = sem backup)
     backup_dir: str = "/data/backups"  # volume dos backups cifrados
 
 

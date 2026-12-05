@@ -111,6 +111,21 @@ services:
       redis: {condition: service_healthy}
     ports: ["${NODEBEAT_SYSLOG_BIND_IP:?}:2222:2222"]
 
+  backup-ftp:
+    # receptor FTP do backup das MKs v6 (o /tool fetch da v6 não tem sftp): mesmas regras (nodebeat/backup_ftp.py).
+    # Passivas 30000-30009: precisam bater com backup_ftp.PASSIVAS
+    build: ../backend
+    restart: unless-stopped
+    command: ["python", "-m", "nodebeat.backup_ftp"]
+    cap_drop: [ALL]
+    environment: *env
+    volumes: [backups:/data/backups]
+    depends_on:
+      redis: {condition: service_healthy}
+    ports:
+      - "${NODEBEAT_SYSLOG_BIND_IP:?}:2121:2121"
+      - "${NODEBEAT_SYSLOG_BIND_IP:?}:30000-30009:30000-30009"
+
   web:
     build: ../frontend
     restart: unless-stopped

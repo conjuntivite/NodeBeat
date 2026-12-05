@@ -17,7 +17,8 @@ dependencies = [
   "httpx",
   "tzdata",
   "fpdf2",  # exportação dos IPs bloqueados em PDF
-  "asyncssh",  # receptor SFTP do backup das MKs
+  "asyncssh",  # receptor SFTP do backup das MKs (v7)
+  "pyftpdlib",  # receptor FTP do backup das MKs (v6: o /tool fetch não tem sftp)
 ]
 
 [project.optional-dependencies]

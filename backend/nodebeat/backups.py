@@ -22,6 +22,7 @@ PARALELO = 4
 # pool próprio: um backup segura a thread por minutos; o pool padrão é o das sondas do ciclo de 30 s
 POOL = ThreadPoolExecutor(PARALELO + 1, thread_name_prefix="backup")
 TRAVA_S = 600
+TIMEOUT_S = 180  # o export da v7 levou 43 s na COSMOBRITA; com 60 s a conexão caía no meio
 USUARIO_RW = "nodebeat-rw"
 MSG_SEM_RW = ("Para alterar esta MK pelo NodeBeat, aplique o script 'permitir alterações' da página "
               "Preparar MK e preencha a senha no cadastro.")
@@ -109,7 +110,7 @@ async def fazer_backup(db, r, settings, mk: dict, agora: datetime, *, enviar=Non
 
 
 async def _fazer(db, r, settings, mk, agora, enviar, na_mk, sessao, estado) -> str:
-    from nodebeat import backup_mk, backup_receptor
+    from nodebeat import backup_ftp, backup_mk, backup_receptor
     raiz = Path(settings.backup_dir)
     entrada = raiz / "entrada" / mk["id"]
     shutil.rmtree(entrada, ignore_errors=True)
@@ -119,8 +120,9 @@ async def _fazer(db, r, settings, mk, agora, enviar, na_mk, sessao, estado) -> s
         try:
             tamanhos, _ = await na_mk({**mk, "ip_publico": None}, lambda host, **kw: sessao(
                 host, USUARIO_RW, senha_rw, mk.get("cert_sha256"),
-                lambda api: enviar(api, settings.backup_host, backup_receptor.PORTA, f"mk-{mk['id']}", senha),
-                timeout=60, **kw), executor=POOL)
+                lambda api: enviar(api, settings.backup_host, {"sftp": backup_receptor.PORTA, "ftp": backup_ftp.PORTA},
+                                   f"mk-{mk['id']}", senha),
+                timeout=TIMEOUT_S, **kw), executor=POOL)
         except backup_mk.BackupBloqueado as e:
             return await estado(e.situacao, e.motivo)
         except routeros.RouterOsError as e:

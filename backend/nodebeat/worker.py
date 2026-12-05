@@ -783,6 +783,14 @@ async def run_unifi(db, r, settings: Settings, now: datetime, *, ler=unifi.ler, 
                         await store.inserir_retrato(db, unifi.retrato(eq["id"], sw, now))
                 except Exception as e:  # histórico não pode tirar o switch do estado nem dos eventos
                     log.warning("unifi: retrato ignorado: %s", type(e).__name__)
+                try:
+                    vistos = [{"mac": c["mac"].lower(), "porta": str(idx), "ip": c.get("ip"), "nome": c.get("nome"),
+                               "fabricante": c.get("fabricante") or aparelhos.fabricante(c["mac"])}
+                              for idx, cli in com_fio.get((sw["mac"] or "").lower(), {}).items()
+                              for c in cli if c.get("mac")]
+                    await store.gravar_aparelhos_switch(db, eq["id"], vistos, now)
+                except Exception as e:  # a lista de aparelhos não pode tirar o switch do estado
+                    log.warning("unifi: aparelhos ignorados: %s", type(e).__name__)
                 sws.append({"id": eq["id"], "nome": sw["nome"] or "", "mac": (sw["mac"] or "").lower()})
             except Exception as e:  # um switch malformado não derruba os outros
                 log.warning("unifi: switch ignorado: %s", type(e).__name__)

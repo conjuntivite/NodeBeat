@@ -153,3 +153,14 @@ async def test_falha_no_retrato_nao_quebra_run_unifi(db, r, monkeypatch):
     await run_unifi(db, r, CFG, T0, ler=falso(all_=[ev("a", 1000)]))
     assert json.loads(await r.get(f"unifi:eq:{eq}"))["portas"]["3"]["up"] is True
     assert [d["unifi_id"] async for d in db.eventos.find({"origem": "unifi"})] == ["a"]
+
+
+async def test_unifi_grava_clientes_com_fio_no_switch(db, r):
+    eq = await com_switch(db)
+    sta = [{"is_wired": True, "sw_mac": MAC.upper(), "sw_port": 12, "mac": "02:00:00:00:00:AA",
+            "hostname": "dvr", "ip": "198.51.100.7", "oui": "Hikvision"},
+           {"is_wired": True, "sw_mac": MAC.upper(), "sw_port": 3, "mac": "", "ip": "198.51.100.8"}]  # sem MAC: ignora
+    await run_unifi(db, r, CFG, T0, ler=falso(sta=sta))
+    [l] = await store.listar_aparelhos_switch(db, eq)
+    assert (l["porta"], l["mac"], l["ip"], l["nome"], l["fabricante"]) == (
+        "12", "02:00:00:00:00:aa", "198.51.100.7", "dvr", "Hikvision")

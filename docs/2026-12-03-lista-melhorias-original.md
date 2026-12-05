@@ -41,11 +41,11 @@ lista:
 | 8 | Card no switch com IP, MAC, status e porta dos aparelhos abaixo dele, com filtro por IP | 5a | A fazer |
 | 9 | Monitorar VPNs, WireGuard e configurações | 5b | A fazer; falta o dono dizer o que quer ver e sobre o que ser avisado |
 | 10 | Backup diário de MKs e switches (firewall depois), guardando sempre 3 | 5c | A fazer |
-| 11 | Criar faixas de rede dentro da MK de forma simples | 4 | Implementado e revisado (04/12), falta deploy e 1º teste numa MK com o dono |
+| 11 | Criar faixas de rede dentro da MK de forma simples | 4 | No ar (05/12). Rede nova pela VPN da sede **em standby** (decisão do dono, 05/12): só quando houver gerência do firewall |
 | 12 | Liberar um equipamento só para um IP externo (ex.: DVR para a empresa de monitoramento) | 3 | Em produção (04/12) |
 | 13 | Mapas de ataque numa aba só, com botões para /tv e /tv/sonicwall | 1 | Em produção (03/12) |
 | 14 | "Ver detalhes" fixo no rodapé dos cards da Segurança | 1 | Em produção (03/12) |
-| 15 | Menu "Faixas de IP" sai; faixas e "conferir faixa" vão para dentro de cada MK | 4 | Implementado e revisado (04/12), falta deploy |
+| 15 | Menu "Faixas de IP" sai; faixas e "conferir faixa" vão para dentro de cada MK | 4 | No ar (05/12) |
 
 ## Decisões do dono já tomadas no lote 4 (04/12)
 

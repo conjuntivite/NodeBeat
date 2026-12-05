@@ -1,7 +1,7 @@
 """Receptor FTP do backup para RouterOS v6, cujo /tool fetch não tem sftp. Segue as mesmas regras do receptor SFTP:
 a senha vem de backup_receptor.emitir_senha (vale 2 logins); só se escreve em entrada/<id>/, só os nomes de
-backups.NOMES e até MAX_BYTES; ler, listar, apagar e renomear são negados. A senha passa aberta, mas dentro do
-túnel IPsec (decisão do dono em 05/12).
+backups.NOMES e até MAX_BYTES; ler, listar, apagar e renomear são negados. A senha passa aberta dentro do túnel
+IPsec e no trecho da rede da sede entre o SonicWall e o servidor (decisão do dono em 05/12).
 """
 from __future__ import annotations
 
@@ -85,6 +85,9 @@ class _Handler(FTPHandler):
             self.respond("550 Somente envio do backup.")
             return None
         return super().ftp_STOR(file, mode)
+
+    def ftp_STOU(self, line):  # grava com nome aleatório sem passar pelo ftp_STOR: só com perm "w" encheria o disco
+        self.respond("550 Somente envio do backup.")
 
     def on_incomplete_file_received(self, file):
         try:

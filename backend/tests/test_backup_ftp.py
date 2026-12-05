@@ -18,7 +18,8 @@ def redis_par():
 
 
 @pytest.fixture
-def servidor(redis_par, tmp_path):
+def servidor(redis_par, tmp_path, monkeypatch):
+    monkeypatch.setattr(backup_ftp._Handler, "auth_failed_timeout", 0)  # em produção espera 3 s por login errado
     s = backup_ftp.servidor(redis_par[1], tmp_path, "127.0.0.1", 0, passivas=None)
     t = threading.Thread(target=s.serve_forever, kwargs={"timeout": 0.05}, daemon=True)
     t.start()
@@ -74,9 +75,11 @@ async def test_nao_le_lista_nem_apaga(redis_par, tmp_path, servidor):
         f.storbinary("STOR nb-backup.backup", io.BytesIO(b"BIN"))
         for cmd in (lambda: f.retrbinary("RETR nb-backup.backup", print), lambda: f.nlst(),
                     lambda: f.delete("nb-backup.backup"), lambda: f.rename("nb-backup.backup", "x"),
-                    lambda: f.mkd("d"), lambda: f.storbinary("APPE nb-backup.backup", io.BytesIO(b"x"))):
+                    lambda: f.mkd("d"), lambda: f.storbinary("APPE nb-backup.backup", io.BytesIO(b"x")),
+                    lambda: f.storbinary("STOU", io.BytesIO(b"x"))):  # STOU grava com nome aleatório
             with pytest.raises(ftplib.error_perm):
                 cmd()
+    assert [p.name for p in (tmp_path / "entrada" / "m1").iterdir()] == ["nb-backup.backup"]
     assert (tmp_path / "entrada" / "m1" / "nb-backup.backup").read_bytes() == b"BIN"
 
 

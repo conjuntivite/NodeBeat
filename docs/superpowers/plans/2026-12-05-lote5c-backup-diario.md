@@ -31,7 +31,7 @@
 
 ---
 
-### Tarefa 1: arquivos, giro e mudanças
+### Task 1: arquivos, giro e mudanças
 
 **Files:**
 - Create: `backend/nodebeat/backups.py`
@@ -59,7 +59,7 @@
 - [ ] **Step 4:** mesmo comando → PASS
 - [ ] **Step 5:** commit `feat(backups): guardar cifrado, girar 3 dias e comparar .rsc`
 
-### Tarefa 2: receptor SFTP
+### Task 2: receptor SFTP
 
 **Files:**
 - Create: `backend/nodebeat/backup_receptor.py`
@@ -85,7 +85,7 @@
 - [ ] **Step 4:** → PASS
 - [ ] **Step 5:** commit `feat(backups): receptor SFTP só de escrita com senha de uso único`
 
-### Tarefa 3: comandos na MK
+### Task 3: comandos na MK
 
 **Files:**
 - Create: `backend/nodebeat/backup_mk.py`
@@ -108,7 +108,7 @@
 - [ ] **Step 2:** → FAIL · **Step 3:** implementar · **Step 4:** → PASS
 - [ ] **Step 5:** commit `feat(backups): gerar, enviar e limpar o backup na MK`
 
-### Tarefa 4: rotina de uma MK e o agendamento diário
+### Task 4: rotina de uma MK e o agendamento diário
 
 **Files:**
 - Modify: `backend/nodebeat/backups.py`, `backend/nodebeat/config.py`, `backend/nodebeat/worker.py`
@@ -132,7 +132,7 @@
 - [ ] **Step 2:** → FAIL · **Step 3:** implementar · **Step 4:** → PASS (e a suíte inteira)
 - [ ] **Step 5:** commit `feat(backups): rotina diária às 03:00 no worker`
 
-### Tarefa 5: API
+### Task 5: API
 
 **Files:**
 - Modify: `backend/nodebeat/api.py`
@@ -151,7 +151,7 @@
 - [ ] **Step 2:** → FAIL · **Step 3:** implementar · **Step 4:** → PASS (e a suíte inteira)
 - [ ] **Step 5:** commit `feat(backups): rotas de lista, download, mudanças e backup agora`
 
-### Tarefa 6: compose e imagem
+### Task 6: compose e imagem
 
 **Files:**
 - Modify: `deploy/compose.yml`, `backend/Dockerfile`, `deploy/README.md`
@@ -163,7 +163,7 @@
 - [ ] **Step 1:** `docker compose -f deploy/compose.yml config` não está disponível aqui; conferir o YAML com `python -c "import yaml,sys; yaml.safe_load(open('deploy/compose.yml'))"` → sem erro.
 - [ ] **Step 2:** commit `chore(deploy): serviço backup, volume e porta 2222`
 
-### Tarefa 7: telas
+### Task 7: telas
 
 **Files:**
 - Modify: `frontend/lib/api/client.dart`, `frontend/lib/screens/mk_detail.dart`, `frontend/lib/screens/dashboard.dart` (linha da MK)

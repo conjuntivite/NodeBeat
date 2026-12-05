@@ -47,6 +47,58 @@ String curtoFaixa(String de, String ate) {
   return de == ate ? '.${a[3]}' : '.${a[3]}–.${b[3]}';
 }
 
+/// Balão de um traço da barra de portas.
+String dicaPorta(String nome, String estado, AparelhosSwitch d) {
+  if (estado == 'livre') return 'Porta $nome · livre';
+  if (estado == 'uplink') {
+    final n = d.uplinks.where((u) => u.porta == nome).map((u) => u.n).firstOrNull;
+    return 'Porta $nome · outro switch${n != null ? ' · $n aparelhos atrás' : ''}';
+  }
+  final aqui = d.aparelhos.where((a) => a.porta == nome).toList();
+  if (aqui.isEmpty) return 'Porta $nome · em uso';
+  final a = aqui.first;
+  final quem = [a.ip, a.nome ?? (a.ip == null ? a.fabricante ?? a.mac : null)].whereType<String>().join(' ');
+  return 'Porta $nome · em uso · $quem${aqui.length > 1 ? ' e mais ${aqui.length - 1}' : ''}';
+}
+
+/// Balão de um traço da barra de IPs (um endereço).
+String dicaIp(String ip, bool livre, AparelhosSwitch d) {
+  if (livre) return '$ip · livre';
+  final a = d.aparelhos.where((a) => a.ip == ip).firstOrNull;
+  return a == null ? '$ip · em uso' : '$ip · em uso · ${a.nome ?? a.fabricante ?? a.mac} · porta ${a.porta}';
+}
+
+String _ipTxt(int v) => [24, 16, 8, 0].map((s) => (v >> s) & 255).join('.');
+
+/// Traço da barra: cresce um pouco com o mouse em cima e mostra o balão.
+class _Traco extends StatefulWidget {
+  const _Traco({required this.cor, required this.dica});
+  final Color cor;
+  final String dica;
+
+  @override
+  State<_Traco> createState() => _TracoState();
+}
+
+class _TracoState extends State<_Traco> {
+  bool _sobre = false;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: widget.dica,
+        waitDuration: const Duration(milliseconds: 150),
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _sobre = true),
+          onExit: (_) => setState(() => _sobre = false),
+          child: AnimatedScale(
+            scale: _sobre ? 1.35 : 1,
+            duration: const Duration(milliseconds: 120),
+            child: DecoratedBox(decoration: BoxDecoration(color: widget.cor, borderRadius: BorderRadius.circular(2))),
+          ),
+        ),
+      );
+}
+
 int _ipInt(String ip) => ip.split('.').fold(0, (v, o) => v * 256 + int.parse(o));
 
 /// Aparelhos ligados ao switch (lote 5a, versão C): números no topo, faixa livre em barras e a lista com filtro.
@@ -94,33 +146,41 @@ class _AparelhosSwitchCardState extends State<AparelhosSwitchCard> with Carrega<
         ]),
       );
 
-  /// Barra de traços iguais; cada traço recebe uma cor.
-  Widget _barra(List<Color> cores, {double gap = 2}) => SizedBox(
+  /// Barra de traços iguais; cada traço tem cor e balão.
+  Widget _barra(List<({Color cor, String dica})> tracos, {double gap = 2}) => SizedBox(
         height: 18,
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (var i = 0; i < cores.length; i++) ...[
+          for (var i = 0; i < tracos.length; i++) ...[
             if (i > 0) SizedBox(width: gap),
-            Expanded(child: DecoratedBox(decoration: BoxDecoration(color: cores[i], borderRadius: BorderRadius.circular(2)))),
+            Expanded(child: _Traco(cor: tracos[i].cor, dica: tracos[i].dica)),
           ],
         ]),
       );
 
-  /// Até 128 traços cobrindo a rede; a cor diz quantos IPs do traço estão livres.
+  /// Os hosts da rede em até 256 traços (numa /24, um por IP); a cor diz quantos IPs do traço estão livres.
   Widget? _barraIps(TradeTokens t, AparelhosSwitch d) {
     final rede = d.ipsRede;
     if (rede == null || d.ipsMotivo != null) return null;
     final p = rede.split('/');
-    final ini = _ipInt(p[0]), total = 1 << (32 - int.parse(p[1]));
-    final por = max(1, (total / 128).ceil());
-    final livres = List.filled((total / por).ceil(), 0);
+    final total = 1 << (32 - int.parse(p[1]));
+    if (total < 4) return null;
+    final ini = _ipInt(p[0]) + 1, hosts = total - 2;
+    final por = max(1, (hosts / 256).ceil());
+    final livres = List.filled((hosts / por).ceil(), 0);
     for (final f in d.ipsFaixas) {
       for (var ip = _ipInt(f.de); ip <= _ipInt(f.ate); ip++) {
-        livres[(ip - ini) ~/ por]++;
+        final i = (ip - ini) ~/ por;
+        if (i >= 0 && i < livres.length) livres[i]++;
       }
     }
     return _barra([
-      for (final n in livres)
-        n == 0 ? t.fgMuted.withValues(alpha: .35) : (n == por ? t.positive : t.positive.withValues(alpha: .5)),
+      for (var i = 0; i < livres.length; i++)
+        (
+          cor: livres[i] == 0 ? t.fgMuted.withValues(alpha: .35) : (livres[i] == por ? t.positive : t.positive.withValues(alpha: .5)),
+          dica: por == 1
+              ? dicaIp(_ipTxt(ini + i), livres[i] == 1, d)
+              : '${curtoFaixa(_ipTxt(ini + i * por), _ipTxt(min(ini + (i + 1) * por, ini + hosts) - 1))} · ${livres[i]} livres',
+        ),
     ], gap: 1);
   }
 
@@ -143,7 +203,7 @@ class _AparelhosSwitchCardState extends State<AparelhosSwitchCard> with Carrega<
         eyebrow('Faixa livre', cor: t.fgSecondary),
         SizedBox(height: t.space3),
         linha('Portas', [
-          if (d.portas.isNotEmpty) ...[_barra([for (final p in d.portas) corPorta[p.estado] ?? t.fgMuted]), SizedBox(height: t.space2)],
+          if (d.portas.isNotEmpty) ...[_barra([for (final p in d.portas) (cor: corPorta[p.estado] ?? t.fgMuted, dica: dicaPorta(p.nome, p.estado, d))]), SizedBox(height: t.space2)],
           Text(resumirPortas(d.portasLivres), style: _num(TradeType.bodyMd, t.fgPrimary)),
         ]),
         linha('IPs', [
@@ -175,7 +235,7 @@ class _AparelhosSwitchCardState extends State<AparelhosSwitchCard> with Carrega<
             ]),
         ]),
         Text(
-            '${barraIps != null ? 'Na barra de IPs, cada traço cobre o mesmo número de endereços da rede ${d.ipsRede}. ' : ''}$ressalvaIpsLivres',
+            '${barraIps != null ? 'Passe o mouse nas barras para ver cada porta e cada IP de ${d.ipsRede}. ' : ''}$ressalvaIpsLivres',
             style: TradeType.bodySm.copyWith(color: t.fgMuted)),
       ]),
     );

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -62,6 +63,28 @@ void main() {
     expect(resumirPortas([]), 'nenhuma');
   });
 
+  test('dicaPorta diz o que há na porta', () {
+    final d = AparelhosSwitch.fromJson(_cheio);
+    expect(dicaPorta('0/1', 'uso', d), 'Porta 0/1 · em uso · 192.168.1.50 DVR recepcao');
+    expect(dicaPorta('0/3', 'livre', d), 'Porta 0/3 · livre');
+    expect(dicaPorta('0/24', 'uplink', d), 'Porta 0/24 · outro switch · 2 aparelhos atrás');
+    expect(dicaPorta('0/9', 'uso', d), 'Porta 0/9 · em uso');
+    final varios = AparelhosSwitch.fromJson({..._cheio, 'aparelhos': [
+      _ap('aa:00:00:00:00:01', '0/1', ip: '192.168.1.50', nome: 'DVR recepcao'),
+      _ap('aa:00:00:00:00:03', '0/1', ip: '192.168.1.51'),
+      _ap('aa:00:00:00:00:04', '0/1', fab: 'Intelbras'),
+    ]});
+    expect(dicaPorta('0/1', 'uso', varios), 'Porta 0/1 · em uso · 192.168.1.50 DVR recepcao e mais 2');
+  });
+
+  test('dicaIp diz se o IP está livre e quem usa', () {
+    final d = AparelhosSwitch.fromJson(_cheio);
+    expect(dicaIp('192.168.1.5', true, d), '192.168.1.5 · livre');
+    expect(dicaIp('192.168.1.50', false, d), '192.168.1.50 · em uso · DVR recepcao · porta 0/1');
+    expect(dicaIp('192.168.1.61', false, d), '192.168.1.61 · em uso · Intelbras · porta 0/2');
+    expect(dicaIp('192.168.1.9', false, d), '192.168.1.9 · em uso');
+  });
+
   test('curtoIp encurta faixas da mesma /24', () {
     expect(curtoFaixa('192.168.1.197', '192.168.1.225'), '.197–.225');
     expect(curtoFaixa('10.0.0.255', '10.0.1.3'), '10.0.0.255–10.0.1.3');
@@ -112,6 +135,23 @@ void main() {
       expect(find.text('192.168.1.5 – 192.168.1.6'), findsOneWidget);
     });
   }
+
+  testWidgets('passar o mouse num traço aumenta o traço e mostra o balão', (t) async {
+    await _show(t, _cheio, Brightness.dark);
+    // uma barra de IPs com um traço por endereço numa /24
+    expect(find.byTooltip('192.168.1.5 · livre'), findsOneWidget);
+    final porta = find.byTooltip('Porta 0/3 · livre');
+    expect(porta, findsOneWidget);
+    double escala() => t.widget<AnimatedScale>(find.descendant(of: porta, matching: find.byType(AnimatedScale))).scale;
+    expect(escala(), 1);
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(t.getCenter(porta));
+    await t.pumpAndSettle();
+    expect(escala(), greaterThan(1));
+    expect(find.text('Porta 0/3 · livre'), findsOneWidget);  // balão aberto
+  });
 
   testWidgets('filtro por MAC sem dois-pontos e por nome', (t) async {
     await _show(t, _cheio, Brightness.light);

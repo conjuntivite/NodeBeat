@@ -17,6 +17,7 @@ dependencies = [
   "httpx",
   "tzdata",
   "fpdf2",  # exportação dos IPs bloqueados em PDF
+  "asyncssh",  # receptor SFTP do backup das MKs
 ]
 
 [project.optional-dependencies]

@@ -153,6 +153,13 @@ Limites e cuidados:
 - A tela considera "leitura do switch antiga" após 30 min (limite fixo na tela, não acompanha `NODEBEAT_SWITCH_S`). Em "Sem resposta SNMP", a hora mostrada é a da última leitura boa.
 - O mapa se atualiza sozinho a cada 30 s.
 
+## Backup diário das MKs
+
+- Às 03:00 (São Paulo) o worker pede a cada MK com túnel que gere `nb-backup.backup` e `nb-export.rsc` e os envie por SFTP ao serviço `backup`, na porta **2222** do mesmo IP do syslog (`NODEBEAT_SYSLOG_BIND_IP`; outro IP com `NODEBEAT_BACKUP_HOST`). Depois os arquivos são apagados da MK.
+- O receptor só aceita escrita, com uma senha de uso único por MK e por noite. A chave SSH dele fica no volume `backups` (`.chave_servidor`).
+- Ficam os 3 dias mais recentes, **cifrados com `NODEBEAT_SECRET_KEY`**: trocar a chave torna os backups ilegíveis.
+- A MK precisa da policy `test` no grupo `nodebeat-rw` (`/user group set nodebeat-rw policy=read,write,api,policy,ftp,sensitive,test`; o card "Backups" tem um botão para o admin fazer isso). Na v7 em device-mode `home`, o envio é bloqueado até liberar o modo em campo. MKs sem túnel IPsec ficam sem backup.
+
 ## Bases de IP (país e provedor)
 
 O mapa de ataques localiza o país de cada IP com a base offline DB-IP "IP to Country Lite". O provedor de internet das MKs (e dos switches cadastrados, pelo local) vem da DB-IP "IP to ASN Lite", só com as faixas do Brasil; quando o nome registrado não é o comercial, preencha **Provedor de internet** no cadastro da MK. As duas ficam no repositório em `backend/nodebeat/dados/` (`geoip-pais.csv.gz`, `paises.csv` e `geoip-asn.csv.gz`). A DB-IP publica uma versão nova por mês; atualize uma vez por mês:

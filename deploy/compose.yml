@@ -15,6 +15,8 @@ x-env: &env
   NODEBEAT_INVENTARIO_S: ${NODEBEAT_INVENTARIO_S:-3600}
   NODEBEAT_IP_ORIGEM: ${NODEBEAT_IP_ORIGEM:-}
   NODEBEAT_IPS_PUBLICOS_SEDE: ${NODEBEAT_IPS_PUBLICOS_SEDE:-}
+  # IP que as MKs alcançam pelo túnel para enviar o backup (o mesmo do syslog, se não for dado)
+  NODEBEAT_BACKUP_HOST: ${NODEBEAT_BACKUP_HOST:-${NODEBEAT_SYSLOG_BIND_IP:-}}
   NODEBEAT_IP_LAN_SEDE: ${NODEBEAT_IP_LAN_SEDE:-}
   NODEBEAT_REDES_TUNEL_EXTRA: ${NODEBEAT_REDES_TUNEL_EXTRA:-}
   NODEBEAT_SYSLOG_DIAS: ${NODEBEAT_SYSLOG_DIAS:-30}
@@ -59,6 +61,7 @@ services:
               "--proxy-headers", "--forwarded-allow-ips", "172.30.0.0/24"]
     cap_drop: [ALL]
     environment: *env
+    volumes: [backups:/data/backups]  # download e mudanças dos backups
     depends_on:
       mongo: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -75,6 +78,7 @@ services:
       <<: *env
       NODEBEAT_UNIFI_URL: ${NODEBEAT_UNIFI_URL:-}
       NODEBEAT_UNIFI_API_KEY: ${NODEBEAT_UNIFI_API_KEY:-}
+    volumes: [backups:/data/backups]  # rotina diária: cifra, guarda e gira
     depends_on:
       mongo: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -94,6 +98,18 @@ services:
     networks:
       default:
         ipv4_address: 172.30.0.50
+
+  backup:
+    # receptor SFTP do backup das MKs: só escrita, senha de uso único por MK (nodebeat/backup_receptor.py)
+    build: ../backend
+    restart: unless-stopped
+    command: ["python", "-m", "nodebeat.backup_receptor"]
+    cap_drop: [ALL]
+    environment: *env
+    volumes: [backups:/data/backups]
+    depends_on:
+      redis: {condition: service_healthy}
+    ports: ["${NODEBEAT_SYSLOG_BIND_IP:?}:2222:2222"]
 
   web:
     build: ../frontend
@@ -118,3 +134,4 @@ networks:
 volumes:
   mongo-data:
   redis-data:
+  backups:  # backups cifrados com NODEBEAT_SECRET_KEY (trocar a chave os torna ilegíveis)

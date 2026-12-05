@@ -3,7 +3,7 @@ FROM python:3.14-slim
 # ping: sondas ICMP do worker (precisa de NET_RAW, dado no compose)
 RUN apt-get update && apt-get install -y --no-install-recommends iputils-ping \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --create-home nodebeat
+    && useradd --system --create-home nodebeat \n    && mkdir -p /data/backups && chown nodebeat /data/backups  # o volume novo herda o dono
 WORKDIR /app
 COPY pyproject.toml constraints.txt ./
 COPY nodebeat ./nodebeat

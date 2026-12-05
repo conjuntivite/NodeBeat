@@ -38,14 +38,18 @@ class BackupsMkCard extends StatefulWidget {
 }
 
 class _BackupsMkCardState extends State<BackupsMkCard> with Carrega<BackupsMkCard, BackupsMk> {
-  bool _ocupado = false;
-  String? _msg;
+  bool _ocupado = false, _pedido = false;
+  String? _msg, _feito;
   Timer? _vigia;
 
   /// Enquanto o backup roda no servidor, relê a cada 5 s até terminar.
   @override
   Future<BackupsMk> buscar() async {
     final d = await widget.api.backupsMk(widget.id);
+    if (_pedido && !d.emAndamento) {  // o backup pedido terminou: a falha já aparece no aviso
+      _pedido = false;
+      if (d.situacao == 'ok' && d.ultimoOk != null) _feito = 'Backup feito às ${_hora(d.ultimoOk!)}';
+    }
     _vigia?.cancel();
     if (d.emAndamento) _vigia = Timer(const Duration(seconds: 5), () => mounted ? carregar() : null);
     return d;
@@ -203,10 +207,21 @@ class _BackupsMkCardState extends State<BackupsMkCard> with Carrega<BackupsMkCar
                   Text('Backup em andamento…', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
                 else if (admin)
                   OutlinedButton(
-                    onPressed: _ocupado ? null : () => _acao(() => widget.api.fazerBackup(widget.id)),
+                    onPressed: _ocupado
+                        ? null
+                        : () => _acao(() async {
+                              _feito = null;
+                              await widget.api.fazerBackup(widget.id);
+                              _pedido = true;
+                            }),
                     child: const Text('Fazer backup agora'),
                   ),
               ]),
+              if (_feito != null)
+                Padding(
+                  padding: EdgeInsets.only(top: t.space2),
+                  child: Text(_feito!, style: TradeType.bodyMd.copyWith(color: t.positive)),
+                ),
               if (_msg != null)
                 Padding(
                   padding: EdgeInsets.only(top: t.space2),

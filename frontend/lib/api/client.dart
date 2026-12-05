@@ -1016,6 +1016,7 @@ class BackupsMk {
       : situacao = j['situacao'] as String?,
         motivo = j['motivo'] as String?,
         proximo = j['proximo'] as String?,
+        ultimoOk = j['ultimo_ok'] as String?,
         podeAdicionarTest = j['admin_pode_adicionar_test'] == true,
         emAndamento = j['em_andamento'] == true,
         backups = [
@@ -1029,7 +1030,7 @@ class BackupsMk {
         ];
 
   /// ok | falhou | sem_permissao | device_mode | sem_tunel | null (nunca rodou)
-  final String? situacao, motivo, proximo;
+  final String? situacao, motivo, proximo, ultimoOk;
   final bool podeAdicionarTest, emAndamento;
   final List<({String dia, String em, int tamanhoBackup, int tamanhoRsc})> backups;
 }

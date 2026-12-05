@@ -95,6 +95,14 @@ void main() {
     expect(_pedidos.where((p) => p == 'GET /api/mks/m1/backups'), hasLength(2));
   });
 
+  testWidgets('fazer backup agora avisa quando termina', (t) async {
+    await _show(t, _dados());
+    expect(find.textContaining('Backup feito às'), findsNothing);
+    await t.tap(find.text('Fazer backup agora'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Backup feito às'), findsOneWidget);
+  });
+
   testWidgets('backup em andamento: aviso e sem o botão', (t) async {
     await _show(t, _dados(emAndamento: true));
     expect(find.text('Backup em andamento…'), findsOneWidget);

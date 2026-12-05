@@ -1,6 +1,7 @@
 """Receptor SFTP do backup (lote 5c): a MK envia os dois arquivos com uma senha de uso único; só escrita.
 
-Usuário mk-<id>; a senha (gerada pela rotina) fica no Redis só como sha256 e some no 1º login certo.
+Usuário mk-<id>; a senha (gerada pela rotina) fica no Redis só como sha256 e vale para LOGINS logins
+(a MK abre uma sessão SSH por /tool/fetch, uma por arquivo); a rotina a apaga ao terminar.
 Cada MK escreve só em entrada/<id>/ e só os nomes de backups.NOMES; ler, listar, apagar e renomear são negados.
 """
 from __future__ import annotations
@@ -23,6 +24,7 @@ from nodebeat.config import load_settings
 PORTA = 2222
 VALIDADE_S = 900
 MAX_BYTES = 50 * 2**20
+LOGINS = len(backups.NOMES)  # um /tool/fetch (uma sessão) por arquivo
 USUARIO = re.compile(r"^mk-([A-Za-z0-9_-]{1,64})$")
 log = logging.getLogger(__name__)
 
@@ -34,6 +36,7 @@ def _hash(senha: str) -> str:
 async def emitir_senha(r, mk_id: str) -> str:
     senha = secrets.token_urlsafe(24)
     await r.set(f"backup:senha:{mk_id}", _hash(senha), ex=VALIDADE_S)
+    await r.delete(f"backup:usos:{mk_id}")
     return senha
 
 
@@ -112,7 +115,11 @@ class _Servidor(asyncssh.SSHServer):
         guardado = await self._r.get(chave)
         if not guardado or not hmac.compare_digest(guardado, _hash(password)):
             return False
-        await self._r.delete(chave)  # uso único: a sessão aberta envia os dois arquivos
+        usos = f"backup:usos:{m.group(1)}"
+        if await self._r.incr(usos) > LOGINS:
+            await self._r.delete(chave)
+            return False
+        await self._r.expire(usos, VALIDADE_S)
         return True
 
 

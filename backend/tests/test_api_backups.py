@@ -104,17 +104,31 @@ async def test_mudancas_contra_o_anterior(admin, db, raiz):
     assert d == {"anterior": None, "linhas": []}
 
 
-async def test_backup_agora_chama_a_rotina(admin, db, r, raiz, monkeypatch):
+async def test_backup_agora_roda_em_segundo_plano(admin, db, r, raiz, monkeypatch):
+    """A resposta sai na hora (202): o backup pode passar do tempo do nginx."""
+    import asyncio
     id = (await admin.post("/api/mks", json=MK)).json()["id"]
-    chamados = []
+    chamados, libera = [], asyncio.Event()
 
     async def fazer(db_, r_, s, mk, agora):
         chamados.append(mk["id"])
+        await libera.wait()
         return "ok"
     monkeypatch.setattr(backups, "fazer_backup", fazer)
     resp = await admin.post(f"/api/mks/{id}/backups")
-    assert resp.status_code == 200 and resp.json()["situacao"] == "ok" and chamados == [id]
+    assert resp.status_code == 202
+    await asyncio.sleep(0)
+    assert chamados == [id]
+    libera.set()
+    for _ in range(20):
+        await asyncio.sleep(0)
     assert any("ana" in h["detalhe"] for h in await history.history(r, id))
+
+
+async def test_lista_diz_quando_esta_em_andamento(admin, db, r, raiz):
+    id = (await admin.post("/api/mks", json=MK)).json()["id"]
+    await r.set(f"backup:lock:{id}", "1", ex=600)
+    assert (await admin.get(f"/api/mks/{id}/backups")).json()["em_andamento"] is True
 
 
 async def test_permissao_adiciona_test(admin, db, r, monkeypatch):

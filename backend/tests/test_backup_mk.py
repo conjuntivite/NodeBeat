@@ -12,16 +12,16 @@ class Mk:
         self.versao, self.falha_fetch = versao, falha_fetch
         self.tamanhos = tamanhos or {"nb-backup.backup": [300], "nb-export.rsc": [40]}
         self.arquivos: set[str] = set()
-        self.chamadas = []
+        self.chamadas, self.prefixo = [], ""
 
     def __call__(self, cmd, **kw):
         self.chamadas.append((cmd, kw))
         if cmd == "/system/resource/print":
             yield {"version": self.versao}
         elif cmd == "/system/backup/save":
-            self.arquivos.add(kw["name"] + ".backup")
+            self.arquivos.add(self.prefixo + kw["name"] + ".backup")
         elif cmd == "/export":
-            self.arquivos.add(kw["file"] + ".rsc")
+            self.arquivos.add(self.prefixo + kw["file"] + ".rsc")
         elif cmd == "/file/print":
             for nome in sorted(self.arquivos):
                 fila = self.tamanhos[nome]
@@ -119,3 +119,14 @@ def test_adicionar_test_mantem_as_outras():
     [(cmd, kw)] = [c for c in chamadas if c[0] == "/user/group/set"]
     assert kw[".id"] == "*9"
     assert set(kw["policy"].split(",")) == {"ftp", "read", "write", "policy", "sensitive", "api", "test"}
+
+
+def test_arquivos_na_pasta_flash():
+    """Em MK com NAND pequena a v6 grava em flash/: acha pelo nome do arquivo e envia o caminho inteiro."""
+    mk = Mk(tamanhos={"flash/nb-backup.backup": [300], "flash/nb-export.rsc": [40]})
+    mk.prefixo = "flash/"
+    assert _enviar(mk) == {"backup": 300, "rsc": 40}
+    fetches = [kw for c, kw in mk.chamadas if c == "/tool/fetch"]
+    assert [f["src-path"] for f in fetches] == ["flash/nb-backup.backup", "flash/nb-export.rsc"]
+    assert [f["dst-path"] for f in fetches] == ["nb-backup.backup", "nb-export.rsc"]
+    assert mk.arquivos == set()

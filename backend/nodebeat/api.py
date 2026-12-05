@@ -773,7 +773,8 @@ def create_app(db, r, settings) -> FastAPI:
                 "proximo": backups.proxima(agora).isoformat(),
                 "backups": [{"dia": b["dia"], "em": b["em"], "tamanhos": b["tamanhos"]}
                             for b in await backups.listar(db, mk["id"])],
-                "admin_pode_adicionar_test": e.get("situacao") == "sem_permissao"}
+                "admin_pode_adicionar_test": e.get("situacao") == "sem_permissao",
+                "em_andamento": bool(await r.exists(f"backup:lock:{mk['id']}"))}
 
     @mks.get("/mks/{id}/backups/{dia}/mudancas")
     async def mudancas_backup(id: str, dia: str, _: dict = Depends(auth.admin_user)) -> dict:
@@ -806,14 +807,27 @@ def create_app(db, r, settings) -> FastAPI:
         return Response(dados, media_type="application/octet-stream" if formato == "backup" else "text/plain",
                         headers={"Content-Disposition": f'attachment; filename="{nome}-{dia}.{formato}"'})
 
-    @mks.post("/mks/{id}/backups")
+    _backups_rodando: set[asyncio.Task] = set()  # referência forte: o loop só guarda weakref das tasks
+
+    @mks.post("/mks/{id}/backups", status_code=202)
     async def backup_agora(id: str, user: dict = Depends(auth.admin_user)) -> dict:
+        """Responde na hora e roda em segundo plano: o backup pode passar do tempo do nginx (60 s)."""
         mk = await _achar(id)
-        situacao = await backups.fazer_backup(db, r, settings, mk, datetime.now(UTC))
-        e = (await store.estados_backup(db)).get(mk["id"]) or {}
-        await _registrar_alteracao(mk, f"Backup pedido por {user['usuario']}: "
-                                       + ("feito" if situacao == "ok" else e.get("motivo") or situacao))
-        return {"situacao": situacao, "motivo": e.get("motivo")}
+
+        async def rodar():
+            try:
+                situacao = await backups.fazer_backup(db, r, settings, mk, datetime.now(UTC))
+                if situacao == "em_andamento":
+                    return
+                e = (await store.estados_backup(db)).get(mk["id"]) or {}
+                await _registrar_alteracao(mk, f"Backup pedido por {user['usuario']}: "
+                                               + ("feito" if situacao == "ok" else e.get("motivo") or situacao))
+            except Exception as e:  # nunca ecoar str(e): pode conter segredo
+                log.warning("backup pedido de %s falhou: %s", mk["id"], type(e).__name__)
+        tarefa = asyncio.create_task(rodar())
+        _backups_rodando.add(tarefa)
+        tarefa.add_done_callback(_backups_rodando.discard)
+        return {"situacao": "em_andamento"}
 
     @mks.post("/mks/{id}/backups/permissao", status_code=204)
     async def permitir_backup(id: str, user: dict = Depends(auth.admin_user)) -> Response:

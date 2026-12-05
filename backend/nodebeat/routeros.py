@@ -201,8 +201,9 @@ def sessao(host: str, user: str, password: str, pinned_sha256: str | None, usar,
     return _com_api(host, user, password, pinned_sha256, timeout, _usar, porta, encoding)
 
 
-async def na_mk(mk: dict, chamar: Callable[..., T], publico_primeiro: bool = False) -> tuple[T, str]:
-    """Tenta túnel, IP público e porta alternativa; só SemConexao pula para o próximo caminho."""
+async def na_mk(mk: dict, chamar: Callable[..., T], publico_primeiro: bool = False, executor=None) -> tuple[T, str]:
+    """Tenta túnel, IP público e porta alternativa; só SemConexao pula para o próximo caminho.
+    executor: pool próprio para chamadas longas (backup), sem ocupar o pool padrão das sondas."""
     passos = [("tunel", mk["ip_tunel"], {})]
     if mk.get("ip_publico"):
         passos += [("publico", mk["ip_publico"], {}), ("publico", mk["ip_publico"], {"porta": PORTA_API_ALT})]
@@ -211,7 +212,9 @@ async def na_mk(mk: dict, chamar: Callable[..., T], publico_primeiro: bool = Fal
     erros: dict[str, str] = {}
     for rotulo, host, kw in passos:
         try:
-            return await asyncio.to_thread(chamar, host, **kw), rotulo
+            if executor is None:
+                return await asyncio.to_thread(chamar, host, **kw), rotulo
+            return await asyncio.get_running_loop().run_in_executor(executor, lambda: chamar(host, **kw)), rotulo
         except SemConexao as e:
             erros[rotulo] = e.detalhe
         except RouterOsError as e:

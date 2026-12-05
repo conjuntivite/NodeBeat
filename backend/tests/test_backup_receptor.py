@@ -44,9 +44,12 @@ async def test_senha_guardada_so_como_hash(r):
     assert 0 < await r.ttl("backup:senha:m1") <= rec.VALIDADE_S
 
 
-async def test_senha_e_de_uso_unico(r, servidor):
+async def test_senha_vale_para_os_dois_envios_e_so(r, tmp_path, servidor):
+    """A MK abre uma sessão por /tool/fetch: a senha vale para 2 logins (um por arquivo), não para o 3º."""
     senha = await rec.emitir_senha(r, "m1")
-    await _enviar(servidor, "mk-m1", senha, "nb-export.rsc", b"x")
+    await _enviar(servidor, "mk-m1", senha, "nb-backup.backup", b"BIN")
+    await _enviar(servidor, "mk-m1", senha, "nb-export.rsc", b"RSC")
+    assert (tmp_path / "entrada" / "m1" / "nb-export.rsc").read_bytes() == b"RSC"
     with pytest.raises(asyncssh.PermissionDenied):
         await _enviar(servidor, "mk-m1", senha, "nb-export.rsc", b"x")
 
@@ -105,3 +108,14 @@ async def test_chave_do_servidor_persiste(r, tmp_path):
     b = await rec.servir(r, tmp_path, "127.0.0.1", 0)
     b.close()
     assert (tmp_path / ".chave_servidor").read_bytes() == chave
+
+
+async def test_sftp_v6_nao_abre_nome_arbitrario(r, tmp_path, servidor):
+    senha = await rec.emitir_senha(r, "m1")
+    async with _conectar(servidor, "mk-m1", senha) as c, c.start_sftp_client(sftp_version=6) as s:
+        with pytest.raises(asyncssh.SFTPError):
+            async with s.open("qualquer.txt", "wb") as f:
+                await f.write(b"x")
+        with pytest.raises(asyncssh.SFTPError):
+            await s.chmod(".", 0)
+    assert not (tmp_path / "entrada" / "m1" / "qualquer.txt").exists()

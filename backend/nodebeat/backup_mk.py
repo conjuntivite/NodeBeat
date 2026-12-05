@@ -23,12 +23,18 @@ class BackupBloqueado(Exception):
         self.situacao, self.motivo = situacao, motivo
 
 
-def _arquivos(api) -> dict[str, int]:
-    alvo = set(NOMES.values())
-    return {str(f["name"]): int(f.get("size") or 0) for f in api("/file/print") if f.get("name") in alvo}
+def _nosso(nome) -> bool:
+    """Acha pelo nome do arquivo: em MK com NAND pequena a v6 grava em flash/."""
+    return str(nome or "").rsplit("/", 1)[-1] in NOMES.values()
 
 
-def _esperar(api, esperar) -> dict[str, int]:
+def _arquivos(api) -> dict[str, tuple[str, int]]:
+    """nome do arquivo -> (caminho na MK, tamanho)."""
+    return {str(f["name"]).rsplit("/", 1)[-1]: (str(f["name"]), int(f.get("size") or 0))
+            for f in api("/file/print") if _nosso(f.get("name"))}
+
+
+def _esperar(api, esperar) -> dict[str, tuple[str, int]]:
     antes = None
     for _ in range(TENTATIVAS):
         agora = _arquivos(api)
@@ -41,7 +47,7 @@ def _esperar(api, esperar) -> dict[str, int]:
 
 def _remover(api) -> None:
     for f in list(api("/file/print")):
-        if f.get("name") in NOMES.values():
+        if _nosso(f.get("name")):
             list(api("/file/remove", **{".id": f[".id"]}))
 
 
@@ -56,8 +62,8 @@ def enviar(api, host: str, porta: int, usuario: str, senha: str, ao_escrever=Non
         tamanhos = _esperar(api, esperar)
         for nome in NOMES.values():
             list(api("/tool/fetch", mode="sftp", upload="yes", address=host, port=str(porta), user=usuario,
-                     password=senha, **{"src-path": nome, "dst-path": nome}))
-        return {formato: tamanhos[nome] for formato, nome in NOMES.items()}
+                     password=senha, **{"src-path": tamanhos[nome][0], "dst-path": nome}))
+        return {formato: tamanhos[nome][1] for formato, nome in NOMES.items()}
     except (TrapError, MultiTrapError) as e:
         texto = str(e)
         if "not enough permissions" in texto:

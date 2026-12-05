@@ -27,10 +27,11 @@ class Rede:
     """na_mk falso: guarda o mk recebido e chama o caminho do túnel."""
 
     def __init__(self, erro=None):
-        self.mks, self.erro = [], erro
+        self.mks, self.erro, self.executores = [], erro, []
 
-    async def __call__(self, mk, chamar):
+    async def __call__(self, mk, chamar, executor=None):
         self.mks.append(mk)
+        self.executores.append(executor)
         if self.erro:
             raise self.erro
         return chamar(mk["ip_tunel"]), "tunel"
@@ -167,3 +168,34 @@ async def test_run_backups_nunca_levanta(db, r, tmp_path):
     async def fazer(db_, r_, s, mk, agora):
         raise RuntimeError("boom")
     await backups.run_backups(db, r, _set(tmp_path), T, fazer=fazer)
+
+
+async def test_dois_backups_da_mesma_mk_ao_mesmo_tempo(db, r, tmp_path):
+    """O 2º pedido (botão + rotina, ou clique duplo) não mexe na pasta nem na senha do 1º."""
+    await r.set("backup:lock:m1", "1", ex=600)
+    rede = Rede()
+    assert await _fazer(db, r, tmp_path, rede=rede) == "em_andamento"
+    assert rede.mks == [] and "m1" not in await store.estados_backup(db)
+
+
+async def test_lock_e_liberado_depois(db, r, tmp_path):
+    await _fazer(db, r, tmp_path)
+    assert await r.get("backup:lock:m1") is None
+
+
+async def test_run_backups_marca_o_dia_so_no_fim(db, r, tmp_path):
+    await _cadastrar(db, "A")
+    vistas = []
+
+    async def fazer(db_, r_, s, mk, agora):
+        vistas.append(await db.backup_rotina.find_one({"_id": "rotina"}))
+        return "ok"
+    await backups.run_backups(db, r, _set(tmp_path), T, fazer=fazer)
+    assert vistas == [None]  # se o worker cair no meio, a rotina roda de novo no mesmo dia
+    assert (await db.backup_rotina.find_one({"_id": "rotina"}))["dia"] == "2026-12-05"
+
+
+async def test_backup_usa_pool_proprio(db, r, tmp_path):
+    rede = Rede()
+    await _fazer(db, r, tmp_path, rede=rede)
+    assert rede.executores == [backups.POOL]

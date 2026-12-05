@@ -6,6 +6,7 @@ import difflib
 import hashlib
 import logging
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
@@ -18,6 +19,9 @@ MANTER = 3
 NOMES = {"backup": "nb-backup.backup", "rsc": "nb-export.rsc"}
 HORA = 3  # 03:00 em São Paulo
 PARALELO = 4
+# pool próprio: um backup segura a thread por minutos; o pool padrão é o das sondas do ciclo de 30 s
+POOL = ThreadPoolExecutor(PARALELO + 1, thread_name_prefix="backup")
+TRAVA_S = 600
 USUARIO_RW = "nodebeat-rw"
 MSG_SEM_RW = ("Para alterar esta MK pelo NodeBeat, aplique o script 'permitir alterações' da página "
               "Preparar MK e preencha a senha no cadastro.")
@@ -95,6 +99,17 @@ async def fazer_backup(db, r, settings, mk: dict, agora: datetime, *, enviar=Non
         return await estado("sem_tunel", "Sem túnel: backup quando houver caminho")
     if not mk.get("senha_rw_cifrada"):
         return await estado("falhou", MSG_SEM_RW)
+    trava = f"backup:lock:{mk['id']}"
+    if not await r.set(trava, "1", nx=True, ex=TRAVA_S):  # botão e rotina na mesma MK: o 2º não mexe no 1º
+        return "em_andamento"
+    try:
+        return await _fazer(db, r, settings, mk, agora, enviar, na_mk, sessao, estado)
+    finally:
+        await r.delete(trava)
+
+
+async def _fazer(db, r, settings, mk, agora, enviar, na_mk, sessao, estado) -> str:
+    from nodebeat import backup_mk, backup_receptor
     raiz = Path(settings.backup_dir)
     entrada = raiz / "entrada" / mk["id"]
     shutil.rmtree(entrada, ignore_errors=True)
@@ -105,7 +120,7 @@ async def fazer_backup(db, r, settings, mk: dict, agora: datetime, *, enviar=Non
             tamanhos, _ = await na_mk({**mk, "ip_publico": None}, lambda host, **kw: sessao(
                 host, USUARIO_RW, senha_rw, mk.get("cert_sha256"),
                 lambda api: enviar(api, settings.backup_host, backup_receptor.PORTA, f"mk-{mk['id']}", senha),
-                timeout=60, **kw))
+                timeout=60, **kw), executor=POOL)
         except backup_mk.BackupBloqueado as e:
             return await estado(e.situacao, e.motivo)
         except routeros.RouterOsError as e:
@@ -136,7 +151,6 @@ async def run_backups(db, r, settings, now: datetime, *, fazer=fazer_backup) -> 
         marca = await db.backup_rotina.find_one({"_id": "rotina"})
         if marca and marca.get("dia") == hoje:
             return
-        await db.backup_rotina.update_one({"_id": "rotina"}, {"$set": {"dia": hoje, "em": now}}, upsert=True)
         feitos = {d["mk_id"] async for d in db.backups.find({"dia": hoje}, {"mk_id": 1})}
         sem = asyncio.Semaphore(PARALELO)
 
@@ -147,5 +161,7 @@ async def run_backups(db, r, settings, now: datetime, *, fazer=fazer_backup) -> 
                 except Exception as e:
                     log.warning("backup de %s falhou: %s", mk["id"], type(e).__name__)
         await asyncio.gather(*(um(mk) for mk in await store.list_mks(db) if mk["id"] not in feitos))
+        # marca só no fim: se o worker cair no meio, roda de novo hoje (feitos evita repetir quem já tem)
+        await db.backup_rotina.update_one({"_id": "rotina"}, {"$set": {"dia": hoje, "em": now}}, upsert=True)
     except Exception as e:
         log.warning("rotina de backup falhou: %s", type(e).__name__)

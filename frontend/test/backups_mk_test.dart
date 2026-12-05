@@ -13,7 +13,8 @@ import 'package:nodebeat/widgets/cartao_mk.dart';
 http.Response _json(Object o, [int status = 200]) =>
     http.Response(jsonEncode(o), status, headers: {'content-type': 'application/json; charset=utf-8'});
 
-Map<String, dynamic> _dados({String? situacao = 'ok', String? motivo, int n = 3}) => {
+Map<String, dynamic> _dados({String? situacao = 'ok', String? motivo, int n = 3, bool emAndamento = false}) => {
+      'em_andamento': emAndamento,
       'situacao': situacao, 'motivo': motivo, 'ultimo_ok': '2026-12-05T06:02:00+00:00',
       'proximo': '2026-12-06T06:00:00+00:00', 'admin_pode_adicionar_test': situacao == 'sem_permissao',
       'backups': [
@@ -36,7 +37,7 @@ Future<void> _show(WidgetTester t, Map<String, dynamic> dados,
     _pedidos.add('${req.method} ${req.url.path}');
     if (req.url.path == '/api/mks/m1/backups' && req.method == 'GET') return _json(dados);
     if (req.url.path.endsWith('/mudancas')) return _json(mudancas ?? {'anterior': '2026-12-04', 'linhas': []});
-    if (req.url.path == '/api/mks/m1/backups' && req.method == 'POST') return _json({'situacao': 'ok', 'motivo': null});
+    if (req.url.path == '/api/mks/m1/backups' && req.method == 'POST') return _json({'situacao': 'em_andamento'}, 202);
     if (req.url.path == '/api/mks/m1/backups/permissao') return http.Response('', 204);
     return http.Response('', 404);
   }));
@@ -92,6 +93,12 @@ void main() {
     await t.pumpAndSettle();
     expect(_pedidos.where((p) => p == 'POST /api/mks/m1/backups'), hasLength(1));
     expect(_pedidos.where((p) => p == 'GET /api/mks/m1/backups'), hasLength(2));
+  });
+
+  testWidgets('backup em andamento: aviso e sem o botão', (t) async {
+    await _show(t, _dados(emAndamento: true));
+    expect(find.text('Backup em andamento…'), findsOneWidget);
+    expect(find.text('Fazer backup agora'), findsNothing);
   });
 
   testWidgets('mudanças coloridas', (t) async {

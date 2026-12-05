@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
@@ -38,9 +40,22 @@ class BackupsMkCard extends StatefulWidget {
 class _BackupsMkCardState extends State<BackupsMkCard> with Carrega<BackupsMkCard, BackupsMk> {
   bool _ocupado = false;
   String? _msg;
+  Timer? _vigia;
+
+  /// Enquanto o backup roda no servidor, relê a cada 5 s até terminar.
+  @override
+  Future<BackupsMk> buscar() async {
+    final d = await widget.api.backupsMk(widget.id);
+    _vigia?.cancel();
+    if (d.emAndamento) _vigia = Timer(const Duration(seconds: 5), () => mounted ? carregar() : null);
+    return d;
+  }
 
   @override
-  Future<BackupsMk> buscar() => widget.api.backupsMk(widget.id);
+  void dispose() {
+    _vigia?.cancel();
+    super.dispose();
+  }
 
   Future<void> _acao(Future<void> Function() fazer) async {
     setState(() {
@@ -184,10 +199,12 @@ class _BackupsMkCardState extends State<BackupsMkCard> with Carrega<BackupsMkCar
                   child: Text(d.proximo == null ? '' : 'Próximo: ${_diaHora(d.proximo!)}',
                       style: TradeType.bodySm.copyWith(color: t.fgMuted)),
                 ),
-                if (admin)
+                if (d.emAndamento)
+                  Text('Backup em andamento…', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
+                else if (admin)
                   OutlinedButton(
                     onPressed: _ocupado ? null : () => _acao(() => widget.api.fazerBackup(widget.id)),
-                    child: Text(_ocupado ? 'Fazendo backup…' : 'Fazer backup agora'),
+                    child: const Text('Fazer backup agora'),
                   ),
               ]),
               if (_msg != null)

@@ -1017,6 +1017,7 @@ class BackupsMk {
         motivo = j['motivo'] as String?,
         proximo = j['proximo'] as String?,
         podeAdicionarTest = j['admin_pode_adicionar_test'] == true,
+        emAndamento = j['em_andamento'] == true,
         backups = [
           for (final b in j['backups'] ?? const [])
             (
@@ -1029,7 +1030,7 @@ class BackupsMk {
 
   /// ok | falhou | sem_permissao | device_mode | sem_tunel | null (nunca rodou)
   final String? situacao, motivo, proximo;
-  final bool podeAdicionarTest;
+  final bool podeAdicionarTest, emAndamento;
   final List<({String dia, String em, int tamanhoBackup, int tamanhoRsc})> backups;
 }
 
@@ -1413,7 +1414,7 @@ class ApiClient {
     );
   }
 
-  /// Devolve a situação depois do backup (ok, falhou...).
+  /// Pede o backup; ele roda em segundo plano (a lista diz em_andamento até terminar).
   Future<String?> fazerBackup(String id) async => (await _send('POST', '/mks/$id/backups'))['situacao'] as String?;
 
   Future<void> permitirBackup(String id) => _send('POST', '/mks/$id/backups/permissao');

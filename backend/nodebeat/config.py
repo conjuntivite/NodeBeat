@@ -30,6 +30,8 @@ class Settings:
     ip_lan_sede: str | None = None  # IP/máscara do NodeBeat na rede da sede: o Preparar MK libera esse IP nas MKs dela
     seguranca_s: int = 3600  # intervalo da leitura de segurança das MKs (somente leitura)
     entradas_dias: int = 7  # retenção das entradas da WAN do firewall (portas de entrada)
+    backup_host: str | None = None  # IP do receptor SFTP que as MKs alcançam pelo túnel (vazio = sem backup)
+    backup_dir: str = "/data/backups"  # volume dos backups cifrados
 
 
 def _req(nome: str) -> str:
@@ -100,4 +102,5 @@ def load_settings() -> Settings:
         (os.environ.get("NODEBEAT_UNIFI_API_KEY") or "").strip() or None,
         (os.environ.get("NODEBEAT_FW_CAPTURA") or "").strip() == "1",
         _iface_opcional("NODEBEAT_IP_LAN_SEDE"), seguranca_s=_dias("NODEBEAT_SEGURANCA_S", 3600),
-        entradas_dias=_dias("NODEBEAT_ENTRADAS_DIAS", 7))
+        entradas_dias=_dias("NODEBEAT_ENTRADAS_DIAS", 7), backup_host=_ip_opcional("NODEBEAT_BACKUP_HOST"),
+        backup_dir=(os.environ.get("NODEBEAT_BACKUP_DIR") or "").strip() or "/data/backups")

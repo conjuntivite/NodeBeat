@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, aparelhos_switch, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, aparelhos_switch, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -29,8 +29,7 @@ log = logging.getLogger(__name__)
 
 
 _na_mk = routeros.na_mk  # o worker usa o mesmo caminho (túnel -> IP público -> porta alternativa)
-_MSG_SEM_RW = ("Para alterar esta MK pelo NodeBeat, aplique o script 'permitir alterações' da página "
-               "Preparar MK e preencha a senha no cadastro.")
+_MSG_SEM_RW = backups.MSG_SEM_RW
 
 
 PAINEL_TTL = 120 # s: maior que os 60 s com que a TV do mapa de ataques relê o painel

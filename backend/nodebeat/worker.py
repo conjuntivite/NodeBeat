@@ -13,7 +13,7 @@ import httpx
 import redis.asyncio
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from . import alertas_fw, aparelhos, crypto, firmware, fw_snmp, geoip, sonicos_api, history, inventario, mapa, probes
+from . import alertas_fw, aparelhos, backups, crypto, firmware, fw_snmp, geoip, sonicos_api, history, inventario, mapa, probes
 from . import portas as portas_mod
 from . import routeros, seguranca, snmp, store, switches, unifi, webhook
 from .classify import classify
@@ -848,6 +848,7 @@ async def main() -> None:
         ap_task, ultimo_ap = None, None
         fs_task, ultimo_fs = None, None
         fa_task, ultimo_fa = None, None
+        bk_task = None  # backup diário: a própria função decide se é hora (03:00) e se já rodou hoje
         fm_task = None  # versões RouterOS publicadas: a própria função só consulta 1x por dia
         # ponytail: o SonicWall usa certificado autoassinado na LAN; verify=False só neste cliente, como no UniFi
         fa_client = httpx.AsyncClient(verify=False, timeout=15)
@@ -950,6 +951,11 @@ async def main() -> None:
                     ultimo_seg = loop.time()
             except Exception as e:
                 log.warning("agendamento da segurança falhou: %s", type(e).__name__)
+            try:  # idem o backup diário das MKs
+                if bk_task is None or bk_task.done():
+                    bk_task = asyncio.create_task(backups.run_backups(db, r, s, datetime.now(UTC)))
+            except Exception as e:
+                log.warning("agendamento do backup falhou: %s", type(e).__name__)
             await asyncio.sleep(max(0, s.interval_s - (loop.time() - t0)))
 
 

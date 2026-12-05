@@ -1,17 +1,28 @@
 """Backup diário das MKs (lote 5c): guardar cifrado, girar 3 dias e comparar o .rsc."""
 from __future__ import annotations
 
+import asyncio
 import difflib
 import hashlib
-from datetime import datetime
+import logging
+import shutil
+from datetime import datetime, time, timedelta
 from pathlib import Path
 
 from cryptography.fernet import Fernet
 
+from nodebeat import crypto, routeros, store
 from nodebeat.rules import SP
 
 MANTER = 3
 NOMES = {"backup": "nb-backup.backup", "rsc": "nb-export.rsc"}
+HORA = 3  # 03:00 em São Paulo
+PARALELO = 4
+USUARIO_RW = "nodebeat-rw"
+MSG_SEM_RW = ("Para alterar esta MK pelo NodeBeat, aplique o script 'permitir alterações' da página "
+              "Preparar MK e preencha a senha no cadastro.")
+MSG_INCOMPLETO = "O envio não chegou inteiro ao servidor"
+log = logging.getLogger(__name__)
 
 
 def dia_de(agora: datetime) -> str:
@@ -61,3 +72,80 @@ def mudancas(antes: str, depois: str) -> list[tuple[str, str]]:
     """Só as linhas que entraram (+) ou saíram (-), sem o cabeçalho de comentários (data, software id...)."""
     return [(l[0], l[1:]) for l in difflib.unified_diff(_corpo(antes), _corpo(depois), lineterm="", n=0)
             if l[:1] in "+-" and not l.startswith(("+++", "---"))]
+
+
+def proxima(agora: datetime) -> datetime:
+    """Próxima rotina (03:00 em São Paulo), em UTC."""
+    local = agora.astimezone(SP)
+    alvo = datetime.combine(local.date(), time(HORA), SP)
+    return (alvo if local < alvo else alvo + timedelta(days=1)).astimezone(agora.tzinfo)
+
+
+async def fazer_backup(db, r, settings, mk: dict, agora: datetime, *, enviar=None, na_mk=routeros.na_mk,
+                       sessao=routeros.sessao) -> str:
+    """Backup de uma MK só pelo túnel; devolve e grava a situação. Nunca apaga o que já estava guardado se falhar."""
+    from nodebeat import backup_mk, backup_receptor  # receptor importa este módulo
+    enviar = enviar or backup_mk.enviar
+
+    async def estado(situacao, motivo=None):
+        await store.gravar_estado_backup(db, mk["id"], situacao, motivo, agora, ok=situacao == "ok")
+        return situacao
+
+    if mk.get("sem_ipsec"):
+        return await estado("sem_tunel", "Sem túnel: backup quando houver caminho")
+    if not mk.get("senha_rw_cifrada"):
+        return await estado("falhou", MSG_SEM_RW)
+    raiz = Path(settings.backup_dir)
+    entrada = raiz / "entrada" / mk["id"]
+    shutil.rmtree(entrada, ignore_errors=True)
+    try:
+        senha_rw = crypto.decrypt(mk["senha_rw_cifrada"], settings.secret_key)
+        senha = await backup_receptor.emitir_senha(r, mk["id"])
+        try:
+            tamanhos, _ = await na_mk({**mk, "ip_publico": None}, lambda host, **kw: sessao(
+                host, USUARIO_RW, senha_rw, mk.get("cert_sha256"),
+                lambda api: enviar(api, settings.backup_host, backup_receptor.PORTA, f"mk-{mk['id']}", senha),
+                timeout=60, **kw))
+        except backup_mk.BackupBloqueado as e:
+            return await estado(e.situacao, e.motivo)
+        except routeros.RouterOsError as e:
+            return await estado("falhou", e.detalhe)
+        finally:
+            await r.delete(f"backup:senha:{mk['id']}")
+        arquivos = {}
+        for formato, nome in NOMES.items():
+            arq = entrada / nome
+            if not arq.exists() or arq.stat().st_size != tamanhos[formato]:
+                return await estado("falhou", MSG_INCOMPLETO)
+            arquivos[formato] = arq.read_bytes()
+        await guardar(db, raiz, settings.secret_key, mk["id"], dia_de(agora), arquivos, agora)
+        return await estado("ok")
+    except Exception as e:  # nunca ecoar str(e): pode conter segredo
+        log.warning("backup de %s falhou: %s", mk["id"], type(e).__name__)
+        return await estado("falhou", "Falha inesperada no backup")
+    finally:
+        shutil.rmtree(entrada, ignore_errors=True)
+
+
+async def run_backups(db, r, settings, now: datetime, *, fazer=fazer_backup) -> None:
+    """Rotina diária: depois das 03:00 (São Paulo), 1x por dia, até PARALELO MKs por vez. Nunca levanta."""
+    try:
+        if not settings.backup_host or now.astimezone(SP).hour < HORA:
+            return
+        hoje = dia_de(now)
+        marca = await db.backup_rotina.find_one({"_id": "rotina"})
+        if marca and marca.get("dia") == hoje:
+            return
+        await db.backup_rotina.update_one({"_id": "rotina"}, {"$set": {"dia": hoje, "em": now}}, upsert=True)
+        feitos = {d["mk_id"] async for d in db.backups.find({"dia": hoje}, {"mk_id": 1})}
+        sem = asyncio.Semaphore(PARALELO)
+
+        async def um(mk):
+            async with sem:
+                try:
+                    await fazer(db, r, settings, mk, now)
+                except Exception as e:
+                    log.warning("backup de %s falhou: %s", mk["id"], type(e).__name__)
+        await asyncio.gather(*(um(mk) for mk in await store.list_mks(db) if mk["id"] not in feitos))
+    except Exception as e:
+        log.warning("rotina de backup falhou: %s", type(e).__name__)

@@ -1,0 +1,104 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:nodebeat/api/client.dart';
+import 'package:nodebeat/theme/theme.dart';
+import 'package:nodebeat/widgets/aparelhos_switch.dart';
+
+http.Response _json(Object o) =>
+    http.Response(jsonEncode(o), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+
+final _agora = DateTime.now().toUtc();
+String _ha(Duration d) => _agora.subtract(d).toIso8601String();
+
+Map<String, dynamic> _ap(String mac, String porta, {String? ip, String? nome, String? fab, bool presente = true,
+        String? anterior, Map<String, dynamic>? link}) =>
+    {
+      'mac': mac, 'ip': ip, 'nome': nome, 'fabricante': fab, 'porta': porta,
+      'link': link ?? {'up': true, 'velocidade': 100, 'desde': _ha(const Duration(days: 1))},
+      'visto_ultimo': presente ? _ha(Duration.zero) : _ha(const Duration(hours: 2)), 'presente': presente,
+      'porta_anterior': anterior, 'trocou_em': anterior == null ? null : _ha(const Duration(hours: 1)),
+    };
+
+final _cheio = {
+  'lido': true,
+  'aparelhos': [
+    _ap('aa:00:00:00:00:01', '0/1', ip: '192.168.1.50', nome: 'DVR recepcao', fab: 'Hikvision', anterior: '0/3'),
+    _ap('aa:00:00:00:00:02', '0/2', ip: '192.168.1.61', fab: 'Intelbras', presente: false,
+        link: {'up': false, 'velocidade': null, 'desde': _ha(const Duration(hours: 2))}),
+  ],
+  'uplinks': [{'porta': '0/24', 'n': 2}],
+  'ips_repetidos': [{'ip': '192.168.1.80', 'macs': ['aa:00:00:00:00:01', 'aa:00:00:00:00:02']}],
+  'portas_livres': ['0/3'],
+  'ips_livres': {'rede': '192.168.1.0/24', 'motivo': null, 'faixas': [{'de': '192.168.1.5', 'ate': '192.168.1.6', 'n': 2}]},
+};
+
+Future<void> _show(WidgetTester t, Map<String, dynamic> dados, Brightness b) async {
+  t.view.physicalSize = const Size(800, 1400);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  final api = ApiClient(client: MockClient((req) async =>
+      req.url.path == '/api/equipamentos/e1/aparelhos' ? _json(dados) : http.Response('', 404)));
+  await t.pumpWidget(MaterialApp(
+      theme: tradeTheme(b), home: Scaffold(body: SingleChildScrollView(child: AparelhosSwitchCard(api: api, id: 'e1')))));
+  await t.pumpAndSettle();
+}
+
+void main() {
+  for (final b in [Brightness.light, Brightness.dark]) {
+    testWidgets('$b: sem leitura mostra o aviso', (t) async {
+      await _show(t, {
+        'lido': false, 'aparelhos': [], 'uplinks': [], 'ips_repetidos': [], 'portas_livres': [],
+        'ips_livres': {'rede': null, 'faixas': [], 'motivo': 'Rede do switch não identificada'},
+      }, b);
+      expect(find.text('Ainda sem leitura dos aparelhos'), findsOneWidget);
+    });
+
+    testWidgets('$b: linha em duas partes, porta e troca', (t) async {
+      await _show(t, _cheio, b);
+      expect(find.text('192.168.1.50'), findsOneWidget);
+      expect(find.text('DVR recepcao'), findsOneWidget);
+      expect(find.textContaining('Hikvision'), findsOneWidget);
+      expect(find.textContaining('porta 0/1'), findsOneWidget);
+      expect(find.textContaining('era a porta 0/3'), findsOneWidget);
+    });
+
+    testWidgets('$b: ausente mostra visto há', (t) async {
+      await _show(t, _cheio, b);
+      expect(find.textContaining('visto há 2 h'), findsOneWidget);
+    });
+
+    testWidgets('$b: IP repetido no topo, uplink resumido e faixa livre', (t) async {
+      await _show(t, _cheio, b);
+      expect(find.text('192.168.1.80 em uso por 2 aparelhos'), findsOneWidget);
+      expect(find.textContaining('porta 0/24: outro switch (2 aparelhos)'), findsOneWidget);
+      expect(find.text('Portas: 0/3'), findsOneWidget);
+      expect(find.textContaining('192.168.1.5 – 192.168.1.6 (2)'), findsOneWidget);
+      expect(find.text('Aparelho desligado com IP fixo não aparece: livre quer dizer sem uso visto'), findsOneWidget);
+    });
+  }
+
+  testWidgets('filtro por MAC sem dois-pontos e por nome', (t) async {
+    await _show(t, _cheio, Brightness.light);
+    await t.enterText(find.byType(TextField), 'AA0000000002');
+    await t.pump();
+    expect(find.text('192.168.1.61'), findsOneWidget);
+    expect(find.text('192.168.1.50'), findsNothing);
+    await t.enterText(find.byType(TextField), 'dvr');
+    await t.pump();
+    expect(find.text('192.168.1.50'), findsOneWidget);
+    expect(find.text('192.168.1.61'), findsNothing);
+    await t.enterText(find.byType(TextField), '192.168.1.6');
+    await t.pump();
+    expect(find.text('192.168.1.61'), findsOneWidget);
+  });
+
+  testWidgets('IP livre com motivo mostra o motivo', (t) async {
+    await _show(t, {..._cheio, 'ips_livres': {'rede': '10.0.0.0/16', 'faixas': [], 'motivo': 'Rede maior que /22: não calculado'}},
+        Brightness.light);
+    expect(find.textContaining('Rede maior que /22: não calculado'), findsOneWidget);
+  });
+}

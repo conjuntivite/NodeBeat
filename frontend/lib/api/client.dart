@@ -964,6 +964,48 @@ class Sobreposicao {
 }
 
 /// Interfaces da MK para criar rede e as redes que o NodeBeat já criou nela (lidas ao vivo).
+/// Aparelhos ligados a um switch (GET /equipamentos/{id}/aparelhos).
+class AparelhosSwitch {
+  AparelhosSwitch.fromJson(Map<String, dynamic> j)
+      : lido = j['lido'] == true,
+        aparelhos = [for (final a in j['aparelhos'] ?? const []) AparelhoSwitch.fromJson(Map<String, dynamic>.from(a))],
+        uplinks = [for (final u in j['uplinks'] ?? const []) (porta: u['porta'] as String, n: (u['n'] as num).toInt())],
+        ipsRepetidos = [for (final r in j['ips_repetidos'] ?? const []) (ip: r['ip'] as String, n: (r['macs'] as List).length)],
+        portasLivres = List<String>.from(j['portas_livres'] ?? const []),
+        ipsMotivo = (j['ips_livres'] ?? const {})['motivo'] as String?,
+        ipsFaixas = [
+          for (final f in (j['ips_livres'] ?? const {})['faixas'] ?? const [])
+            (de: f['de'] as String, ate: f['ate'] as String, n: (f['n'] as num).toInt())
+        ];
+  final bool lido;
+  final List<AparelhoSwitch> aparelhos;
+  final List<({String porta, int n})> uplinks;
+  final List<({String ip, int n})> ipsRepetidos;
+  final List<String> portasLivres;
+  final String? ipsMotivo;
+  final List<({String de, String ate, int n})> ipsFaixas;
+}
+
+class AparelhoSwitch {
+  AparelhoSwitch.fromJson(Map<String, dynamic> j)
+      : mac = j['mac'] as String,
+        ip = j['ip'] as String?,
+        nome = j['nome'] as String?,
+        fabricante = j['fabricante'] as String?,
+        porta = j['porta'] as String,
+        linkUp = (j['link'] as Map?)?['up'] as bool?,
+        velocidade = ((j['link'] as Map?)?['velocidade'] as num?)?.toInt(),
+        linkDesde = (j['link'] as Map?)?['desde'] as String?,
+        vistoUltimo = j['visto_ultimo'] as String?,
+        presente = j['presente'] == true,
+        portaAnterior = j['porta_anterior'] as String?;
+  final String mac, porta;
+  final String? ip, nome, fabricante, linkDesde, vistoUltimo, portaAnterior;
+  final bool? linkUp;
+  final int? velocidade;
+  final bool presente;
+}
+
 class RedesMk {
   RedesMk.fromJson(Map<String, dynamic> j)
       : interfaces = [for (final i in j['interfaces'] ?? const []) (nome: i['nome'] as String, tipo: (i['tipo'] ?? '') as String, livre: i['livre'] == true)],
@@ -1330,6 +1372,9 @@ class ApiClient {
       [for (final j in await _send('GET', '/mks/$id/historico')) HistEvent.fromJson(j)];
 
   Future<FaixasData> faixas() async => FaixasData.fromJson(await _send('GET', '/faixas'));
+
+  Future<AparelhosSwitch> aparelhosSwitch(String id) async =>
+      AparelhosSwitch.fromJson(await _send('GET', '/equipamentos/$id/aparelhos'));
 
   Future<RedesMk> redesMk(String id) async => RedesMk.fromJson(await _send('GET', '/mks/$id/redes'));
 

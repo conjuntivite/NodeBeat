@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/aparelhos_switch.dart';
 import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/ficha.dart';
@@ -186,6 +187,8 @@ class _SwitchDetailScreenState extends State<SwitchDetailScreen> {
               ),
               SizedBox(height: t.space4),
               _tabelaPortas(t, eq),
+              SizedBox(height: t.space4),
+              AparelhosSwitchCard(api: widget.api, id: widget.id),
               SizedBox(height: t.space4),
               DuasColunas(children: [_historico(t), _syslog(t)]),
             ]),

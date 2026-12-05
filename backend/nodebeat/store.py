@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -510,6 +510,25 @@ async def registrar_aparelhos(db, fw_id: str, pares: list[tuple[str, str]], agor
         await db.firewalls.update_one({"_id": fw["_id"]}, {"$set": {"arp_base": agora}})
         return []
     return novos
+
+
+async def gravar_aparelhos_switch(db, eq_id: str, vistos: list[dict], agora: datetime) -> None:
+    """Uma linha por (switch, MAC); ip e nome guardam o último conhecido. Some quem não é visto há 30 dias."""
+    await db.aparelhos_switch.create_index([("eq_id", 1), ("mac", 1)], unique=True)
+    for v in vistos:
+        atual = await db.aparelhos_switch.find_one({"eq_id": eq_id, "mac": v["mac"]})
+        campos = {"porta": v["porta"], "visto_ultimo": agora}
+        campos |= {k: v[k] for k in ("ip", "nome", "fabricante") if v.get(k)}
+        if atual and atual.get("porta") != v["porta"]:
+            campos |= {"porta_anterior": atual.get("porta"), "trocou_em": agora}
+        await db.aparelhos_switch.update_one(
+            {"eq_id": eq_id, "mac": v["mac"]},
+            {"$set": campos, "$setOnInsert": {"visto_primeiro": agora}}, upsert=True)
+    await db.aparelhos_switch.delete_many({"eq_id": eq_id, "visto_ultimo": {"$lt": agora - timedelta(days=30)}})
+
+
+async def listar_aparelhos_switch(db, eq_id: str) -> list[dict]:
+    return [_utc(d) async for d in db.aparelhos_switch.find({"eq_id": eq_id})]
 
 
 async def listar_aparelhos(db, fw_id: str) -> list[dict]:

@@ -1,6 +1,8 @@
 from datetime import UTC, datetime, timedelta
 
 from nodebeat import aparelhos_switch as a
+from nodebeat import store
+from tests.test_worker import db  # noqa: F401
 
 T = datetime(2026, 12, 5, 12, tzinfo=UTC)
 
@@ -74,3 +76,21 @@ def test_portas_livres_sem_link_e_sem_mac_em_7_dias():
     linhas = [linha("aa:00:00:00:00:01", "0/2", visto=T - timedelta(days=6)),
               linha("aa:00:00:00:00:02", "0/3", visto=T - timedelta(days=8))]
     assert a.montar(linhas, PORTAS, set(), set(), T)["portas_livres"] == ["0/3"]
+
+
+async def test_gravar_upsert_troca_de_porta_ip_ultimo_conhecido_e_limpeza(db):
+    await store.gravar_aparelhos_switch(db, "e1", [{"mac": "aa:00:00:00:00:01", "porta": "0/1", "ip": "192.168.1.5",
+                                                   "nome": "dvr", "fabricante": "Hik"}], T)
+    await store.gravar_aparelhos_switch(db, "e1", [{"mac": "aa:00:00:00:00:01", "porta": "0/2", "ip": None,
+                                                   "nome": None, "fabricante": "Hik"}], T + timedelta(minutes=5))
+    [l] = await store.listar_aparelhos_switch(db, "e1")
+    assert (l["porta"], l["porta_anterior"], l["trocou_em"]) == ("0/2", "0/1", T + timedelta(minutes=5))
+    assert l["ip"] == "192.168.1.5" and l["nome"] == "dvr"          # vazio não apaga o último conhecido
+    assert l["visto_primeiro"] == T and l["visto_ultimo"] == T + timedelta(minutes=5)
+    await store.gravar_aparelhos_switch(db, "e1", [{"mac": "aa:00:00:00:00:01", "porta": "0/2", "ip": None,
+                                                   "nome": None, "fabricante": "Hik"}], T + timedelta(minutes=10))
+    [l] = await store.listar_aparelhos_switch(db, "e1")
+    assert (l["porta_anterior"], l["trocou_em"]) == ("0/1", T + timedelta(minutes=5))  # mesma porta: não mexe
+    assert await store.listar_aparelhos_switch(db, "outro") == []
+    await store.gravar_aparelhos_switch(db, "e1", [], T + timedelta(days=31))
+    assert await store.listar_aparelhos_switch(db, "e1") == []      # > 30 dias sem ver: some

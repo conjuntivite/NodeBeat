@@ -26,8 +26,10 @@ class MkRow {
         ifacesTotal = j['ifaces_total'],
         alertas = List<String>.from(j['alertas']),
         versao = j['versao'],
-        provedor = j['provedor'];
+        provedor = j['provedor'],
+        backupFalhou = j['backup_falhou'] == true;
   final String id, nome;
+  final bool backupFalhou;
 
   /// Provedor de internet: o digitado no cadastro ou o dono do IP público; null sem IP público.
   final String? provedor;
@@ -1009,6 +1011,28 @@ class AparelhoSwitch {
   final bool presente;
 }
 
+class BackupsMk {
+  BackupsMk.fromJson(Map<String, dynamic> j)
+      : situacao = j['situacao'] as String?,
+        motivo = j['motivo'] as String?,
+        proximo = j['proximo'] as String?,
+        podeAdicionarTest = j['admin_pode_adicionar_test'] == true,
+        backups = [
+          for (final b in j['backups'] ?? const [])
+            (
+              dia: b['dia'] as String,
+              em: b['em'] as String,
+              tamanhoBackup: ((b['tamanhos'] ?? const {})['backup'] as num? ?? 0).toInt(),
+              tamanhoRsc: ((b['tamanhos'] ?? const {})['rsc'] as num? ?? 0).toInt(),
+            )
+        ];
+
+  /// ok | falhou | sem_permissao | device_mode | sem_tunel | null (nunca rodou)
+  final String? situacao, motivo, proximo;
+  final bool podeAdicionarTest;
+  final List<({String dia, String em, int tamanhoBackup, int tamanhoRsc})> backups;
+}
+
 class RedesMk {
   RedesMk.fromJson(Map<String, dynamic> j)
       : interfaces = [for (final i in j['interfaces'] ?? const []) (nome: i['nome'] as String, tipo: (i['tipo'] ?? '') as String, livre: i['livre'] == true)],
@@ -1378,6 +1402,23 @@ class ApiClient {
 
   Future<AparelhosSwitch> aparelhosSwitch(String id) async =>
       AparelhosSwitch.fromJson(await _send('GET', '/equipamentos/$id/aparelhos'));
+
+  Future<BackupsMk> backupsMk(String id) async => BackupsMk.fromJson(await _send('GET', '/mks/$id/backups'));
+
+  Future<({String? anterior, List<({String tipo, String texto})> linhas})> mudancasBackup(String id, String dia) async {
+    final j = await _send('GET', '/mks/$id/backups/$dia/mudancas');
+    return (
+      anterior: j['anterior'] as String?,
+      linhas: [for (final l in j['linhas'] ?? const []) (tipo: l['tipo'] as String, texto: l['texto'] as String)],
+    );
+  }
+
+  /// Devolve a situação depois do backup (ok, falhou...).
+  Future<String?> fazerBackup(String id) async => (await _send('POST', '/mks/$id/backups'))['situacao'] as String?;
+
+  Future<void> permitirBackup(String id) => _send('POST', '/mks/$id/backups/permissao');
+
+  String urlBackup(String id, String dia, String formato) => '$base/mks/$id/backups/$dia/$formato';
 
   Future<RedesMk> redesMk(String id) async => RedesMk.fromJson(await _send('GET', '/mks/$id/redes'));
 

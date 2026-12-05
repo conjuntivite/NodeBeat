@@ -527,6 +527,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                       m.alertas.join(' · '),
                       style: TradeType.bodyMd.copyWith(color: t.fgSecondary),
                     ),
+                  if (m.backupFalhou)
+                    Padding(padding: EdgeInsets.only(top: t.space1), child: Selo('Backup falhou', t.warning)),
                 ],
               ),
             ),

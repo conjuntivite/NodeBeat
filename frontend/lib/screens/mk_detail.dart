@@ -16,6 +16,7 @@ import '../widgets/heartbeat.dart';
 import '../widgets/eventos.dart';
 import '../widgets/grade.dart';
 import '../widgets/alteracoes.dart';
+import '../widgets/backups_mk.dart';
 import '../widgets/inventario.dart';
 import '../widgets/mapa.dart';
 import '../widgets/painel_portas.dart';
@@ -267,6 +268,7 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
                   if (!mk.semIpsec && !mk.interna)
                     IpsecCard(key: ValueKey('ipsec$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw, ipsSede: _ipsSede),
                   PortasMkCard(key: ValueKey('pl$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw),
+                  BackupsMkCard(key: ValueKey('bk$_inv'), api: widget.api, id: widget.id),
                   SegurancaResumoCard(key: ValueKey('s$_inv'), api: widget.api, id: widget.id), // some sem leitura
                   EventosCard(key: ValueKey('e$_inv'), api: widget.api, id: widget.id, ipTunel: mk.ipTunel, semIpsec: mk.semIpsec),
                   _history(t),

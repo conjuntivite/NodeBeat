@@ -53,6 +53,7 @@ class CartaoMk extends StatelessWidget {
             ]),
             Text(mk.provedor ?? '—', overflow: TextOverflow.ellipsis, style: fraco),
             if (alert) Text(mk.alertas.join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: fraco.copyWith(color: t.warning)),
+            if (mk.backupFalhou) Padding(padding: EdgeInsets.only(top: t.space1), child: Selo('Backup falhou', t.warning)),
             SizedBox(height: t.space3),
             barra('CPU', mk.cpu),
             SizedBox(height: t.space1),

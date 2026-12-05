@@ -38,7 +38,7 @@ lista:
 | 5 | Ficha do switch | 2 | Em produção (04/12) |
 | 6 | Verificar se há atualização de firmware (MK, firewall, switch) | 2 | Em produção: MK e UniFi; Dell e SonicWall sem fonte pública, mostram só a versão |
 | 7 | Portas do switch ocupando a largura do card, responsivas | 1 | Em produção (03/12) |
-| 8 | Card no switch com IP, MAC, status e porta dos aparelhos abaixo dele, com filtro por IP | 5a | A fazer |
+| 8 | Card no switch com IP, MAC, status e porta dos aparelhos abaixo dele, com filtro por IP | 5a | No ar (05/12): card "Aparelhos" em cada switch |
 | 9 | Monitorar VPNs, WireGuard e configurações | 5b | A fazer; falta o dono dizer o que quer ver e sobre o que ser avisado |
 | 10 | Backup diário de MKs e switches (firewall depois), guardando sempre 3 | 5c | A fazer |
 | 11 | Criar faixas de rede dentro da MK de forma simples | 4 | No ar (05/12). Rede nova pela VPN da sede **em standby** (decisão do dono, 05/12): só quando houver gerência do firewall |

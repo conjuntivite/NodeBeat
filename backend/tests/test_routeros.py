@@ -96,8 +96,10 @@ class FakeApi:
     def __call__(self, cmd, **kw):
         if cmd == "/login":
             return iter(self.login_reply)
-        return iter({"/system/resource/print": self.resource,
-                     "/interface/print": self.ifaces, **self.extra}[cmd])
+        menus = {"/system/resource/print": self.resource, "/interface/print": self.ifaces, **self.extra}
+        if cmd not in menus:  # como a MK: menu ausente dá trap
+            raise TrapError(message="no such command")
+        return iter(menus[cmd])
 
     def close(self):
         self.closed = True
@@ -358,7 +360,8 @@ def test_wireguard_situacoes():
     ]}))
     assert [(x["nome"], x["situacao"], x["contato_s"]) for x in t] == [
         ("a", "de_pe", 179), ("b", "caido", 181), ("c", "nunca", None)]
-    assert t[0] == {"tipo": "wireguard", "nome": "a", "situacao": "de_pe", "contato_s": 179, "rx": 10, "tx": 20}
+    assert t[0] == {"tipo": "wireguard", "nome": "a", "chave": "a", "situacao": "de_pe", "contato_s": 179, "rx": 10,
+                    "tx": 20}
 
 
 def test_ipsec_ativos():
@@ -387,3 +390,22 @@ def test_fetch_inclui_tuneis(monkeypatch):
     _patch_connect(monkeypatch, api)
     snap, _ = fetch("h", "u", "p", None)
     assert [x["nome"] for x in snap.tuneis] == ["m"]
+
+
+def test_nome_numerico_ou_booleano_vira_texto():
+    t = routeros.ler_tuneis(_api_tuneis({WG: [{"name": 123, "interface": "wg1"}, {"name": False, "interface": "wg1"},
+                                              {}]}))
+    assert [x["nome"] for x in t] == ["123", "no", "peer"]
+
+
+def test_chave_estavel_e_a_public_key():
+    t = routeros.ler_tuneis(_api_tuneis({WG: [{"interface": "wg1", "public-key": "AAA="},
+                                              {"interface": "wg1", "public-key": "BBB="}]}))
+    assert [(x["nome"], x["chave"]) for x in t] == [("wg1", "AAA="), ("wg1 (2)", "BBB=")]
+
+
+def test_falha_de_conexao_no_wireguard_sobe():
+    def api(cmd, **kw):
+        raise ConnectionResetError("caiu")
+    with pytest.raises(ConnectionResetError):
+        routeros.ler_tuneis(api)

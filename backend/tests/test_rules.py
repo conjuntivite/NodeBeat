@@ -323,8 +323,8 @@ def test_offline_que_vira_erro_acesso_continua_offline():
 
 
 # --- túneis WireGuard (lote 5b) ---
-def _tun(**t):
-    return Observation(MkState.NO_AR, tuneis=t)
+def _tun(**t):  # nome = chave nos testes antigos
+    return Observation(MkState.NO_AR, tuneis={k: (k, v) for k, v in t.items()})
 
 
 def test_tunel_caido_confirma_em_2min():
@@ -354,3 +354,26 @@ def test_queda_da_mk_encerra_tunel():
     vpn = Observation(MkState.VPN_CAIU, "vpn")
     evs = run(e, vpn, (130, 250))
     assert ("encerrado", "tunel_caido") in [(x.evento, x.tipo) for x in evs]
+
+
+def _tk(**t):  # chave -> (nome, de pé | None = sem handshake)
+    return Observation(MkState.NO_AR, tuneis=t)
+
+
+def test_tunel_chave_estavel_sem_retorno_falso():
+    e = AlertEngine()
+    run(e, _tk(k2=("wg1 (2)", False), k3=("wg1 (3)", True)), (0, 120))
+    evs = run(e, _tk(k3=("wg1 (2)", True)), (150, 300, 900))
+    assert evs == []
+
+
+def test_tunel_sem_handshake_depois_de_cair_continua_caido():
+    e = AlertEngine(recover_s=60)
+    run(e, _tk(k=("b", False)), (0, 120))
+    assert run(e, _tk(k=("b", None)), (150, 300, 900)) == []
+    assert any("tunel_caido:k" in k for k in e._t)
+
+
+def test_tunel_nunca_conectou_nao_avisa():
+    e = AlertEngine()
+    assert run(e, _tk(k=("b", None)), (0, 120, 600)) == []

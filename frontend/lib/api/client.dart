@@ -354,9 +354,9 @@ class MkEstado {
         tuneis = [
           for (final x in j['tuneis'] ?? const [])
             (
-              tipo: x['tipo'] as String,
-              nome: x['nome'] as String,
-              situacao: x['situacao'] as String,
+              tipo: '${x['tipo']}',
+              nome: '${x['nome']}', // o RouterOS pode mandar nome numérico
+              situacao: '${x['situacao']}',
               contatoS: (x['contato_s'] as num?)?.toInt(),
               rx: (x['rx'] as num?)?.toInt(),
               tx: (x['tx'] as num?)?.toInt(),

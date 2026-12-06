@@ -46,7 +46,8 @@ class Observation:
     mem: float | None = None
     ifaces: dict[str, bool] = field(default_factory=dict)  # nome -> running (só as vigiadas)
     missing_ifaces: frozenset[str] = frozenset()  # vigiadas que não existem na MK
-    tuneis: dict[str, bool] = field(default_factory=dict)  # peers WireGuard que já conectaram: nome -> de pé
+    # peers WireGuard: chave estável (public-key) -> (nome, de pé); None = sem handshake (nunca, ou desde o reboot)
+    tuneis: dict[str, tuple[str, bool | None]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -179,8 +180,9 @@ class AlertEngine:
             *((f"interface_caida:{n}", "interface_caida", not running,
                f"Interface {n} não encontrada na MK" if n in obs.missing_ifaces
                else f"Interface {n} caída") for n, running in obs.ifaces.items()),
-            *((f"tunel_caido:{n}", "tunel_caido", not de_pe, f"Túnel WireGuard {n} sem contato")
-              for n, de_pe in obs.tuneis.items()),
+            # sem handshake só conta se já estava sendo seguido (caiu e a MK reiniciou); nunca conectou não avisa
+            *((f"tunel_caido:{k}", "tunel_caido", not de_pe, f"Túnel WireGuard {nome} sem contato")
+              for k, (nome, de_pe) in obs.tuneis.items() if de_pe is not None or prefix + f"tunel_caido:{k}" in self._t),
         ):
             evs += self._step(prefix + key, bad, now, tipo, det, mk)
         return evs

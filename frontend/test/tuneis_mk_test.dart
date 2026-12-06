@@ -46,6 +46,13 @@ void main() {
     });
   }
 
+  test('nome que chega como número não quebra o estado', () {
+    final e = MkEstado.fromJson({'status': 'no_ar', 'tuneis': [
+      {'tipo': 'wireguard', 'nome': 123, 'situacao': 'de_pe', 'contato_s': 1, 'rx': 0, 'tx': 0},
+    ]});
+    expect(e.tuneis.single.nome, '123');
+  });
+
   testWidgets('sem túneis não mostra o card', (t) async {
     await _show(t, const [], Brightness.light);
     expect(find.text('Túneis'), findsNothing);

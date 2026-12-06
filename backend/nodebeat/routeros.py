@@ -144,8 +144,15 @@ def segundos_ros(texto: str | None) -> int | None:
 def _menu(api, cmd: str) -> list[dict]:
     try:
         return list(api(cmd))
-    except Exception:  # menu ausente (v6 sem WireGuard), sem permissão: só não mostra
-        return []
+    except (TrapError, MultiTrapError):  # menu ausente (v6 sem WireGuard), sem permissão: só não mostra
+        return []  # erro de conexão sobe: lista vazia apagaria os avisos em andamento
+
+
+def _txt(v) -> str | None:
+    """O librouteros converte "123" em int e "yes"/"no" em bool: volta a texto."""
+    if v is None or v == "":
+        return None
+    return {True: "yes", False: "no"}[v] if isinstance(v, bool) else str(v)
 
 
 def _int(v) -> int | None:
@@ -156,20 +163,22 @@ def _int(v) -> int | None:
 
 
 def ler_tuneis(api) -> list[dict]:
-    """Peers WireGuard (habilitados) e IPsec ativos; nunca levanta."""
+    """Peers WireGuard (habilitados) e IPsec ativos. Menu ausente = vazio; erro de conexão sobe."""
     out, vistos = [], {}
     for p in _menu(api, "/interface/wireguard/peers/print"):
         if p.get("disabled") in (True, "true", "yes"):
             continue
-        nome = p.get("name") or p.get("comment") or f"{p.get('interface', '')} {p.get('endpoint-address', '')}".strip()
+        nome = (_txt(p.get("name")) or _txt(p.get("comment"))
+                or f"{_txt(p.get('interface')) or ''} {_txt(p.get('endpoint-address')) or ''}".strip() or "peer")
+        chave = _txt(p.get("public-key"))
         vistos[nome] = vistos.get(nome, 0) + 1
         if vistos[nome] > 1:
             nome = f"{nome} ({vistos[nome]})"
         contato = segundos_ros(p.get("last-handshake"))
-        out.append({"tipo": "wireguard", "nome": nome, "contato_s": contato, "rx": _int(p.get("rx")), "tx": _int(p.get("tx")),
+        out.append({"tipo": "wireguard", "nome": nome, "chave": chave or nome, "contato_s": contato, "rx": _int(p.get("rx")), "tx": _int(p.get("tx")),
                     "situacao": "nunca" if contato is None else ("de_pe" if contato <= WG_DE_PE_S else "caido")})
     for p in _menu(api, "/ip/ipsec/active-peers/print"):
-        out.append({"tipo": "ipsec", "nome": str(p.get("remote-address", "")),
+        out.append({"tipo": "ipsec", "nome": _txt(p.get("remote-address")) or "peer",
                     "situacao": "de_pe" if p.get("state") == "established" else "caido",
                     "contato_s": segundos_ros(p.get("uptime")), "rx": _int(p.get("rx-bytes")), "tx": _int(p.get("tx-bytes"))})
     return out

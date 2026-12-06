@@ -327,3 +327,63 @@ def test_sessao_repassa_encoding(monkeypatch):
         with pytest.raises(routeros.SemConexao):
             routeros.sessao("h", "u", "p", None, lambda api: None, **kw)
     assert vistos == ["latin-1", "ASCII"]
+
+
+# --- túneis (lote 5b) ---
+
+def _api_tuneis(menus: dict):
+    def api(cmd, **kw):
+        if cmd not in menus:
+            raise TrapError(message="no such command")
+        return iter(menus[cmd])
+    return api
+
+
+WG = "/interface/wireguard/peers/print"
+IPSEC = "/ip/ipsec/active-peers/print"
+
+
+def test_segundos_ros():
+    s = routeros.segundos_ros
+    assert (s("31s"), s("1h2m"), s("1w2d3h4m5s"), s("2d"), s("500ms")) == (31, 3720, 788645, 172800, 0)
+    assert s(None) is None and s("xyz") is None and s("") is None
+
+
+def test_wireguard_situacoes():
+    t = routeros.ler_tuneis(_api_tuneis({WG: [
+        {"name": "a", "interface": "wg1", "last-handshake": "2m59s", "rx": 10, "tx": 20, "disabled": False},
+        {"name": "b", "interface": "wg1", "last-handshake": "3m1s", "rx": 0, "tx": 0, "disabled": False},
+        {"name": "c", "interface": "wg1", "disabled": False},
+        {"name": "d", "interface": "wg1", "last-handshake": "1s", "disabled": True},
+    ]}))
+    assert [(x["nome"], x["situacao"], x["contato_s"]) for x in t] == [
+        ("a", "de_pe", 179), ("b", "caido", 181), ("c", "nunca", None)]
+    assert t[0] == {"tipo": "wireguard", "nome": "a", "situacao": "de_pe", "contato_s": 179, "rx": 10, "tx": 20}
+
+
+def test_ipsec_ativos():
+    t = routeros.ler_tuneis(_api_tuneis({IPSEC: [
+        {"remote-address": "200.1.1.1", "state": "established", "uptime": "1h", "rx-bytes": 5, "tx-bytes": 6},
+        {"remote-address": "200.1.1.2", "state": "expired"},
+    ]}))
+    assert t == [{"tipo": "ipsec", "nome": "200.1.1.1", "situacao": "de_pe", "contato_s": 3600, "rx": 5, "tx": 6},
+                 {"tipo": "ipsec", "nome": "200.1.1.2", "situacao": "caido", "contato_s": None, "rx": None, "tx": None}]
+
+
+def test_sem_wireguard_v6():
+    t = routeros.ler_tuneis(_api_tuneis({IPSEC: [{"remote-address": "1.1.1.1", "state": "established"}]}))
+    assert [x["tipo"] for x in t] == ["ipsec"]
+
+
+def test_nomes_repetidos_ganham_sufixo():
+    t = routeros.ler_tuneis(_api_tuneis({WG: [
+        {"comment": "matriz", "interface": "wg1"}, {"comment": "matriz", "interface": "wg2"},
+        {"interface": "wg1", "endpoint-address": "1.2.3.4"}]}))
+    assert [x["nome"] for x in t] == ["matriz", "matriz (2)", "wg1 1.2.3.4"]
+
+
+def test_fetch_inclui_tuneis(monkeypatch):
+    api = FakeApi(extra={WG: [{"name": "m", "interface": "wg1", "last-handshake": "5s"}]})
+    _patch_connect(monkeypatch, api)
+    snap, _ = fetch("h", "u", "p", None)
+    assert [x["nome"] for x in snap.tuneis] == ["m"]

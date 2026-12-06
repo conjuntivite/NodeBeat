@@ -5,7 +5,8 @@ import asyncio
 import hashlib
 import ssl
 from collections.abc import Callable
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from typing import TypeVar
 
 import librouteros
@@ -20,6 +21,7 @@ class Snapshot:
     uptime: str
     ifaces: dict[str, bool]  # TODAS as interfaces da MK
     rb: dict | None = None  # ficha: modelo, serie, firmware, upgrade, versao
+    tuneis: list[dict] = field(default_factory=list)  # ler_tuneis
 
 
 class RouterOsError(Exception):
@@ -121,9 +123,56 @@ def fetch(host: str, user: str, password: str, pinned_sha256: str | None,
             mem=100.0 * (1 - r["free-memory"] / r["total-memory"]),
             uptime=r["uptime"],
             ifaces=_ifaces(api),
-            rb=_ficha(api, r))
+            rb=_ficha(api, r),
+            tuneis=ler_tuneis(api))
         return snap, (seen[0] if seen else "")
     return _com_api(host, user, password, pinned_sha256, timeout, usar)
+
+
+_DURACAO = re.compile(r"(\d+)(ms|w|d|h|m|s)")
+_UNIDADE = {"w": 604800, "d": 86400, "h": 3600, "m": 60, "s": 1, "ms": 0}
+WG_DE_PE_S = 180  # o WireGuard renova o contato a cada 2 min com tráfego/keepalive
+
+
+def segundos_ros(texto: str | None) -> int | None:
+    """Duração do RouterOS ("1w2d3h4m5s", "500ms") em segundos; texto que não é duração vira None."""
+    if not texto or not re.fullmatch(r"(\d+(ms|w|d|h|m|s))+", str(texto)):
+        return None
+    return sum(int(n) * _UNIDADE[u] for n, u in _DURACAO.findall(str(texto)))
+
+
+def _menu(api, cmd: str) -> list[dict]:
+    try:
+        return list(api(cmd))
+    except Exception:  # menu ausente (v6 sem WireGuard), sem permissão: só não mostra
+        return []
+
+
+def _int(v) -> int | None:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def ler_tuneis(api) -> list[dict]:
+    """Peers WireGuard (habilitados) e IPsec ativos; nunca levanta."""
+    out, vistos = [], {}
+    for p in _menu(api, "/interface/wireguard/peers/print"):
+        if p.get("disabled") in (True, "true", "yes"):
+            continue
+        nome = p.get("name") or p.get("comment") or f"{p.get('interface', '')} {p.get('endpoint-address', '')}".strip()
+        vistos[nome] = vistos.get(nome, 0) + 1
+        if vistos[nome] > 1:
+            nome = f"{nome} ({vistos[nome]})"
+        contato = segundos_ros(p.get("last-handshake"))
+        out.append({"tipo": "wireguard", "nome": nome, "contato_s": contato, "rx": _int(p.get("rx")), "tx": _int(p.get("tx")),
+                    "situacao": "nunca" if contato is None else ("de_pe" if contato <= WG_DE_PE_S else "caido")})
+    for p in _menu(api, "/ip/ipsec/active-peers/print"):
+        out.append({"tipo": "ipsec", "nome": str(p.get("remote-address", "")),
+                    "situacao": "de_pe" if p.get("state") == "established" else "caido",
+                    "contato_s": segundos_ros(p.get("uptime")), "rx": _int(p.get("rx-bytes")), "tx": _int(p.get("tx-bytes"))})
+    return out
 
 
 def _ficha(api, resource: dict) -> dict:

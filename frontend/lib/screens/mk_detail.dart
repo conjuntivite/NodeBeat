@@ -16,6 +16,7 @@ import '../widgets/heartbeat.dart';
 import '../widgets/eventos.dart';
 import '../widgets/grade.dart';
 import '../widgets/alteracoes.dart';
+import '../widgets/tuneis_mk.dart';
 import '../widgets/backups_mk.dart';
 import '../widgets/inventario.dart';
 import '../widgets/mapa.dart';
@@ -267,6 +268,7 @@ class _MkDetailScreenState extends State<MkDetailScreen> {
                   FaixasMkCard(key: ValueKey('f$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw),
                   if (!mk.semIpsec && !mk.interna)
                     IpsecCard(key: ValueKey('ipsec$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw, ipsSede: _ipsSede),
+                  TuneisMkCard(tuneis: mk.estado?.tuneis ?? const []),
                   PortasMkCard(key: ValueKey('pl$_inv'), api: widget.api, id: widget.id, temRw: mk.temRw),
                   BackupsMkCard(key: ValueKey('bk$_inv'), api: widget.api, id: widget.id),
                   SegurancaResumoCard(key: ValueKey('s$_inv'), api: widget.api, id: widget.id), // some sem leitura
@@ -437,6 +439,7 @@ const _tipos = {
   'cpu_alta': 'CPU alta',
   'memoria_alta': 'Memória alta',
   'interface_caida': 'Interface caída',
+  'tunel_caido': 'Túnel caído',
   'falha_sede': 'Falha da sede',
   'reinicio': 'Reinício',
   'alteracao': 'Alteração',

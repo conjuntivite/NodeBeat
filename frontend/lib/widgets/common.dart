@@ -38,6 +38,17 @@ String formatDuration(int s) {
   return h % 24 == 0 ? '${h ~/ 24} d' : '${h ~/ 24} d ${h % 24} h';
 }
 
+/// Bytes curtos com 1 casa e vírgula: 500 B, 2,0 KB, 1,5 MB.
+String bytesCurto(int b) {
+  if (b < 1024) return '$b B';
+  var v = b / 1024;
+  for (final u in ['KB', 'MB', 'GB']) {
+    if (v < 1024 || u == 'GB') return '${v.toStringAsFixed(1).replaceAll('.', ',')} $u';
+    v /= 1024;
+  }
+  return '$b B';
+}
+
 String statusLabel(String status, bool alert) => switch (status) {
       'no_ar' => alert ? 'Alerta' : 'No ar',
       'offline' => 'Offline',

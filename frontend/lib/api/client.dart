@@ -323,6 +323,9 @@ class UnifiSwitch {
   }
 }
 
+/// Túnel da MK (lote 5b): tipo wireguard|ipsec, situacao de_pe|caido|nunca.
+typedef TunelMk = ({String tipo, String nome, String situacao, int? contatoS, int? rx, int? tx});
+
 /// Estado atual guardado pelo worker; null em MkDetail se a MK ainda não foi lida.
 class MkEstado {
   MkEstado.fromJson(Map<String, dynamic> j)
@@ -335,8 +338,20 @@ class MkEstado {
         ifaces = Map<String, bool>.from(j['ifaces'] ?? {}),
         versao = j['versao'],
         atualizadoEm = j['atualizado_em'],
-        portas = portasVista(j['portas'], const {});
+        portas = portasVista(j['portas'], const {}),
+        tuneis = [
+          for (final x in j['tuneis'] ?? const [])
+            (
+              tipo: x['tipo'] as String,
+              nome: x['nome'] as String,
+              situacao: x['situacao'] as String,
+              contatoS: (x['contato_s'] as num?)?.toInt(),
+              rx: (x['rx'] as num?)?.toInt(),
+              tx: (x['tx'] as num?)?.toInt(),
+            )
+        ];
   final List<PortaVista> portas;
+  final List<TunelMk> tuneis;
   final String status;
   final String? detalhe, desde, uptime, versao, atualizadoEm;
   final double? cpu, mem;

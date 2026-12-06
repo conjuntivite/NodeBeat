@@ -129,5 +129,5 @@ def test_tunel_caiu_so_peer_conhecido():
     scanner = [ev("vpn_tunel", None, "203.0.113.77", estado="down", motivo="IKE negotiation failed")]
     assert avaliar(scanner, peers_vpn={"198.51.100.7"}) == []  # ruído IKE da internet não é túnel nosso
     conhecido = [ev("vpn_tunel", None, "198.51.100.7", estado="down", motivo="x")]
-    assert tipos(avaliar(conhecido, peers_vpn={"198.51.100.7"})) == ["tunel_caiu"]
+    assert avaliar(conhecido, peers_vpn={"198.51.100.7"}) == []  # com tabela, a queda vem dela (2 min)
     assert tipos(avaliar(scanner, peers_vpn=None)) == ["tunel_caiu"]  # sem tabela de SAs: alerta como antes

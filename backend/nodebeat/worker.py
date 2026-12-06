@@ -671,9 +671,15 @@ async def _snmp_de_um_fw(db, r, settings: Settings, fw: dict, now: datetime, ler
     for dias in range(1, 8):  # "mesma hora" = ±30 min do horário de agora em cada um dos 7 dias anteriores
         meio = now - timedelta(days=dias)
         historico += await store.amostras_fw(db, fw_id, meio - timedelta(minutes=30), meio + timedelta(minutes=30))
+    estados = await history.load_states(r)
+    fora = {m["ip_publico"] for m in await store.list_mks(db)  # a MK já avisou "VPN caiu": sem aviso duplicado
+            if m.get("ip_publico") and (estados.get(m["id"]) or {}).get("status") in ("offline", "vpn_caiu")}
+    bruto = await r.get(f"fw:tuneis_sumidos:{fw_id}")
+    sumidos, caidos = alertas_fw.tuneis_pendentes(antes, json.loads(bruto) if bruto else {},
+                                                  [t["peer"] for t in d.get("tuneis") or []], now, fora)
+    await r.set(f"fw:tuneis_sumidos:{fw_id}", json.dumps(sumidos))
     novos = alertas_fw.avaliar_saude(recentes, now, historico=historico,
-                                     ultimos=await store.ultimos_alertas_fw(db, fw_id), tuneis_antes=antes,
-                                     tuneis_agora=[t["peer"] for t in d.get("tuneis") or []])
+                                     ultimos=await store.ultimos_alertas_fw(db, fw_id), tuneis_caidos=caidos)
     if "arp" in d:  # SNMP sem a tabela ARP: mantém o último estado
         bruto = await r.get(f"fw:arp:{fw_id}")
         vistos, conflitos = alertas_fw.conflitos_ip(json.loads(bruto) if bruto else {}, d["arp"], now)

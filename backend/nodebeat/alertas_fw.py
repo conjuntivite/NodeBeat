@@ -79,7 +79,7 @@ def avaliar(eventos: list[dict], ultimo_evento: datetime | None, cadastro_em: da
         elif t == "config":
             alerta("config_alterada", f"Configuração do SonicWall alterada{f' por {usuario}' if usuario else ''}",
                    inicio=quando)
-        elif t == "vpn_tunel" and e.get("estado") == "down" and (peers_vpn is None or x in peers_vpn):
+        elif t == "vpn_tunel" and e.get("estado") == "down" and peers_vpn is None:  # com tabela de SAs, a queda vem dela (2 min)
             alerta("tunel_caiu", f"Túnel VPN com {x or '?'} caiu: {e.get('motivo') or texto}", None, x,
                    k=chave("tunel_caiu", x), inicio=quando)
         elif t == "login_vpn":
@@ -112,11 +112,27 @@ def avaliar(eventos: list[dict], ultimo_evento: datetime | None, cadastro_em: da
     return alerta.out
 
 
+TUNEL_CONFIRMA = timedelta(minutes=2)
+
+
+def tuneis_pendentes(antes: list[str] | None, sumidos: dict[str, str], agora_peers: list[str], agora: datetime,
+                     fora: set[str]) -> tuple[dict[str, str], list[str]]:
+    """Túnel que sumiu da tabela de SAs só cai depois de 2 min ausente; avisa uma vez.
+    sumidos: peer -> ISO de quando sumiu. fora: peers de MK já fora do ar (a MK avisou). Devolve (sumidos, caidos)."""
+    novos, caidos = {}, []
+    for peer in (set(antes or ()) | set(sumidos)) - set(agora_peers) - fora:
+        desde = sumidos.get(peer) or agora.isoformat()
+        if agora - datetime.fromisoformat(desde) >= TUNEL_CONFIRMA:
+            caidos.append(peer)
+        else:
+            novos[peer] = desde
+    return novos, sorted(caidos)
+
+
 def avaliar_saude(amostras: list[dict], agora: datetime, *, historico: list[dict] = (),
-                  ultimos: dict[str, datetime] | None = None, tuneis_antes: list[str] | None = None,
-                  tuneis_agora: list[str] = ()) -> list[dict]:
+                  ultimos: dict[str, datetime] | None = None, tuneis_caidos: list[str] = ()) -> list[dict]:
     """amostras: SNMP recentes (as dos últimos 10 min bastam); historico: amostras da mesma hora nos dias anteriores;
-    tuneis_antes None = primeira leitura (sem comparação)."""
+    tuneis_caidos: peers fora da tabela de SAs há 2 min (tuneis_pendentes)."""
     alerta = _Coletor(ultimos or {}, agora)
     janela = [a for a in amostras if a["em"] >= agora - CPU_JANELA and a.get("cpu") is not None]
     cobre = janela and agora - min(a["em"] for a in janela) >= CPU_JANELA - timedelta(minutes=1)
@@ -128,10 +144,9 @@ def avaliar_saude(amostras: list[dict], agora: datetime, *, historico: list[dict
         media = sum(a["conexoes"] for a in hist) / len(hist)
         if atual["conexoes"] > SURTO_CONEXOES * media:
             alerta("conexoes_surto", f"{atual['conexoes']} conexões simultâneas (habitual {media:.0f} neste horário)")
-    if tuneis_antes is not None:
-        for peer in sorted(set(tuneis_antes) - set(tuneis_agora)):
-            alerta("tunel_caiu", f"Túnel VPN com {peer} sumiu da tabela do SonicWall", None, peer,
-                   k=chave("tunel_caiu", peer))
+    for peer in sorted(tuneis_caidos):
+        alerta("tunel_caiu", f"Túnel VPN com {peer} sumiu da tabela do SonicWall", None, peer,
+               k=chave("tunel_caiu", peer))
     return alerta.out
 
 

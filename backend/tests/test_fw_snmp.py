@@ -35,7 +35,7 @@ def falsos(sem=(), tuneis=("198.51.100.7", "198.51.100.8")):
         return None if oid in sem else escalares.get(oid)
 
     async def walk(ip, community, oid, timeout=2.0):
-        return [] if oid in sem else tabelas[oid]
+        return [] if oid in sem else tabelas.get(oid, [])
     return get, walk
 
 
@@ -45,7 +45,8 @@ async def test_ler_monta_dict():
     assert (d["cpu"], d["ram"], d["conexoes"], d["conexoes_max"]) == (35, None, 1200, 500000)
     assert d["interfaces"] == [{"nome": "X0", "up": True, "rx_bytes": 1000, "tx_bytes": 2000},
                                {"nome": "X1", "up": False, "rx_bytes": 50, "tx_bytes": 70}]
-    assert d["tuneis"] == [{"peer": "198.51.100.7", "nome": None}, {"peer": "198.51.100.8", "nome": None}]
+    assert d["tuneis"] == [{"peer": "198.51.100.7", "nome": None, "rx": None, "tx": None, "desde": None},
+                           {"peer": "198.51.100.8", "nome": None, "rx": None, "tx": None, "desde": None}]
     assert d["arp"] == [{"ip": "192.168.1.5", "mac": "00:e0:4c:c1:0a:32", "if": "1"},
                         {"ip": "10.0.0.9", "mac": "e0:ca:3c:f2:da:a7", "if": "3"}]
     assert d["ficha"] == {"fabricante": "SonicWall", "modelo": "TZ 370", "serie": "2CB8EDAB4BE0",
@@ -142,13 +143,54 @@ def test_conexoes_surto_precisa_historico():
     assert alertas_fw.avaliar_saude([_amostra(AGORA, 0, conexoes=2900)], AGORA, historico=_hist(7, 1000)) == []
 
 
-def test_tunel_some_da_tabela():
-    antes, agora = ["198.51.100.7", "198.51.100.8"], ["198.51.100.8"]
-    out = alertas_fw.avaliar_saude([], AGORA, tuneis_antes=antes, tuneis_agora=agora)
+def test_tunel_caido_vira_alerta():
+    out = alertas_fw.avaliar_saude([], AGORA, tuneis_caidos=["198.51.100.7"])
     assert [(a["tipo"], a["chave"]) for a in out] == [("tunel_caiu", "tunel_caiu:198.51.100.7")]
-    syslog_ja_abriu = {"tunel_caiu:198.51.100.7": AGORA - timedelta(minutes=5)}
-    assert alertas_fw.avaliar_saude([], AGORA, tuneis_antes=antes, tuneis_agora=agora, ultimos=syslog_ja_abriu) == []
-    assert alertas_fw.avaliar_saude([], AGORA, tuneis_antes=None, tuneis_agora=agora) == []  # primeira leitura
+    assert "sumiu da tabela" in out[0]["detalhe"]
+    ja_abriu = {"tunel_caiu:198.51.100.7": AGORA - timedelta(minutes=5)}
+    assert alertas_fw.avaliar_saude([], AGORA, tuneis_caidos=["198.51.100.7"], ultimos=ja_abriu) == []
+
+
+def _pend(antes, sumidos, agora_peers, s, fora=()):
+    return alertas_fw.tuneis_pendentes(antes, sumidos, agora_peers, AGORA + timedelta(seconds=s), set(fora))
+
+
+def test_pendente_volta_antes_sem_aviso():
+    sumidos, caidos = _pend(["p", "q"], {}, ["q"], 0)
+    assert caidos == [] and set(sumidos) == {"p"}
+    sumidos, caidos = _pend(["q"], sumidos, ["p", "q"], 60)
+    assert (sumidos, caidos) == ({}, [])
+
+
+def test_pendente_avisa_em_2min_uma_vez():
+    sumidos, _ = _pend(["p"], {}, [], 0)
+    sumidos, caidos = _pend([], sumidos, [], 60)
+    assert caidos == [] and set(sumidos) == {"p"}
+    sumidos, caidos = _pend([], sumidos, [], 120)
+    assert (sumidos, caidos) == ({}, ["p"])
+    assert _pend([], sumidos, [], 180) == ({}, [])
+
+
+def test_pendente_primeira_leitura_sem_comparacao():
+    assert _pend(None, {}, ["q"], 0) == ({}, [])
+
+
+def test_peer_de_mk_fora_nao_avisa():
+    sumidos, _ = _pend(["p"], {}, [], 0)
+    assert _pend([], sumidos, [], 120, fora={"p"}) == ({}, [])
+
+
+async def test_ler_tuneis_com_trafego_e_desde():
+    get, walk = falsos(tuneis=("170.231.243.51",))
+    base = "1.3.6.1.4.1.8741.1.3.2.1.1.1"
+    extra = {f"{base}.7": [(f"{base}.7.1", b"12/05/2026 21:21:09")], f"{base}.9": [(f"{base}.9.1", 608486)],
+             f"{base}.11": [(f"{base}.11.1", 1517693)]}
+
+    async def walk2(ip, community, oid, timeout=2.0):
+        return extra[oid] if oid in extra else await walk(ip, community, oid)
+    d = await fw_snmp.ler("192.168.88.1", "seg", get=get, walk=walk2)
+    assert d["tuneis"] == [{"peer": "170.231.243.51", "nome": "Tunel 1", "rx": 1517693, "tx": 608486,
+                            "desde": "2026-12-05T21:21:09-03:00"}]
 
 
 @pytest.fixture
@@ -172,8 +214,30 @@ async def test_run_fw_snmp_grava_amostra_e_tunel(db):
     ler.tuneis = ["198.51.100.8"]
     await run_fw_snmp(db, r, SET, agora + timedelta(minutes=1), ler=ler)
     assert await db.fw_amostras.count_documents({"fw_id": fw}) == 2
+    assert await db.alertas_fw.count_documents({"tipo": "tunel_caiu"}) == 0  # sumiu há 1 min: ainda pendente
+    await run_fw_snmp(db, r, SET, agora + timedelta(minutes=3), ler=ler)
     assert await db.alertas_fw.count_documents({"tipo": "tunel_caiu", "ip_externo": "198.51.100.7"}) == 1
     assert await r.get(f"fw:ficha:{fw}") is None  # leitura sem ficha não grava
+
+
+async def test_run_fw_snmp_peer_de_mk_fora_nao_avisa(db):
+    from nodebeat import history
+    from nodebeat.worker import run_fw_snmp
+    r = fakeredis.FakeAsyncRedis(decode_responses=True)
+    await store.inserir_firewall(db, {"nome": "fw", "ip": "192.168.88.1", "community_cifrada": crypto.encrypt("seg", KEY)})
+    mk = await store.insert_mk(db, {"nome": "mk", "ip_tunel": "10.0.0.1", "ip_publico": "198.51.100.7", "usuario": "u",
+                                    "senha_cifrada": crypto.encrypt("x", KEY), "cert_sha256": None, "interfaces_vigiadas": []})
+    await history.save_state(r, mk, {"status": "vpn_caiu"})
+    agora = datetime.now(UTC)
+
+    async def ler(ip, community):
+        return {"cpu": 1, "interfaces": [], "tuneis": [{"peer": p, "nome": None} for p in ler.tuneis]}
+    ler.tuneis = ["198.51.100.7"]
+    await run_fw_snmp(db, r, SET, agora, ler=ler)
+    ler.tuneis = []
+    for m in (1, 3, 5):
+        await run_fw_snmp(db, r, SET, agora + timedelta(minutes=m), ler=ler)
+    assert await db.alertas_fw.count_documents({"tipo": "tunel_caiu"}) == 0
 
 
 async def test_run_fw_snmp_grava_a_ficha(db):

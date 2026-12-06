@@ -320,3 +320,37 @@ def test_offline_que_vira_erro_acesso_continua_offline():
     for i, st in enumerate(seq):
         evs += e.observe_equipamento(EQ, SEDE, EqObs(st), T0 + timedelta(seconds=60 * i), acima_fora=False)
     assert [(ev.evento, ev.tipo) for ev in evs] == [("queda", "offline")]
+
+
+# --- túneis WireGuard (lote 5b) ---
+def _tun(**t):
+    return Observation(MkState.NO_AR, tuneis=t)
+
+
+def test_tunel_caido_confirma_em_2min():
+    e = AlertEngine()
+    assert run(e, _tun(a=True, b=False), (0, 60)) == []
+    (ev,) = e.observe_mk(mk, _tun(a=True, b=False), at(120))
+    assert (ev.evento, ev.tipo, ev.detalhe) == ("queda", "tunel_caido", "Túnel WireGuard b sem contato")
+
+
+def test_tunel_volta():
+    e = AlertEngine(recover_s=60)
+    run(e, _tun(b=False), (0, 120))
+    evs = run(e, _tun(b=True), (150, 210))
+    assert [(x.evento, x.tipo) for x in evs] == [("retorno", "tunel_caido")]
+
+
+def test_tunel_removido_some_sem_evento():
+    e = AlertEngine()
+    run(e, _tun(b=False), (0, 120))
+    assert run(e, _tun(), (150, 300, 600)) == []
+    assert not [k for k in e._t if "tunel_caido" in k]
+
+
+def test_queda_da_mk_encerra_tunel():
+    e = AlertEngine()
+    run(e, _tun(b=False), (0, 120))
+    vpn = Observation(MkState.VPN_CAIU, "vpn")
+    evs = run(e, vpn, (130, 250))
+    assert ("encerrado", "tunel_caido") in [(x.evento, x.tipo) for x in evs]

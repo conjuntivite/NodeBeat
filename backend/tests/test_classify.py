@@ -34,3 +34,10 @@ def test_vpn_caiu():
 def test_offline():
     o = classify(None, "x", False, False, [])
     assert (o.state, o.detalhe) == (MkState.OFFLINE, "Túnel e IP público sem resposta")
+
+
+def test_classify_tuneis():
+    snap = Snapshot("7.15", 1.0, 1.0, "1d", {}, tuneis=[
+        {"tipo": "wireguard", "nome": "a", "situacao": "de_pe"}, {"tipo": "wireguard", "nome": "b", "situacao": "caido"},
+        {"tipo": "wireguard", "nome": "c", "situacao": "nunca"}, {"tipo": "ipsec", "nome": "1.1.1.1", "situacao": "caido"}])
+    assert classify(snap, None, False, False, []).tuneis == {"a": True, "b": False}

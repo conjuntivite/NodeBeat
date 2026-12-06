@@ -46,6 +46,7 @@ class Observation:
     mem: float | None = None
     ifaces: dict[str, bool] = field(default_factory=dict)  # nome -> running (só as vigiadas)
     missing_ifaces: frozenset[str] = frozenset()  # vigiadas que não existem na MK
+    tuneis: dict[str, bool] = field(default_factory=dict)  # peers WireGuard que já conectaram: nome -> de pé
 
 
 @dataclass(frozen=True)
@@ -166,9 +167,9 @@ class AlertEngine:
                     if t.phase != "pending":
                         evs.append(self._encerrado(t, now))
             return evs
-        for k in parallel:  # interface que deixou de ser vigiada: descarta sem evento
-            if k.startswith(prefix + "interface_caida:") \
-                    and k[len(prefix + "interface_caida:"):] not in obs.ifaces:
+        for k in parallel:  # interface que deixou de ser vigiada / túnel que deixou de existir: descarta sem evento
+            if (k.startswith(prefix + "interface_caida:") and k[len(prefix + "interface_caida:"):] not in obs.ifaces) \
+                    or (k.startswith(prefix + "tunel_caido:") and k[len(prefix + "tunel_caido:"):] not in obs.tuneis):
                 del self._t[k]
         for key, tipo, bad, det in (
             ("cpu_alta", "cpu_alta", obs.cpu is not None and obs.cpu > LIMITE,
@@ -178,6 +179,8 @@ class AlertEngine:
             *((f"interface_caida:{n}", "interface_caida", not running,
                f"Interface {n} não encontrada na MK" if n in obs.missing_ifaces
                else f"Interface {n} caída") for n, running in obs.ifaces.items()),
+            *((f"tunel_caido:{n}", "tunel_caido", not de_pe, f"Túnel WireGuard {n} sem contato")
+              for n, de_pe in obs.tuneis.items()),
         ):
             evs += self._step(prefix + key, bad, now, tipo, det, mk)
         return evs

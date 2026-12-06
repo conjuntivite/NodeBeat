@@ -13,7 +13,9 @@ def classify(snapshot: Snapshot | None, api_error: str | None, tunnel_ping: bool
         detalhe = ""
         if missing:
             detalhe = "interface não encontrada: " + ", ".join(n for n in watched if n in missing)
-        return Observation(MkState.NO_AR, detalhe, snapshot.cpu, snapshot.mem, ifaces, missing)
+        tuneis = {t["nome"]: t["situacao"] == "de_pe" for t in snapshot.tuneis
+                  if t["tipo"] == "wireguard" and t["situacao"] != "nunca"}
+        return Observation(MkState.NO_AR, detalhe, snapshot.cpu, snapshot.mem, ifaces, missing, tuneis)
     if tunnel_ping:
         return Observation(MkState.ERRO_ACESSO, api_error or "API sem resposta")
     if public_ping:

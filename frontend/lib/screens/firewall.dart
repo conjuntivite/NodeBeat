@@ -40,6 +40,16 @@ const _passos = [
   'Opcional: API do SonicOS com autenticação HTTP Basic e um administrador só leitura para o NodeBeat.',
 ];
 
+/// "De pé há 2 h · ↓ 1,4 MB · ↑ 594,2 KB" com o que o SNMP der; vazio sem nada.
+String _trafego(TunelFw x) {
+  final desde = x.desde == null ? null : DateTime.tryParse(x.desde!);
+  return [
+    if (desde != null) 'De pé há ${formatDuration(DateTime.now().difference(desde).inSeconds.clamp(0, 1 << 31))}',
+    if (x.rx != null) '↓ ${bytesCurto(x.rx!)}',
+    if (x.tx != null) '↑ ${bytesCurto(x.tx!)}',
+  ].join(' · ');
+}
+
 String _mbps(Object? bps) => '${((bps as num? ?? 0) / 1e6).toStringAsFixed(1).replaceAll('.', ',')} Mbps';
 
 String _data(String? iso) {
@@ -379,11 +389,16 @@ class _Saude extends StatelessWidget {
           ),
         SizedBox(height: t.space4),
         Text('Túneis VPN ativos (${saude?.tuneis.length ?? 0})', style: TradeType.label.copyWith(color: t.fgSecondary)),
-        for (final x in saude?.tuneis ?? const <({String peer, String? nome})>[])
-          Padding(
-            padding: EdgeInsets.only(top: t.space2),
-            child: Text(x.nome == null ? x.peer : '${x.nome} · ${x.peer}', style: linha),
-          ),
+        Paginado(itens: [
+          for (final x in saude?.tuneis ?? const <TunelFw>[])
+            Padding(
+              padding: EdgeInsets.only(top: t.space2),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(x.nome == null ? x.peer : '${x.nome} · ${x.peer}', style: linha),
+                if (_trafego(x).isNotEmpty) Text(_trafego(x), style: fraco),
+              ]),
+            ),
+        ]),
         SizedBox(height: t.space4),
         Text('Usuários na VPN (${vpn.length})', style: TradeType.label.copyWith(color: t.fgSecondary)),
         for (final u in vpn)

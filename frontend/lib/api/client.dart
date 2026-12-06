@@ -187,12 +187,24 @@ class AlertaFw {
   final String id, tipo, inicio, detalhe;
 }
 
+/// Túnel ativo do SonicWall (tabela de SAs): bytes e hora em que subiu, se o SNMP der.
+typedef TunelFw = ({String peer, String? nome, int? rx, int? tx, String? desde});
+
 class SaudeFw {
   SaudeFw.fromJson(Map<String, dynamic> j)
       : atual = j['atual'] as Map<String, dynamic>?,
         serie = [for (final p in j['serie'] ?? const []) Map<String, dynamic>.from(p)],
         interfaces = [for (final i in j['interfaces'] ?? const []) Map<String, dynamic>.from(i)],
-        tuneis = [for (final x in j['tuneis'] ?? const []) (peer: '${x['peer']}', nome: x['nome'] as String?)],
+        tuneis = [
+          for (final x in j['tuneis'] ?? const [])
+            (
+              peer: '${x['peer']}',
+              nome: x['nome'] as String?,
+              rx: (x['rx'] as num?)?.toInt(),
+              tx: (x['tx'] as num?)?.toInt(),
+              desde: x['desde'] as String?,
+            )
+        ],
         conflitosIp = [
           for (final x in j['conflitos_ip'] ?? const [])
             (ip: '${x['ip']}', macs: [for (final m in x['macs'] ?? const []) '$m'], vistoEm: '${x['visto_em']}'),
@@ -201,7 +213,7 @@ class SaudeFw {
   /// {em, cpu, ram, conexoes, conexoes_max}; campo null = o SonicWall não respondeu esse OID.
   final Map<String, dynamic>? atual;
   final List<Map<String, dynamic>> serie, interfaces;
-  final List<({String peer, String? nome})> tuneis;
+  final List<TunelFw> tuneis;
 
   /// IP que alternou entre MACs na tabela ARP do SonicWall na última hora.
   final List<({String ip, List<String> macs, String vistoEm})> conflitosIp;

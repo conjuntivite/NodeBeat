@@ -47,7 +47,7 @@ final _saude = {
   'interfaces': [
     {'nome': 'X1', 'up': true, 'serie': [{'em': _ha(const Duration(minutes: 1)), 'rx_bps': 8000000.0, 'tx_bps': 1000000.0}]},
   ],
-  'tuneis': [{'peer': '198.51.100.7', 'nome': 'Filial'}],
+  'tuneis': [{'peer': '198.51.100.7', 'nome': 'Filial', 'rx': 1517693, 'tx': 608486, 'desde': null}],
   'conflitos_ip': [
     {'ip': '192.168.88.77', 'macs': ['00:00:00:00:00:0a', 'aa:bb:cc:01:02:03'], 'visto_em': _ha(const Duration(minutes: 1))},
   ],
@@ -229,6 +229,7 @@ void main() {
     expect(find.text('novo'), findsOneWidget);
     expect(find.textContaining('198.51.100.7'), findsOneWidget);
     expect(find.textContaining('8,0 Mbps'), findsOneWidget);
+    expect(find.text('↓ 1,4 MB · ↑ 594,2 KB'), findsOneWidget); // tráfego do túnel
     expect(find.textContaining('Gateway Anti-Virus'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });

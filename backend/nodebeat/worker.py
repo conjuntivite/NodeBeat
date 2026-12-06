@@ -89,6 +89,7 @@ async def _check(db, r, engine, settings, now, mk, antes, fetch, ping) -> None:
         "status": status, "detalhe": obs.detalhe, "desde": desde,
         "cpu": obs.cpu if ok else None, "mem": obs.mem if ok else None,
         "uptime": snap.uptime if ok else None, "ifaces": obs.ifaces if ok else {},
+        "tuneis": snap.tuneis if ok else [],
         "portas_link": dict(snap.ifaces) if ok else {}, "portas": portas,
         "versao": snap.version if ok else None, "atualizado_em": now.isoformat(),
         "rb": (snap.rb if ok else None) or (ant or {}).get("rb")})  # fora do ar: a ficha fica com a última leitura

@@ -870,6 +870,15 @@ async def test_estado_da_mk_guarda_portas_fisicas_e_caiu(db, r):
     assert (await history.load_states(r))[mk]["portas"] == p2
 
 
+async def test_estado_guarda_tuneis(db, r):
+    mk = await store.insert_mk(db, doc())
+    tuneis = [{"tipo": "wireguard", "nome": "m", "situacao": "de_pe", "contato_s": 5, "rx": 1, "tx": 2}]
+    await ciclos(db, r, AlertEngine(), [0], fetch=lambda *a: (Snapshot("7.1", 1.0, 1.0, "1d", {}, tuneis=tuneis), "abc"))
+    assert (await history.load_states(r))[mk]["tuneis"] == tuneis
+    await ciclos(db, r, AlertEngine(), [30], fetch=fetch_fail)
+    assert (await history.load_states(r))[mk]["tuneis"] == []
+
+
 async def test_webhook_desligado_grava_historico_sem_ticket(db, r, monkeypatch):
     monkeypatch.setattr("nodebeat.worker.WEBHOOK_ATIVO", False)
     id = await store.insert_mk(db, doc())

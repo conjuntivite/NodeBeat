@@ -39,7 +39,7 @@ lista:
 | 6 | Verificar se há atualização de firmware (MK, firewall, switch) | 2 | Em produção: MK e UniFi; Dell e SonicWall sem fonte pública, mostram só a versão |
 | 7 | Portas do switch ocupando a largura do card, responsivas | 1 | Em produção (03/12) |
 | 8 | Card no switch com IP, MAC, status e porta dos aparelhos abaixo dele, com filtro por IP | 5a | No ar (05/12): card "Aparelhos" em cada switch |
-| 9 | Monitorar VPNs, WireGuard e configurações | 5b | A fazer; falta o dono dizer o que quer ver e sobre o que ser avisado |
+| 9 | Monitorar VPNs, WireGuard e configurações | 5b | Feito em 05/12 (aguarda deploy): card Túneis na MK (IPsec e WireGuard), aviso de túnel caído em 2 min, SonicWall com pendente de 2 min e tráfego por túnel. Configurações ficaram fora, a pedido do dono |
 | 10 | Backup diário de MKs e switches (firewall depois), guardando sempre 3 | 5c | No ar (05/12): backup diário das MKs, .backup + .rsc, 3 dias (v7 por SFTP, v6 por FTP); switches e firewall ficam para depois |
 | 11 | Criar faixas de rede dentro da MK de forma simples | 4 | No ar (05/12). Rede nova pela VPN da sede **em standby** (decisão do dono, 05/12): só quando houver gerência do firewall |
 | 12 | Liberar um equipamento só para um IP externo (ex.: DVR para a empresa de monitoramento) | 3 | Em produção (04/12) |

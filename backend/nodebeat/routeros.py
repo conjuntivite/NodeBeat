@@ -177,7 +177,13 @@ def ler_tuneis(api) -> list[dict]:
         contato = segundos_ros(p.get("last-handshake"))
         out.append({"tipo": "wireguard", "nome": nome, "chave": chave or nome, "contato_s": contato, "rx": _int(p.get("rx")), "tx": _int(p.get("tx")),
                     "situacao": "nunca" if contato is None else ("de_pe" if contato <= WG_DE_PE_S else "caido")})
+    ipsec = {}  # um por endereço: na renovação a sessão antiga fica "expired" ao lado da nova
     for p in _menu(api, "/ip/ipsec/active-peers/print"):
+        nome = _txt(p.get("remote-address")) or "peer"
+        if nome in ipsec and (ipsec[nome].get("state") == "established" or p.get("state") != "established"):
+            continue
+        ipsec[nome] = p
+    for p in ipsec.values():
         out.append({"tipo": "ipsec", "nome": _txt(p.get("remote-address")) or "peer",
                     "situacao": "de_pe" if p.get("state") == "established" else "caido",
                     "contato_s": segundos_ros(p.get("uptime")), "rx": _int(p.get("rx-bytes")), "tx": _int(p.get("tx-bytes"))})

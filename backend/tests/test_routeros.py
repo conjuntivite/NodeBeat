@@ -409,3 +409,12 @@ def test_falha_de_conexao_no_wireguard_sobe():
         raise ConnectionResetError("caiu")
     with pytest.raises(ConnectionResetError):
         routeros.ler_tuneis(api)
+
+
+def test_ipsec_um_por_endereco_sessao_expirada_nao_vira_caido():
+    t = routeros.ler_tuneis(_api_tuneis({IPSEC: [
+        {"remote-address": "1.1.1.1", "state": "expired", "uptime": "8h"},
+        {"remote-address": "1.1.1.1", "state": "established", "uptime": "10m", "rx-bytes": 5, "tx-bytes": 6},
+        {"remote-address": "2.2.2.2", "state": "expired"}]}))
+    assert [(x["nome"], x["situacao"], x["contato_s"], x["rx"]) for x in t] == [
+        ("1.1.1.1", "de_pe", 600, 5), ("2.2.2.2", "caido", None, None)]

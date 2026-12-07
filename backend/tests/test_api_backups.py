@@ -181,3 +181,11 @@ async def test_lista_diz_se_o_backup_foi_manual(admin, db, raiz):
     await backups.guardar(db, raiz, KEY, id, "2026-12-04", {"backup": b"B", "rsc": b"R"}, T)
     await backups.guardar(db, raiz, KEY, id, "2026-12-05", {"backup": b"B", "rsc": b"R"}, T, manual=True)
     assert [b["manual"] for b in (await admin.get(f"/api/mks/{id}/backups")).json()["backups"]] == [True, False]
+
+
+async def test_horarios_saem_com_fuso(admin, db, raiz):
+    """Mongo devolve datas sem fuso (UTC): sem o +00:00 a tela lê como hora local e mostra 3 h a mais."""
+    id = await _mk_com_backups(admin, db, raiz)
+    d = (await admin.get(f"/api/mks/{id}/backups")).json()
+    for v in (d["ultimo_ok"], d["backups"][0]["em"]):
+        assert datetime.fromisoformat(v) == T

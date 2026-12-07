@@ -59,7 +59,7 @@ async def guardar(db, raiz: Path, chave: str, mk_id: str, dia: str, arquivos: di
 
 
 async def listar(db, mk_id: str) -> list[dict]:
-    return [d async for d in db.backups.find({"mk_id": mk_id}, {"_id": 0}).sort("dia", -1)]
+    return [store._utc(d) async for d in db.backups.find({"mk_id": mk_id}, {"_id": 0}).sort("dia", -1)]
 
 
 def ler(raiz: Path, chave: str, mk_id: str, dia: str, formato: str) -> bytes:

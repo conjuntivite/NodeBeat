@@ -639,4 +639,4 @@ async def gravar_estado_backup(db, mk_id: str, situacao: str, motivo: str | None
 
 
 async def estados_backup(db) -> dict[str, dict]:
-    return {d.pop("_id"): d async for d in db.backup_estado.find()}
+    return {d["_id"]: _utc(d) async for d in db.backup_estado.find()}

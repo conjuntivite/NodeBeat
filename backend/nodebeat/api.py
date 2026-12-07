@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, aparelhos_switch, atacantes_frota, cobertura, relatorio_diario, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, aparelhos_switch, atacantes_frota, cobertura, relatorio_diario, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cidade, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -251,6 +251,21 @@ class EquipamentoPut(BaseModel):
     nome: str | None = Field(default=None, max_length=80)
     ip: str | None = None
     community: str | None = None
+
+
+class DesenhoIn(BaseModel):
+    desenho: Literal["predio", "escola", "casa", "barracao", "sede"]
+    letreiro: str | None = Field(None, max_length=24)  # None mantém o gravado; "" volta ao nome
+
+    @field_validator("letreiro")
+    @classmethod
+    def _letreiro(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip()
+        if len(v) > 24 or any(ord(c) < 32 or ord(c) == 127 for c in v):
+            raise ValueError("Letreiro inválido")
+        return v
 
 
 class FirewallIn(BaseModel):
@@ -681,12 +696,13 @@ def create_app(db, r, settings) -> FastAPI:
 
     @mks.get("/mks/{id}")
     async def obter(id: str) -> dict:
-        mk = await _achar(id)
+        mk = achado = await _achar(id)
         tem_rw, provedor = bool(mk.get("senha_rw_cifrada")), _provedor(mk)
         mk = {k: v for k, v in mk.items() if k in ("id", "nome", "ip_tunel", "ip_publico", "usuario", "sem_ipsec", "interna",
                                                    "interfaces_vigiadas", "cert_sha256", "provedor_manual")}
         mk["tem_rw"], mk["provedor"] = tem_rw, provedor
         mk.setdefault("provedor_manual", "")
+        mk["desenho"], mk["letreiro"] = cidade.desenho_mk(achado), achado.get("letreiro") or ""
         mk["estado"] = (await history.load_states(r)).get(id)
         rb = (mk["estado"] or {}).get("rb")
         mk["ficha"] = None if not rb else {
@@ -710,6 +726,22 @@ def create_app(db, r, settings) -> FastAPI:
         remover = ("senha_rw_cifrada",) if body.remover_rw and not body.senha_rw else ()
         await store.update_mk(db, id, campos, remover)
         return Response(status_code=204)
+
+    async def _trocar_desenho(equip: dict, atual: str, body: DesenhoIn, user: dict, gravar) -> Response:
+        campos: dict = {"desenho": body.desenho}
+        detalhe = f"Desenho da cidade 3D: {atual} → {body.desenho} por {user['usuario']}"
+        if body.letreiro is not None:
+            campos["letreiro"] = body.letreiro
+            if body.letreiro != (equip.get("letreiro") or ""):
+                detalhe += f'; letreiro "{body.letreiro}"'
+        await gravar(campos)
+        await _registrar_alteracao(equip, detalhe)
+        return Response(status_code=204)
+
+    @mks.put("/mks/{id}/desenho", status_code=204)
+    async def trocar_desenho_mk(id: str, body: DesenhoIn, user: dict = Depends(auth.admin_user)) -> Response:
+        mk = await _achar(id)
+        return await _trocar_desenho(mk, cidade.desenho_mk(mk), body, user, lambda c: store.update_mk(db, id, c))
 
     @mks.delete("/mks/{id}", status_code=204)
     async def apagar(id: str) -> Response:
@@ -1897,7 +1929,8 @@ def create_app(db, r, settings) -> FastAPI:
                 "api_usuario": fw.get("api_usuario") or None, "api": await r.get(f"fw:api:{fw['id']}"),
                 "api_porta": fw.get("api_porta") or 443,
                 "versao": fw.get("versao"), "licencas": fw.get("licencas") or [],
-                "ficha": _json_ou_none(await r.get(f"fw:ficha:{fw['id']}"))}
+                "ficha": _json_ou_none(await r.get(f"fw:ficha:{fw['id']}")),
+                "desenho": cidade.desenho_fw(fw), "letreiro": fw.get("letreiro") or ""}
 
     @mks.get("/firewalls")
     async def listar_fws() -> list[dict]:
@@ -1915,6 +1948,11 @@ def create_app(db, r, settings) -> FastAPI:
     @mks.get("/firewalls/{id}")
     async def obter_fw(id: str) -> dict:
         return await _fw_linha(await _fw(id))
+
+    @mks.put("/firewalls/{id}/desenho", status_code=204)
+    async def trocar_desenho_fw(id: str, body: DesenhoIn, user: dict = Depends(auth.admin_user)) -> Response:
+        fw = await _fw(id)
+        return await _trocar_desenho(fw, cidade.desenho_fw(fw), body, user, lambda c: store.atualizar_firewall(db, id, c))
 
     @mks.put("/firewalls/{id}", status_code=204)
     async def editar_fw(id: str, body: FirewallIn) -> Response:

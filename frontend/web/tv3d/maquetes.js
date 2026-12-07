@@ -180,20 +180,19 @@ function casa(c, cores, M) {
 }
 
 // letreiro neon: placa unitária (escalada pelo texto) com a mesma arte nos dois lados, para ser lida de qualquer lado
-function letreiro(texto, cor) {
+function letreiro(texto, cor, maxL, altura) {
   const g = new THREE.Group();
   const c = document.createElement('canvas');
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  const m = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 1.7, roughness: 1 });
+  const m = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 2.6, roughness: 1 });
   g.add(caixa(std(P.predioEscuro, { metalness: 0.4, roughness: 0.5 }), 1, 1, 0.05, 0, 0, 0));
   for (const s of [-1, 1]) {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.98), m);
     p.position.z = s * 0.027; if (s < 0) p.rotation.y = Math.PI;
     g.add(p);
   }
-  const altura = 0.5, maxL = 3.0;
   const desenhar = () => {
     const f = '500 96px Poppins', pad = 48;
     const x = c.getContext('2d'); x.font = f;
@@ -207,62 +206,63 @@ function letreiro(texto, cor) {
     x.shadowBlur = 0; x.fillStyle = '#f4ffe0'; x.fillText(texto, larg / 2, 84);
     tex.needsUpdate = true;
     const w = Math.min(maxL, altura * larg / 160);
-    g.scale.set(w, w / (larg / 160), 1);
+    g.scale.set(w, w * 160 / larg, 1);
   };
-  g.scale.set(Math.min(maxL, texto.length * 0.3), altura, 1); // até a fonte chegar
+  g.scale.set(Math.min(maxL, texto.length * 0.5), altura, 1); // até a fonte chegar
   document.fonts.load('500 64px Poppins').then(desenhar, desenhar);
   return g;
 }
 
-// sede: 2 andares, fachada de vidro, marquise, faixa de luz da marca, mastro e letreiro neon
+// sede (nossa base): 2 andares altos de vidro no lote inteiro, marquise, luz da marca, mastro e letreiro neon grande
 function sede(c, cores, M, letra) {
   const g = new THREE.Group();
-  const w = 2.6, d = 4.6, h = 2.4;
+  const w = 2.6, d = 5.2, h = 3.6;
   const seed = hash(`${c.x},${c.z}`) % 997;
-  const vidro = new THREE.MeshStandardMaterial({ color: 0x2a3340, metalness: 0.9, roughness: 0.15, emissive: 0xffffff, emissiveMap: texJanelas(8, 6, 0.9, false, seed), emissiveIntensity: 0.7 });
-  const lado = new THREE.MeshStandardMaterial({ color: cores.casca, metalness: 0.35, roughness: 0.4, emissive: 0xffffff, emissiveMap: texJanelas(10, 4, 0.7, true, seed + 1), emissiveIntensity: 0.4 });
+  const vidro = new THREE.MeshStandardMaterial({ color: 0x2a3340, metalness: 0.9, roughness: 0.15, emissive: 0xffffff, emissiveMap: texJanelas(8, 8, 0.9, false, seed), emissiveIntensity: 0.8 });
   const topo = std(P.predio, { metalness: 0.3, roughness: 0.4 });
-  const corpo = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [lado, lado, topo, topo, vidro, vidro]);
+  const corpo = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [vidro, vidro, topo, topo, vidro, vidro]);
   corpo.position.set(c.x, Y + h / 2, c.z); corpo.castShadow = corpo.receiveShadow = true;
   g.add(corpo);
-  const faixa = neon(cores.luz, 2.4);
-  g.add(caixa(M.predio, w + 0.1, 0.08, d + 0.1, c.x, Y + h / 2, c.z)); // laje entre os andares
-  g.add(caixa(M.predio, w + 0.16, 0.1, d + 0.16, c.x, Y + h + 0.05, c.z)); // platibanda
-  for (const [bw, bd, x, z] of [[w + 0.2, 0.05, 0, -d / 2 - 0.09], [w + 0.2, 0.05, 0, d / 2 + 0.09], [0.05, d + 0.2, -w / 2 - 0.09, 0], [0.05, d + 0.2, w / 2 + 0.09, 0]])
-    g.add(caixa(faixa, bw, 0.07, bd, c.x + x, Y + h - 0.2, c.z + z, false)); // faixa de luz da marca
-  g.add(caixa(M.predio, 1.5, 0.07, 0.9, c.x, Y + 0.85, c.z - d / 2 - 0.45)); // marquise
-  g.add(caixa(faixa, 1.5, 0.04, 0.04, c.x, Y + 0.81, c.z - d / 2 - 0.88, false));
-  for (const s of [-1, 1]) g.add(caixa(M.poste, 0.05, 0.85, 0.05, c.x + s * 0.7, Y + 0.42, c.z - d / 2 - 0.85));
-  const mastro = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 3.2, 6), M.poste);
-  mastro.position.set(c.x + w / 2 - 0.2, Y + h + 1.6, c.z + d / 2 - 0.3); g.add(mastro);
-  g.add(caixa(neon(cores.luz, 1.6), 0.6, 0.36, 0.02, c.x + w / 2 - 0.5, Y + h + 2.9, c.z + d / 2 - 0.3, false)); // bandeira
-  if (letra) { // letreiro em pé sobre a laje, legível de frente e de trás
-    const l = letreiro(letra, cores.luz);
-    l.position.set(c.x, Y + h + 0.75, c.z);
+  const faixa = neon(cores.luz, 3);
+  g.add(caixa(M.predio, w + 0.1, 0.1, d + 0.1, c.x, Y + h / 2, c.z)); // laje entre os andares
+  g.add(caixa(M.predio, w + 0.16, 0.12, d + 0.16, c.x, Y + h + 0.06, c.z)); // platibanda
+  for (const [bw, bd, x, z] of [[w + 0.2, 0.06, 0, -d / 2 - 0.09], [w + 0.2, 0.06, 0, d / 2 + 0.09], [0.06, d + 0.2, -w / 2 - 0.09, 0], [0.06, d + 0.2, w / 2 + 0.09, 0]])
+    g.add(caixa(faixa, bw, 0.1, bd, c.x + x, Y + h - 0.25, c.z + z, false)); // faixa de luz da marca
+  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) g.add(caixa(faixa, 0.06, h, 0.06, c.x + sx * (w / 2 + 0.03), Y + h / 2, c.z + sz * (d / 2 + 0.03), false));
+  g.add(caixa(M.predio, 1.5, 0.07, 0.9, c.x, Y + 1.0, c.z - d / 2 - 0.45)); // marquise
+  g.add(caixa(faixa, 1.5, 0.04, 0.04, c.x, Y + 0.96, c.z - d / 2 - 0.88, false));
+  for (const s of [-1, 1]) g.add(caixa(M.poste, 0.05, 1.0, 0.05, c.x + s * 0.7, Y + 0.5, c.z - d / 2 - 0.85));
+  const mastro = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 3.4, 6), M.poste);
+  mastro.position.set(c.x + w / 2 - 0.2, Y + h + 1.7, c.z + d / 2 - 0.3); g.add(mastro);
+  g.add(caixa(neon(cores.luz, 1.8), 0.7, 0.4, 0.02, c.x + w / 2 - 0.55, Y + h + 3.0, c.z + d / 2 - 0.3, false)); // bandeira
+  if (letra) { // a câmera olha do lado -x/+z: o letreiro fica na borda -x do telhado, ao longo do lote (z), legível dos dois lados
+    const l = letreiro(letra, cores.luz, d - 0.4, 1.1);
+    l.rotation.y = Math.PI / 2;
+    l.position.set(c.x - w / 2 + 0.2, Y + h + 0.85, c.z);
     g.add(l);
-    for (const s of [-0.9, 0.9]) g.add(caixa(M.poste, 0.05, 0.5, 0.05, c.x + s, Y + h + 0.35, c.z));
+    for (const s of [-1, 1]) g.add(caixa(M.poste, 0.05, 0.6, 0.05, c.x - w / 2 + 0.2, Y + h + 0.3, c.z + s * 1.6));
   }
-  return { g, topo: Y + h + 3.3 };
+  return { g, topo: Y + h + 3.4 };
 }
 
 const DESENHOS = { predio, escola, barracao, casa, sede };
 const PLATAFORMA = { predio: [Q - 0.4, Q - 0.4], escola: [Q - 0.4, Q - 0.4], barracao: [2.8, Q - 0.4], sede: [2.8, Q - 0.4], casa: [2.8, 2.8] };
 
 // ---------- plataforma de destaque (placa teal com borda neon e halo no chão) ----------
-function texGrade() {
+function texGrade(cor = '#34e0d0', fundo = '#04201e') {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d');
-  g.fillStyle = '#04201e'; g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = '#34e0d0'; g.lineWidth = 2; g.globalAlpha = 0.55;
+  g.fillStyle = fundo; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = cor; g.lineWidth = 2; g.globalAlpha = 0.55;
   for (let k = 0; k <= 256; k += 32) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, 256); g.stroke(); g.beginPath(); g.moveTo(0, k); g.lineTo(256, k); g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-function baseDestaque(c, w, d, grade) {
+function baseDestaque(c, w, d, grade, cor = P.teal) {
   const g = new THREE.Group();
-  const borda = neon(P.teal, 1.6);
+  const borda = neon(cor, 1.6);
   const topoM = new THREE.MeshStandardMaterial({ color: 0x0a1f1e, emissive: 0xffffff, emissiveMap: grade, emissiveIntensity: 0.9, roughness: 0.4, metalness: 0.3 });
-  const lado = std(0x123b38, { emissive: P.teal, emissiveIntensity: 0.35 });
+  const lado = std(0x123b38, { emissive: cor, emissiveIntensity: 0.35 });
   const laje = new THREE.Mesh(new THREE.BoxGeometry(w, 0.3, d), [lado, lado, topoM, lado, lado, lado]);
   laje.position.set(c.x, Y + 0.15, c.z); laje.receiveShadow = true; g.add(laje);
   const e = 0.09;
@@ -270,7 +270,7 @@ function baseDestaque(c, w, d, grade) {
     g.add(caixa(borda, bw, 0.08, bd, c.x + x, Y + 0.3, c.z + z, false));
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { forca: { value: 0.35 }, cor: { value: new THREE.Color(P.teal) } },
+    uniforms: { forca: { value: 0.35 }, cor: { value: new THREE.Color(cor) } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: 'uniform float forca; uniform vec3 cor; varying vec2 vUv; void main(){ vec2 q=abs(vUv-.5)*2.; float d=max(q.x,q.y); float a=smoothstep(1.,.72,d)*forca; gl_FragColor=vec4(cor*a,a); }',
   });
@@ -310,11 +310,12 @@ function limpar(cena) {
   cena.cidade.clear();
   cena.marcadores.length = 0;
   cena.clicaveis.length = 0;
+  cena.etiquetas.length = 0;
 }
 
 export function montarCidade(cena, layout) {
   limpar(cena);
-  const cidade = cena.cidade, M = materiais(), grade = texGrade();
+  const cidade = cena.cidade, M = materiais(), grade = texGrade(), gradeSede = texGrade('#c2f86c', '#0f1a04');
   const { colunas, linhas } = layout;
   const xMin = colunas[0] * B - B / 2, xMax = colunas.at(-1) * B + B / 2;
   const zMin = linhas[0] * B - B / 2, zMax = linhas.at(-1) * B + B / 2;
@@ -373,13 +374,14 @@ export function montarCidade(cena, layout) {
     const cores = variacao(l.nome, l.desenho, l.fw);
     const obra = (DESENHOS[l.desenho] ?? predio)(l.centro, cores, M, l.letreiro);
     const [bw, bd] = PLATAFORMA[l.desenho] ?? PLATAFORMA.predio;
-    const base = baseDestaque(l.centro, bw, bd, grade);
+    const ehSede = l.desenho === 'sede' && !l.fw, corBase = ehSede ? P.marca : P.teal;
+    const base = baseDestaque(l.centro, bw, bd, ehSede ? gradeSede : grade, corBase);
     obra.g.position.y += base.alt; // o local fica em cima da plataforma
     cidade.add(base.g, obra.g);
     for (const o of [obra.g, base.g]) { o.traverse((x) => { x.userData.local = l.nome; }); cena.clicaveis.push(o); }
 
     const topo = obra.topo + base.alt;
-    const marca = new THREE.Mesh(new THREE.OctahedronGeometry(0.35, 0), neon(P.teal, 2.2));
+    const marca = new THREE.Mesh(new THREE.OctahedronGeometry(0.35, 0), neon(corBase, 2.2));
     marca.scale.set(1, 1.6, 1);
     const y = topo + 0.9 + (l.desenho === 'sede' ? 1 : 0);
     marca.position.set(l.centro.x, y, l.centro.z);
@@ -388,12 +390,13 @@ export function montarCidade(cena, layout) {
 
     const etiqueta = document.createElement('div');
     etiqueta.className = 'cartao etiqueta';
-    etiqueta.innerHTML = '<div class="t"><i></i><span data-nome></span></div><div class="l"><span>Tentativas</span><span class="num" data-n>0</span></div>';
+    etiqueta.innerHTML = '<i></i><span data-nome></span><span>·</span><b class="num" data-n>0</b>';
     etiqueta.querySelector('[data-nome]').textContent = l.nome;
     const rot = new CSS2DObject(etiqueta);
     rot.position.set(l.centro.x, topo + 1.9, l.centro.z);
     rot.center.set(0.5, 1);
     cidade.add(rot);
+    cena.etiquetas.push({ el: etiqueta, pos: rot.position });
     const cartao = document.createElement('div');
     cartao.className = 'cartao';
     cartao.hidden = true;

@@ -68,5 +68,7 @@ footer li .v { color: var(--fg-secondary); }
 
 .btn-icone { pointer-events: auto; background: none; border: 1px solid var(--border-subtle); color: var(--fg-secondary); width: 32px; height: 32px; border-radius: var(--radius-pill); display: grid; place-items: center; cursor: pointer; }
 .btn-icone[hidden] { display: none; }
-.cartao.etiqueta { min-width: 0; max-width: 150px; }
-.cartao.etiqueta .t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cartao.etiqueta { display: flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 170px; padding: 2px 8px; border-radius: var(--radius-pill); font-size: 11px; white-space: nowrap; background: color-mix(in srgb, var(--bg-surface) 60%, transparent); backdrop-filter: none; transition: opacity .2s, border-color .3s, box-shadow .3s; }
+.cartao.etiqueta i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--cena-teal); box-shadow: 0 0 6px var(--cena-teal); }
+.cartao.etiqueta [data-nome] { overflow: hidden; text-overflow: ellipsis; }
+.cartao.etiqueta b { font-weight: 500; }

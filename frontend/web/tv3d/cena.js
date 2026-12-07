@@ -18,7 +18,7 @@ export const PALETA = {
   marca: 0xc2f86c, // faixa de luz da sede (limão da marca)
 };
 
-export const R = 3.3; // raio do globo
+export const R = 5.3; // raio do globo (peça central da cena)
 const ZOOM = 19.5;
 
 const llParaVec = (lat, lon, r) => {
@@ -94,7 +94,7 @@ export function criarCena(elCena, elRotulos) {
   const praca = new THREE.Mesh(new THREE.BoxGeometry(Q, 0.34, Q), mat(0x1e2228, { roughness: 0.5, metalness: 0.4 }));
   praca.position.set(0, 0.17, 0); praca.receiveShadow = true;
   scene.add(praca);
-  for (const [r, e, o] of [[R * 1.05, 0.06, 2.2], [R * 1.25, 0.03, 1.4]]) {
+  for (const [r, e, o] of [[3.5, 0.06, 2.2], [4.1, 0.03, 1.4]]) {
     const anel = new THREE.Mesh(new THREE.TorusGeometry(r, e, 8, 96), neon(PALETA.teal, o));
     anel.rotation.x = Math.PI / 2; anel.position.set(0, 0.36, 0); scene.add(anel);
   }
@@ -135,23 +135,39 @@ export function criarCena(elCena, elRotulos) {
     globo.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), fino));
   }
 
+  let ultimo = null;
   addEventListener('resize', () => {
     ajustarCamera();
     renderer.setSize(innerWidth, innerHeight);
     composer.setSize(innerWidth, innerHeight);
     rotulos.setSize(innerWidth, innerHeight);
+    if (ultimo) cena.enquadrar(ultimo);
   });
 
   const cena = {
-    scene, camera, renderer, controls, cidade, globo, R, clicaveis: [], marcadores: [],
-    // centra a câmera na cidade montada e afasta o zoom quando ela passa da vista do protótipo (5 x 4 quadras)
+    scene, camera, renderer, controls, cidade, globo, R, clicaveis: [], marcadores: [], etiquetas: [],
+    // enquadra a caixa da cidade + globo em ~90% da janela (descontando cabeçalho e rodapé) e refaz no resize
     enquadrar(layout) {
-      const x = layout.colunas, z = layout.linhas;
-      const cx = (x[0] + x.at(-1)) / 2 * B, cz = (z[0] + z.at(-1)) / 2 * B;
-      const dx = cx - controls.target.x, dz = cz - controls.target.z;
-      camera.position.x += dx; camera.position.z += dz;
+      ultimo = layout;
+      const x = layout.colunas, z = layout.linhas, a = innerWidth / innerHeight;
+      const x0 = x[0] * B - B / 2, x1 = x.at(-1) * B + B / 2, z0 = z[0] * B - B / 2, z1 = z.at(-1) * B + B / 2;
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+      camera.position.x += cx - controls.target.x; camera.position.z += cz - controls.target.z;
       controls.target.set(cx, 2.5, cz);
-      camera.zoom = Math.min(1, 5 / x.length, 4.4 / z.length);
+      camera.updateMatrixWorld(true);
+      const pts = [];
+      for (const px of [x0, x1]) for (const py of [0, 8]) for (const pz of [z0, z1]) pts.push(new THREE.Vector3(px, py, pz));
+      let mnx = Infinity, mxx = -Infinity, mny = Infinity, mxy = -Infinity;
+      const ext = (v, r = 0) => { v.applyMatrix4(camera.matrixWorldInverse); mnx = Math.min(mnx, v.x - r); mxx = Math.max(mxx, v.x + r); mny = Math.min(mny, v.y - r); mxy = Math.max(mxy, v.y + r); };
+      pts.forEach((v) => ext(v));
+      ext(new THREE.Vector3(0, 0.36 + R, 0), R * 1.08);
+      const dir = (c) => new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, c);
+      const util = (innerHeight - 110) / innerHeight; // cabeçalho em cima, lista embaixo
+      const zoom = Math.min(2, ZOOM * a * 0.9 / ((mxx - mnx) / 2), ZOOM * util * 0.95 / ((mxy - mny) / 2));
+      const un = 2 * ZOOM / zoom / innerHeight; // unidades por pixel
+      const mover = new THREE.Vector3().addScaledVector(dir(0), (mnx + mxx) / 2).addScaledVector(dir(1), (mny + mxy) / 2 + 40 * un);
+      camera.position.add(mover); controls.target.add(mover);
+      camera.zoom = zoom;
       camera.updateProjectionMatrix();
       controls.update();
     },
@@ -161,7 +177,23 @@ export function criarCena(elCena, elRotulos) {
       controls.update();
       composer.render();
       rotulos.render(scene, camera);
+      if (agora - tEtiq > 500) { tEtiq = agora; esconderSobrepostas(); }
     },
   };
+
+  // etiquetas que se sobrepõem na tela: fica só a mais próxima da câmera
+  let tEtiq = 0;
+  const dirCam = new THREE.Vector3(), rel = new THREE.Vector3();
+  function esconderSobrepostas() {
+    camera.getWorldDirection(dirCam);
+    const l = cena.etiquetas.map((e) => ({ e, p: rel.copy(e.pos).sub(camera.position).dot(dirCam), r: e.el.getBoundingClientRect() })).sort((a, b) => a.p - b.p);
+    const vistas = [];
+    for (const { e, r } of l) {
+      const bate = vistas.some((o) => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top);
+      e.el.style.opacity = bate ? '0' : '';
+      e.el.style.pointerEvents = bate ? 'none' : '';
+      if (!bate) vistas.push(r);
+    }
+  }
   return cena;
 }

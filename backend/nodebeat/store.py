@@ -640,3 +640,31 @@ async def gravar_estado_backup(db, mk_id: str, situacao: str, motivo: str | None
 
 async def estados_backup(db) -> dict[str, dict]:
     return {d["_id"]: _utc(d) async for d in db.backup_estado.find()}
+
+
+SEG_HIST_TTL_S = 400 * 86400
+
+
+async def garantir_indices_seg(db) -> None:
+    await db.seg_hist.create_index("em", name="ttl_em", expireAfterSeconds=SEG_HIST_TTL_S)
+    await db.seg_hist.create_index([("mk_id", 1), ("em", 1)], name="mk_em")
+
+
+async def gravar_seg_hist(db, mk_id: str, em: datetime, estado: str, chaves: list[str], antes: dict | None) -> bool:
+    """Uma linha só quando o estado ou o conjunto de achados muda em relação à leitura anterior (seg:<id>)."""
+    antigas = {a["chave"] for a in (antes or {}).get("achados", [])}
+    if antes and antes.get("estado") == estado and antigas == set(chaves):
+        return False
+    await db.seg_hist.insert_one({"mk_id": mk_id, "em": em, "estado": estado, "chaves": sorted(chaves),
+                                  "entraram": sorted(set(chaves) - antigas), "sairam": sorted(antigas - set(chaves))})
+    return True
+
+
+async def marcar_limpos(db, mk_id: str, chaves: list[str], por: str, em: datetime) -> None:
+    for c in chaves:
+        await db.seg_limpos.update_one({"_id": f"{mk_id}:{c}"},
+                                       {"$set": {"mk_id": mk_id, "chave": c, "por": por, "em": em}}, upsert=True)
+
+
+async def limpos(db, mk_id: str) -> dict[str, datetime]:
+    return {d["chave"]: _utc(d)["em"] async for d in db.seg_limpos.find({"mk_id": mk_id})}

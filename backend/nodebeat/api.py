@@ -1184,6 +1184,7 @@ def create_app(db, r, settings) -> FastAPI:
                 raise HTTPException(409, _MSG_FTP)
             return achado, seguranca.aplicar(api, achado, leitura, mk["usuario"])["anterior"]
         (achado, anterior), caminho = await _rw(mk, usar)
+        await store.marcar_limpos(db, id, [chave], user["usuario"], datetime.now(UTC))  # se voltar, é reinvasão
         if achado["tipo"] not in seguranca.SEM_DESFAZER:
             await store.set_anterior(db, id, chave, anterior)
         revert = None
@@ -1245,6 +1246,7 @@ def create_app(db, r, settings) -> FastAPI:
                 res["falhas"].append({"chave": "bloqueio", "detalhe": "Não consegui bloquear os IPs que entraram"})
             return res
         res, _ = await _rw(mk, usar)
+        await store.marcar_limpos(db, id, res["feitos"], user["usuario"], datetime.now(UTC))  # se voltar, é reinvasão
         for chave, anterior in res["anteriores"].items():
             if chave.split(":", 1)[0] not in seguranca.SEM_DESFAZER:
                 await store.set_anterior(db, id, chave, anterior)

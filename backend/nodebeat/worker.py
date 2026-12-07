@@ -18,7 +18,7 @@ from . import portas as portas_mod
 from . import routeros, seguranca, snmp, store, switches, unifi, webhook
 from .classify import classify
 from .config import Settings, load_settings
-from .rules import AlertEngine, EqObs, EqRef, Event, MkRef, MkState
+from .rules import SP, AlertEngine, EqObs, EqRef, Event, MkRef, MkState
 
 log = logging.getLogger(__name__)
 
@@ -357,10 +357,29 @@ async def verificar_mk(db, r, settings: Settings, mk: dict, now: datetime, ler=s
     else:
         res = {"verificado_em": now.isoformat(), "erro": None, **diag}
         vistas = {a["chave"] for a in antes.get("achados", []) if a["gravidade"] == "invasao"}
-        await _emit(r, [Event("seguranca", a["tipo"], MkRef(mk["id"], mk["nome"]), f"{mk['nome']}: {a['titulo']}",
-                              now, None, None)
-                        for a in diag["achados"] if a["gravidade"] == "invasao" and a["chave"] not in vistas])
+        limpos = await store.limpos(db, mk["id"])
+        novos = []
+        for a in diag["achados"]:
+            if a["gravidade"] != "invasao":
+                continue
+            limpo = limpos.get(a["chave"])
+            if limpo:
+                a["limpo_em"] = limpo.isoformat()
+            if a["chave"] in vistas:
+                continue
+            if limpo:  # já foi limpo pelo NodeBeat e apareceu de novo: provável persistência do invasor
+                texto = f"{mk['nome']}: voltou depois da limpeza de {limpo.astimezone(SP):%d/%m}: {a['titulo']}"
+                novos.append(Event("seguranca", "reinvasao", MkRef(mk["id"], mk["nome"]), texto, now, None, None))
+            else:
+                novos.append(Event("seguranca", a["tipo"], MkRef(mk["id"], mk["nome"]), f"{mk['nome']}: {a['titulo']}",
+                                   now, None, None))
+        await _emit(r, novos)
     await r.set(f"seg:{mk['id']}", json.dumps(res, ensure_ascii=False))
+    if res["erro"] is None:
+        try:
+            await store.gravar_seg_hist(db, mk["id"], now, res["estado"], [a["chave"] for a in res["achados"]], antes)
+        except Exception as e:  # o histórico nunca impede a vigilância
+            log.warning("mk %s: seg_hist: %s", mk["id"], type(e).__name__)
     return res
 
 
@@ -862,6 +881,7 @@ async def main() -> None:
         try:
             await store.garantir_indices_fw_amostras(db)
             await auditoria.garantir_indices(db)
+            await store.garantir_indices_seg(db)
         except Exception as e:
             log.warning("índices das amostras do firewall/auditoria falharam: %s", type(e).__name__)
         seg_task, ultimo_seg = None, None

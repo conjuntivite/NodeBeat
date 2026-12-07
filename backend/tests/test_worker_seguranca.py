@@ -82,3 +82,58 @@ async def test_leitura_parcial_mantem_anterior_com_erro(db, r, monkeypatch):
         await rodar(db, r, ler, monkeypatch)
         depois = await history.ler_seguranca(r, id)
         assert depois["achados"] == antes["achados"] and depois["estado"] == "invadida" and depois["erro"]
+
+
+async def hist(db, id):
+    return [d async for d in db.seg_hist.find({"mk_id": id}, {"_id": 0}).sort("em", 1)]
+
+
+def com_usuario(nome):
+    def ler(api):
+        out = leitura()
+        out["users"] = out["users"] + [{"name": nome, "group": "full"}]
+        return out
+    return ler
+
+
+async def test_seg_hist_grava_so_quando_muda(db, r, monkeypatch):
+    id = await mk_id(db)
+    for h in range(3):
+        await rodar(db, r, lambda api: leitura(), monkeypatch, depois=h)
+    assert [(l["estado"], l["chaves"]) for l in await hist(db, id)] == [("exposta", ["drop_final"])]
+    await rodar(db, r, lambda api: leitura(True), monkeypatch, depois=3)
+    linhas = await hist(db, id)
+    assert len(linhas) == 2 and linhas[1]["estado"] == "invadida"
+    assert linhas[1]["entraram"] == ["chave_ssh:admin|x@evil|2048"] and linhas[1]["sairam"] == []
+    await rodar(db, r, lambda api: leitura(), monkeypatch, depois=4)
+    assert (await hist(db, id))[-1]["sairam"] == ["chave_ssh:admin|x@evil|2048"]
+
+
+async def test_leitura_falha_nao_grava_seg_hist(db, r, monkeypatch):
+    id = await mk_id(db)
+
+    def cai(api):
+        raise routeros.SemConexao("API sem resposta (timeout)")
+    await rodar(db, r, cai, monkeypatch)
+    assert await hist(db, id) == []
+
+
+async def test_reinvasao_vira_evento_proprio(db, r, monkeypatch):
+    id = await mk_id(db)
+    await store.marcar_limpos(db, id, ["usuario:svc"], "ana", T0)
+    await rodar(db, r, com_usuario("svc"), monkeypatch, depois=1)
+    ev = json.loads((await r.lrange(QUEUE, 0, 0))[0])
+    assert ev["tipo"] == "reinvasao" and "voltou depois da limpeza de" in ev["detalhe"]
+    achado = next(a for a in (await history.ler_seguranca(r, id))["achados"] if a["chave"] == "usuario:svc")
+    assert achado["limpo_em"].startswith(T0.date().isoformat()[:4])
+
+
+async def test_chave_limpa_em_outra_mk_nao_e_reinvasao(db, r, monkeypatch):
+    outra = await store.insert_mk(db, doc(usuario="monitor", nome="Outra", ip_tunel="10.8.0.99"))
+    await store.marcar_limpos(db, outra, ["usuario:svc"], "ana", T0)
+    id = await mk_id(db)
+    await rodar(db, r, com_usuario("svc"), monkeypatch, depois=1)
+    eventos = [json.loads(x) for x in await r.lrange(QUEUE, 0, -1)]
+    tipos = [e["tipo"] for e in eventos if e["mk"]["id"] == id]  # a outra MK lê o mesmo svc: lá é reinvasão
+    assert tipos == ["usuario"]
+    assert all("limpo_em" not in a for a in (await history.ler_seguranca(r, id))["achados"])

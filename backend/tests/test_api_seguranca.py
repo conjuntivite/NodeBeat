@@ -522,3 +522,15 @@ async def test_exportar_bloqueados_mks(client, r, bia):
     assert linhas[2][3:] == ["ana", "2026-12-03 10:00:00", "03/12/2026 10:00"]
     pdf = await client.get("/api/seguranca/bloqueados.pdf")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+
+
+async def test_limpar_e_corrigir_marcam_limpos(client, db, sessao):
+    mk = sessao["mk"]
+    mk.menus["/user/print"] += [{".id": "*5", "name": "usr_x", "group": "full"}, {".id": "*6", "name": "svc", "group": "full"}]
+    id = await criar(client)
+    resp = await client.post(f"/api/mks/{id}/limpar", json={"chaves": ["usuario:usr_x"]})
+    assert resp.status_code == 200, resp.text
+    assert (await client.post(f"/api/mks/{id}/correcoes/usuario:svc")).status_code == 200
+    limpos = await store.limpos(db, id)
+    assert set(limpos) == {"usuario:usr_x", "usuario:svc"}
+    assert (await db.seg_limpos.find_one({"_id": f"{id}:usuario:svc"}))["por"] == "ana"

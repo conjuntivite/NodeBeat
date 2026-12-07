@@ -1,0 +1,12 @@
+{
+  "name": "NodeBeat · Cidade",
+  "short_name": "Cidade",
+  "start_url": "/tv3d/",
+  "scope": "/tv3d/",
+  "display": "fullscreen",
+  "background_color": "#121418",
+  "theme_color": "#121418",
+  "icons": [
+    { "src": "../assets/assets/brand/nodebeat-icon-dark.png", "sizes": "any", "type": "image/png" }
+  ]
+}

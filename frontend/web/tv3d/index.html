@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NodeBeat · Cidade dos ataques</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="../assets/assets/brand/nodebeat-icon-dark.png">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="tv3d.css">
+</head>
+<body>
+<div id="cena"></div>
+<div id="rotulos"></div>
+<header>
+  <div class="marca"><img src="../assets/assets/brand/nodebeat-icon-dark.png" alt="">NodeBeat · Cidade dos ataques</div>
+  <div class="kpi"><div class="ico" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+  </div><div><small>Tentativas hoje</small><b class="num" id="kTot">0</b></div></div>
+  <div class="kpi"><div class="ico" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 21V4h11l-1 4 6 0-2 6H8"/></svg>
+  </div><div><small>Países de origem</small><b class="num" id="kPais">0</b></div></div>
+  <div class="kpi"><div class="ico" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6"/></svg>
+  </div><div><small>Locais atacados</small><b class="num" id="kLoc">0</b></div></div>
+  <div class="relogio num" id="relogio"></div>
+  <button type="button" id="btnDesenhos" class="btn-icone" hidden aria-label="Trocar desenho dos locais">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>
+  </button>
+</header>
+<aside id="detalhe" hidden aria-live="polite"></aside>
+<footer>
+  <h2>Ataques em tempo real</h2>
+  <ul id="lista"></ul>
+</footer>
+<script type="module" src="main.js"></script>
+</body>
+</html>

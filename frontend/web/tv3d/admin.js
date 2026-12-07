@@ -25,6 +25,16 @@ export function pagina(lista, p, tam = POR_PAGINA) {
   return { itens: lista.slice(k * tam, (k + 1) * tam), pagina: k, paginas };
 }
 
+// Status do MK na API: no_ar, aguardando (sem leitura ainda) e os de FORA do backend (offline, vpn_caiu, erro_acesso).
+const FORA = new Set(['offline', 'vpn_caiu', 'erro_acesso']);
+export function rotuloStatus(s) {
+  if (s === 'no_ar') return 'Online';
+  if (s === 'aguardando') return 'Aguardando';
+  if (FORA.has(s)) return 'Fora do ar';
+  const t = String(s ?? '');
+  return t ? t[0].toUpperCase() + t.slice(1) : 'Aguardando';
+}
+
 const chave = (n) => String(n ?? '').trim().toLowerCase();
 const fmt = (n) => Number(n ?? 0).toLocaleString('pt-BR');
 
@@ -87,7 +97,7 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
     idsEm = Date.now();
     const [st, fws] = await Promise.all([api('/api/status'), api('/api/firewalls')]);
     ids = new Map();
-    for (const m of st.mks ?? []) ids.set(chave(m.nome), { id: m.id, fw: false, status: m.status === 'no_ar' ? 'Online' : 'Fora do ar' });
+    for (const m of st.mks ?? []) ids.set(chave(m.nome), { id: m.id, fw: false, status: rotuloStatus(m.status) });
     for (const f of fws) ids.set(chave(f.nome), { id: f.id, fw: true, status: f.snmp_ok === true ? 'Online' : f.snmp_ok === false ? 'Sem resposta' : 'Aguardando' });
   }
   async function carregarLocais() {
@@ -130,7 +140,12 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
       return;
     }
     if (!estado.ativo) return;
-    if ((await aoTrocarDesenho()) === null) return; // outra remontagem passou na frente
+    try {
+      if ((await aoTrocarDesenho()) === null) return; // outra remontagem passou na frente
+    } catch {
+      if (estado.ativo && aviso()) aviso().textContent = 'Salvo, mas não foi possível atualizar a cidade.';
+      return;
+    }
     await carregarLocais();
     if (ficha !== minhaFicha) return; // o admin já abriu outra coisa
     const l = locais.find((x) => chave(x.nome) === chave(item.nome));
@@ -176,13 +191,12 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
     const e = Object.entries(vias ?? {});
     return h('div', 'chips', ...(e.length ? e.map(([v, n]) => h('span', '', `${v.toUpperCase()} `, txt('b', 'num', fmt(n)))) : [document.createTextNode('—')]));
   };
-  const ataques = (acesso, aceitos) => [
+  const ataques = (acesso, aceitos) => h('div', 'ataques',
     secao('Ataques em 24 h', h('div', 'kpis',
       h('div', '', txt('small', '', 'Tentativas'), txt('b', 'num', fmt(acesso?.total))),
       aceitos === null ? null : h('div', '', txt('small', '', 'Acessos aceitos'), txt('b', `num ${aceitos ? 'neg' : ''}`, fmt(aceitos))))),
     secao('Países de origem', ...barras(acesso?.top_paises ?? [])),
-    secao('Serviços visados', chips(acesso?.por_via)),
-  ];
+    secao('Serviços visados', chips(acesso?.por_via)));
 
   async function abrirItem(item, escolhido = item.desenho) {
     const minha = ++ficha;
@@ -199,7 +213,7 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
         const [fw, tops] = await Promise.all([api(`/api/firewalls/${item.id}`), fetch('/api/tv/sonicwall/tops').then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
         const ult = fw.ultimo_evento ? new Date(fw.ultimo_evento).toLocaleString('pt-BR') : null;
         corpo = [secao('Equipamento', h('dl', '', ...lin('IP', fw.ip, true), ...lin('Versão', fw.versao), ...lin('Alertas abertos', fmt(fw.alertas_abertos), true), ...lin('Último evento', ult, true))),
-          ...ataques(tops, null)];
+          ataques(tops, null)];
       } else {
         const [mk, pn, inv] = await Promise.all([
           api(`/api/mks/${item.id}`),
@@ -212,11 +226,31 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
         if (!rascunho.editado) rascunho.letreiro = mk.letreiro || rascunho.letreiro;
         corpo = [secao('Equipamento', h('dl', '', ...lin('Modelo', mk.ficha?.modelo), ...lin('RouterOS', mk.ficha?.routeros), ...lin('IP público', mk.ip_publico, true),
           ...lin('Rede local', rede, true), ...lin('VPN', vpn), ...lin('Provedor', mk.provedor))),
-          ...ataques(pn, pn ? (pn.logins_externos ?? []).length : null)];
+          ataques(pn, pn ? (pn.logins_externos ?? []).length : null)];
       }
     } catch { if (minha === ficha) mostrar([...topo, txt('p', 'ultimo', 'Não foi possível carregar os dados.')]); return; }
-    if (minha === ficha) mostrar([...topo.slice(0, 3), secao('Desenho da cidade', seletor(item, true, rascunho)), ...corpo]);
+    if (minha === ficha) { mostrar([...topo.slice(0, 3), secao('Desenho da cidade', seletor(item, true, rascunho)), ...corpo]); ataquesEm = Date.now(); }
   }
+
+  // Ataque novo no local aberto: troca só o bloco de números (sem recriar o painel, o foco e a rolagem ficam); no máximo 1 busca a cada 10 s.
+  let ataquesEm = 0;
+  async function atualizarAtaques(nome) {
+    const item = vista?.tipo === 'item' ? vista.item : null;
+    const bloco = painel.querySelector('.ataques');
+    if (!item || !bloco || chave(item.nome) !== chave(nome) || Date.now() - ataquesEm < 10000) return;
+    ataquesEm = Date.now();
+    const minha = ficha;
+    try {
+      let novo;
+      if (item.fw) novo = ataques(await fetch('/api/tv/sonicwall/tops').then((r) => (r.ok ? r.json() : null)), null);
+      else {
+        const pn = (await api(`/api/eventos/painel?periodo=24h&mk=${encodeURIComponent(item.id)}`)).blocos?.acesso ?? null;
+        novo = ataques(pn, pn ? (pn.logins_externos ?? []).length : null);
+      }
+      if (minha === ficha && estado.ativo) bloco.replaceWith(novo);
+    } catch { /* mantém os números anteriores */ }
+  }
+  estado.aoAtaque = (nome) => { if (estado.ativo) atualizarAtaques(nome); };
 
   async function abrirLista(p = 0) {
     const minha = ++ficha;

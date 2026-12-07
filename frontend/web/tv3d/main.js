@@ -7,6 +7,7 @@ import { FilaPulsos, espalhar } from './fila.js';
 import { indexar, mapearAtaque, origemDoPulso } from './mapear.js';
 import { iniciarFeed } from './feed.js';
 import { iniciarAdmin } from './admin.js';
+import { atrasoRetentativa, locaisMudaram } from './locais.js';
 
 const cena = criarCena(document.getElementById('cena'), document.getElementById('rotulos'));
 let locais = new Map(); // nome -> { grupo, base, frente, curva, etiqueta }
@@ -16,13 +17,20 @@ const estado = new Map(); // nome -> { n, ultimo } (sobrevive à remontagem da c
 const timers = new Set(); // disparos atrasados ainda não executados
 
 // Busca os locais, posiciona e remonta a cidade (a Task 7 chama de novo ao trocar um desenho).
-let seq = 0;
-export async function remontar() {
-  const minha = ++seq;
+// Com { soMudou: true } (recarga periódica) não faz nada, e devolve undefined, se o JSON for igual ao último usado.
+let seq = 0, ultimoTexto = null;
+export async function remontar({ soMudou = false } = {}) {
+  let minha = soMudou ? 0 : ++seq;
   const r = await fetch('/api/tv/locais');
   if (!r.ok) throw new Error(`/api/tv/locais ${r.status}`);
-  const dados = await r.json();
+  const texto = await r.text();
+  if (soMudou) {
+    if (!locaisMudaram(ultimoTexto, texto)) return undefined;
+    minha = ++seq;
+  }
   if (minha !== seq) return null; // chegou outra chamada depois: resultado velho é descartado
+  const dados = JSON.parse(texto);
+  ultimoTexto = texto;
   const layout = posicionar(dados);
   const letreiros = new Map(dados.map((d) => [d.nome, d.letreiro]));
   for (const l of layout.lotes) l.letreiro = letreiros.get(l.nome);
@@ -151,12 +159,18 @@ function chegou(p) {
   l.base.borda.emissiveIntensity = 5;
   l.base.halo.material.opacity = 0.35;
   mostrarUltimo(p.nome, e);
+  admin?.aoAtaque?.(p.nome);
   const t = setTimeout(() => { apagados.delete(t); l.base.borda.emissiveIntensity = 1; l.base.halo.material.opacity = 0.08; }, 900);
   apagados.add(t);
 }
 
 // ---------- feed e HUD ----------
-const paises = new Set(); // união: tops (só 5) + países vistos ao vivo
+const paises = new Set(); // união: tops (só 5) + países vistos ao vivo, zerada na virada do dia
+let diaPaises = new Date().toDateString();
+function virouODia() {
+  const hoje = new Date().toDateString();
+  if (hoje !== diaPaises) { diaPaises = hoje; paises.clear(); }
+}
 let tops = { mks: null, sw: null };
 const el = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString('pt-BR');
@@ -181,6 +195,7 @@ function listar(a, fonte) {
 
 let pendentes = [];
 function aoAtaque(a, fonte) {
+  virouODia();
   if (/^[A-Za-z]{2}$/.test(a.pais ?? '')) { paises.add(a.pais.toUpperCase()); atualizarKpis(); }
   if (!pendentes.length) setTimeout(soltar, 0); // junta o lote da resposta e o espalha em 5 s
   pendentes.push([a, fonte]);
@@ -197,6 +212,7 @@ iniciarFeed({
   aoAtaque,
   aoTops(mks, sw) {
     tops = { mks, sw };
+    virouODia();
     for (const t of [mks, sw]) for (const p of t?.top_paises ?? []) if (p.pais) paises.add(String(p.pais).toUpperCase());
     atualizarKpis();
   },
@@ -218,6 +234,17 @@ document.addEventListener('visibilitychange', () => {
   retomar();
 });
 
-remontar().catch((e) => console.error('tv3d', e));
-iniciarAdmin({ cena, aoTrocarDesenho: remontar }).catch((e) => console.error('tv3d admin', e));
+// Primeira carga com recuo (API fora, 502, 429): tenta de novo até dar certo, sem deixar a TV vazia.
+(async () => {
+  for (let k = 0; ; k++) {
+    try { await remontar(); return; } catch (e) {
+      console.error('tv3d', e);
+      await new Promise((ok) => setTimeout(ok, atrasoRetentativa(k)));
+    }
+  }
+})();
+// Equipamento novo ou desenho trocado em outra máquina: confere a cada 10 min (aba oculta não busca).
+setInterval(() => { if (!document.hidden) remontar({ soMudou: true }).catch((e) => console.error('tv3d recarga', e)); }, 600000);
+let admin = null;
+iniciarAdmin({ cena, aoTrocarDesenho: remontar }).then((e) => { admin = e; }).catch((e) => console.error('tv3d admin', e));
 retomar();

@@ -16,3 +16,11 @@ test('corpoDesenho: letreiro só com sede, aparado; outros desenhos sem a chave'
   assert.deepEqual(corpoDesenho('casa'), { desenho: 'casa' });
   assert.ok(!('letreiro' in corpoDesenho('casa', 'X')));
 });
+
+test('rotuloStatus: no_ar, aguardando, FORA do backend e desconhecido', async () => {
+  const { rotuloStatus } = await import('../../web/tv3d/admin.js');
+  assert.equal(rotuloStatus('no_ar'), 'Online');
+  assert.equal(rotuloStatus('aguardando'), 'Aguardando');
+  for (const s of ['offline', 'vpn_caiu', 'erro_acesso']) assert.equal(rotuloStatus(s), 'Fora do ar');
+  assert.equal(rotuloStatus('manutencao'), 'Manutencao');
+});

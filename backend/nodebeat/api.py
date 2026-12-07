@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, aparelhos_switch, atacantes_frota, cobertura, relatorio_diario, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cidade, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, atendimentos, aparelhos_switch, atacantes_frota, cobertura, relatorio_diario, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cidade, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -64,6 +64,19 @@ class EncerrarIn(BaseModel):
         self.nota = (self.nota or "").strip() or None
         if self.motivo == "outro" and not self.nota:
             raise ValueError("Diga o motivo na nota")
+        return self
+
+
+class MoverIn(BaseModel):
+    coluna: Literal["novo", "atendimento", "finalizado"]
+    motivo: Literal["resolvido", "falso_positivo", "esperado", "outro"] | None = None
+    nota: str | None = Field(None, max_length=500)
+
+    @model_validator(mode="after")
+    def _finalizar(self):
+        self.nota = (self.nota or "").strip() or None
+        if self.coluna == "finalizado" and not (self.motivo and self.nota):
+            raise ValueError("Para finalizar, escolha o motivo e escreva a nota")
         return self
 
 
@@ -2181,6 +2194,32 @@ def create_app(db, r, settings) -> FastAPI:
         await store.apagar_firewall(db, id)
         await store.apagar_dados_fw(db, id)  # senão os alertas órfãos deixam o contador da barra aceso
         await r.delete(*(f"fw:{k}:{id}" for k in ("snmp", "api", "vpn", "tuneis", "visto", "c7d", "arp", "conflitos")))
+        return Response(status_code=204)
+
+    @mks.get("/atendimentos")
+    async def listar_atendimentos() -> list[dict]:
+        return await atendimentos.listar(db, datetime.now(UTC))
+
+    @mks.get("/atendimentos/abertos")
+    async def atendimentos_abertos() -> dict:
+        return {"total": await atendimentos.contar_abertos(db)}
+
+    @mks.post("/atendimentos/{origem}/{id}/mover", status_code=204)
+    async def mover_atendimento(origem: Literal["mk", "firewall"], id: str, body: MoverIn,
+                                user: dict = Depends(auth.current_user)) -> Response:
+        res = await atendimentos.mover(db, origem, id, body.coluna, user["usuario"], datetime.now(UTC),
+                                       body.motivo, body.nota)
+        if res == "nao_existe":
+            raise HTTPException(404, "Atendimento não encontrado")
+        if res == "ja_finalizado":
+            raise HTTPException(409, "Atendimento já finalizado")
+        return Response(status_code=204)
+
+    @mks.post("/atendimentos/{origem}/{id}/notas", status_code=204)
+    async def anotar_atendimento(origem: Literal["mk", "firewall"], id: str, body: NotaIn,
+                                 user: dict = Depends(auth.current_user)) -> Response:
+        if not await atendimentos.anotar(db, origem, id, user["usuario"], body.texto, datetime.now(UTC)):
+            raise HTTPException(404, "Atendimento não encontrado")
         return Response(status_code=204)
 
     app.include_router(mks)

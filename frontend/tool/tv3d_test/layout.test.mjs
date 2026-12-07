@@ -94,3 +94,14 @@ test('frente fica na rua à frente do lote', () => {
     assert.ok(Math.abs(l.centro.x - l.quadra[0] * B) <= Q / 2);
   }
 });
+
+test('sedes nunca ficam em quadras vizinhas (nem na diagonal)', () => {
+  const sedes = Array.from({ length: 6 }, (_, k) => mk('Sede ' + k, 'sede'));
+  const outros = Array.from({ length: 25 }, (_, k) => mk('Loc ' + k, k % 3 ? 'predio' : 'barracao'));
+  const s = posicionar([...sedes, ...outros]).lotes.filter((l) => l.desenho === 'sede');
+  for (const a of s) for (const b of s) {
+    if (a === b) continue;
+    const perto = Math.abs(a.quadra[0] - b.quadra[0]) <= 1 && Math.abs(a.quadra[1] - b.quadra[1]) <= 1;
+    assert.ok(!perto, `${a.nome} ${a.quadra} encosta em ${b.nome} ${b.quadra}`);
+  }
+});

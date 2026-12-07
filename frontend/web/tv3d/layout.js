@@ -49,13 +49,16 @@ export function posicionar(locais) {
   // Nada fica na fileira do globo: a sequência só tem linhas >= 1.
   const seq = sequenciaLivre(ord.length);
   const divididas = new Map(); // quadra -> { g, n } dos desenhos que dividem quadra
+  const sedes = []; // quadras com sede: outra sede não encosta nelas, nem na diagonal
+  const pertoDeSede = ([i, j]) => sedes.some(([a, b]) => Math.abs(a - i) <= 1 && Math.abs(b - j) <= 1);
   for (const l of ord) {
     const vagas = VAGAS[l.desenho] ?? 1, g = l.desenho;
     // quem divide quadra completa primeiro uma quadra já aberta do mesmo desenho; senão sonda a partir do hash
     const aberta = vagas > 1 ? seq.find((q) => { const d = divididas.get(cel(...q)); return d?.g === g && d.n < vagas; }) : null;
     for (let k = hash(l.nome) % DOMINIO; ; k++) {
       const q = aberta ?? seq[k], c = cel(...q);
-      if (usadas.has(c) && !aberta) continue;
+      if (!aberta && (usadas.has(c) || (l.desenho === 'sede' && pertoDeSede(q)))) continue;
+      if (l.desenho === 'sede') sedes.push(q);
       const lote = divididas.get(c)?.n ?? 0;
       if (vagas > 1) divididas.set(c, { g, n: lote + 1 });
       por(l, q, lote);

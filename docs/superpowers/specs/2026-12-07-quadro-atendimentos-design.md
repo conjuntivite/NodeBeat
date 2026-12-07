@@ -86,6 +86,10 @@ o mesmo alerta, que era o anti-objetivo.)
 
 ### Abertura e fechamento (worker)
 
+> Alertas de segurança da MK (invasão achada na varredura, reinvasão depois da limpeza, configuração suspeita
+> no backup) também viram card, prioridade alta, e só fecham à mão. Hoje só o webhook os leva a alguém: sem isso,
+> desligar o webhook calaria um sinal de invasão.
+
 > Nota do plano: em vez de reagir evento a evento, o worker reconcilia a cada ciclo os cards abertos com os
 > rastreadores ativos do motor (identidade = chave + início). O comportamento abaixo é o mesmo; a MK apagada fecha
 > `auto` sem nota própria, porque o motor a esquece e o card some dos ativos.

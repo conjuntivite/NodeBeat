@@ -16,7 +16,8 @@
 - Motivos de fechamento manual: `resolvido`, `falso_positivo`, `esperado`, `outro` (os mesmos do firewall). Nota obrigatória, 1 a 500 caracteres.
 - Finalizado não reabre (409). `atendimento → novo` permitido (limpa atendente).
 - Coluna Finalizado na lista: só `finalizado_em` nas últimas 24 h.
-- Prioridade MK: `alta` para `offline` e `vpn_caiu`; `normal` para o resto (inclui `erro_acesso`).
+- Prioridade MK: `alta` para `offline`, `vpn_caiu` e todo alerta de segurança da MK; `normal` para o resto (inclui `erro_acesso`).
+- Alertas de segurança da MK (`Event("seguranca", ...)`: invasão da varredura, `reinvasao`, `config_suspeita` do backup) viram card e **só fecham à mão**; hoje só o webhook os leva a alguém, então precisam estar no quadro antes de desligá-lo.
 - Prioridade firewall: `alta` para `wan_caiu`, `firewall_mudo`, `botnet`, `malware`, `ataque_interno`, `admin_externo`, `admin_forca_bruta`; `normal` para o resto.
 - Fechamento automático do firewall só para `firewall_mudo` (já existe), `tunel_caiu`, `wan_caiu`, `cpu_alta`.
 - Número do card: `AAAA/MM/DD/NNN` (sequência do dia, 3 dígitos), data em America/Sao_Paulo.
@@ -40,7 +41,8 @@
 - Modify: `backend/nodebeat/rules.py` (novo método em `AlertEngine`)
 - Create: `backend/nodebeat/atendimentos.py`
 - Modify: `backend/nodebeat/store.py` (`proximo_numero`)
-- Modify: `backend/nodebeat/worker.py:103-122` (`run_cycle`) e `main()` (índices)
+- Modify: `backend/nodebeat/worker.py:38-44` (`_emit`), `:376`, `:103-122` (`run_cycle`) e `main()` (índices)
+- Modify: `backend/nodebeat/backups.py:213`
 - Test: `backend/tests/test_atendimentos.py`
 
 **Interfaces:**
@@ -50,6 +52,8 @@
   - `atendimentos.reconciliar(db, ativos: list[Ativo], agora: datetime) -> None`.
   - `atendimentos.garantir_indices(db) -> None`: índices `[("chave",1),("aberto_em",1)]` e `[("coluna",1),("finalizado_em",-1)]`.
   - `atendimentos.PRIORIDADE_ALTA_MK = {"offline", "vpn_caiu"}`.
+  - `atendimentos.abrir_seguranca(db, evs: list[Event], agora: datetime) -> None`: para cada evento `seguranca` com `mk`, cria card em `novo`, prioridade `alta`, `chave = f"seg:{mk.id}:{tipo}:{inicio.isoformat()}"`, `aberto_em = inicio`, `detalhe` do evento. `reconciliar` ignora cards com chave `seg:` (nunca fecham `auto`).
+  - `worker._emit(r, evs, db=None)`: com `db`, chama `abrir_seguranca` depois do webhook; os dois emissores de segurança passam `db` (`worker.py` na varredura, `backups.py:213`).
   - Documento: `numero, mk_id, mk_nome, chave, tipo, detalhe, prioridade, aberto_em, coluna, atendente, atendido_em, finalizado_em, fechamento, finalizado_por, motivo, notas`.
 
 - [ ] **Step 1: Write the failing tests** em `backend/tests/test_atendimentos.py` (fixtures `db` mongomock e `T0` como em `test_worker.py`):
@@ -87,6 +91,15 @@ async def test_nova_queda_depois_do_retorno_abre_outro(db):
     await reconciliar(db, [ativo("m1|mk", "offline", inicio=T0 + timedelta(minutes=9))], T0 + timedelta(minutes=9))
     assert await db.atendimentos.count_documents({}) == 2
 
+async def test_alerta_de_seguranca_abre_card_alto_que_nao_fecha_sozinho(db):
+    ev = Event("seguranca", "config_suspeita", MkRef("m1", "MK 1"), "MK 1: usuário novo", T0, None, None)
+    await abrir_seguranca(db, [ev], T0)
+    await reconciliar(db, [], T0 + timedelta(minutes=5))
+    c = await db.atendimentos.find_one()
+    assert (c["coluna"], c["prioridade"], c["tipo"]) == ("novo", "alta", "config_suspeita")
+
+async def test_backup_com_config_suspeita_abre_card(db, r, tmp_path): ...  # mesmo cenário de test_worker_backups.py:229
+
 def test_engine_ativos_so_mk_confirmadas():
     # pendente (antes de 2 min), sede e equipamento ficam fora; alerting e recovering entram
     ...  # monta AlertEngine(confirm_s=120), observa offline em T0 e T0+130s; observe_reference(False) etc.
@@ -103,7 +116,7 @@ Helper no teste: `ativo(chave, tipo, inicio=T0)` → `Ativo(chave, MkRef(chave.s
 - [ ] **Step 3: Implement** `Ativo` e `AlertEngine.ativos()` em `rules.py`; `proximo_numero` em `store.py`; `reconciliar` e `garantir_indices` em `atendimentos.py`.
   `reconciliar`: para cada ativo, busca card por `{chave, aberto_em: inicio}` (qualquer coluna). Sem card: insere em `novo` com `numero = await store.proximo_numero(db, agora)`. Com card não finalizado: `$set` tipo, detalhe, prioridade, mk_nome. Depois: `update_many` dos cards `coluna != finalizado` cujo par `(chave, aberto_em)` não está entre os ativos → `coluna: finalizado, fechamento: auto, finalizado_em: agora`. Se a mesma MK tem a chave `<mk_id>|mk` entre os ativos, o card fechado ganha a nota de sistema "a MK inteira caiu" (usuário `sistema`).
 
-- [ ] **Step 4: Hook no worker.** Em `run_cycle`, depois do `asyncio.gather` e dentro do `if not engine.frozen:`: `await atendimentos.reconciliar(db, engine.ativos(), now)` em `try/except Exception` com `log.warning` (o quadro não pode derrubar o ciclo). Em `main()`, junto dos outros índices: `await atendimentos.garantir_indices(db)`. MK apagada não precisa de código: `forget_mk` tira os rastreadores e o próximo `reconciliar` fecha `auto`.
+- [ ] **Step 4: Hook no worker.** `_emit` ganha `db=None` e chama `abrir_seguranca` (try/except com `log.warning`); passar `db` em `worker.py:376` e `backups.py:213`. Em `run_cycle`, depois do `asyncio.gather` e dentro do `if not engine.frozen:`: `await atendimentos.reconciliar(db, engine.ativos(), now)` em `try/except Exception` com `log.warning` (o quadro não pode derrubar o ciclo). Em `main()`, junto dos outros índices: `await atendimentos.garantir_indices(db)`. MK apagada não precisa de código: `forget_mk` tira os rastreadores e o próximo `reconciliar` fecha `auto`.
 
 - [ ] **Step 5: Run** `python -m pytest tests/test_atendimentos.py tests/test_rules.py tests/test_worker.py -q` → PASS.
 
@@ -216,7 +229,7 @@ testWidgets('dois temas sem overflow', ...);
 
 - [ ] **Step 2: Run** `cd frontend && flutter test test/atendimentos_test.dart` → FAIL.
 
-- [ ] **Step 3: Implement** a tela: `AppShell(ativo: 'atendimentos', titulo: 'Atendimentos')`; três colunas em `Row` dentro de `SingleChildScrollView` horizontal quando a largura < 3 × 320; cada coluna é um `DragTarget<Atendimento>` com cabeçalho (título, ícone, `Selo` com contador) e `LongPressDraggable`/`Draggable` por card. Botão "Mover" abre menu com as colunas válidas (com `Semantics`/`tooltip`). Soltar ou escolher Finalizado abre diálogo com `DropdownButton` de motivo (`Resolvido`, `Falso positivo`, `Esperado`, `Outro`) e nota obrigatória; cancelar não envia. Tocar no card abre detalhe (linha do tempo, notas, campo de nota, botão para `link`). Etiqueta do tipo: `negative` para offline/vpn_caiu/wan_caiu/firewall_mudo/botnet/malware/ataques, `warning` para cpu_alta/memoria_alta/interface_caida/tunel_caido/tunel_caiu, `info` para o resto. Finalizado em `Paginado`. `Timer.periodic(30 s)` recarrega; cancelado no `dispose`. Erro de mover mostra `SnackBar` com a mensagem da API e recarrega.
+- [ ] **Step 3: Implement** a tela: `AppShell(ativo: 'atendimentos', titulo: 'Atendimentos')`; três colunas em `Row` dentro de `SingleChildScrollView` horizontal quando a largura < 3 × 320; cada coluna é um `DragTarget<Atendimento>` com cabeçalho (título, ícone, `Selo` com contador) e `LongPressDraggable`/`Draggable` por card. Botão "Mover" abre menu com as colunas válidas (com `Semantics`/`tooltip`). Soltar ou escolher Finalizado abre diálogo com `DropdownButton` de motivo (`Resolvido`, `Falso positivo`, `Esperado`, `Outro`) e nota obrigatória; cancelar não envia. Tocar no card abre detalhe (linha do tempo, notas, campo de nota, botão para `link`). Etiqueta do tipo: `negative` para offline/vpn_caiu/wan_caiu/firewall_mudo/botnet/malware/ataques e segurança da MK (config_suspeita, reinvasao, tipos da varredura), `warning` para cpu_alta/memoria_alta/interface_caida/tunel_caido/tunel_caiu, `info` para o resto. Finalizado em `Paginado`. `Timer.periodic(30 s)` recarrega; cancelado no `dispose`. Erro de mover mostra `SnackBar` com a mensagem da API e recarrega.
 
 - [ ] **Step 4: Run** `flutter analyze` e `flutter test` (suíte toda) → sem issues, PASS.
 

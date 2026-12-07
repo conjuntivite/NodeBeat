@@ -62,6 +62,17 @@ Future<List<http.Request>> _show(WidgetTester t, Widget Function(ApiClient) card
 }
 
 void main() {
+  testWidgets('IpsCard: conferir no topo e lista longa paginada', (t) async {
+    await _show(t, (api) => IpsCard(api: api, id: 'x'),
+        ipsIniciais: [for (var i = 1; i <= 20; i++) _ip('192.168.10.$i')]);
+    expect(t.getTopLeft(find.text('Conferir IP')).dy, lessThan(t.getTopLeft(find.text('192.168.10.1')).dy));
+    expect(find.text('192.168.10.16'), findsNothing);
+    expect(find.text('1–15 de 20'), findsOneWidget);
+    await t.tap(find.byTooltip('Próxima página'));
+    await t.pump();
+    expect(find.text('192.168.10.16'), findsOneWidget);
+  });
+
   testWidgets('IpsCard mostra o selo "em uso" e conferir IP', (t) async {
     await _show(t, (api) => IpsCard(api: api, id: 'x'));
     expect(find.text('192.168.10.20'), findsOneWidget);

@@ -4,6 +4,7 @@ import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import 'common.dart';
+import 'paginador.dart';
 
 
 /// "HH:mm" no horário local; vazio se inválido.
@@ -211,21 +212,23 @@ class _IpsCardState extends State<IpsCard> with Carrega<IpsCard, List<IpVisto>> 
       ],
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _leitura(t, _inv),
+        ConferirCampo(label: 'Conferir IP', conferir: (v) => widget.api.conferirIp(widget.id, v)),
+        SizedBox(height: t.space4),
         if ((lista == null || lista.isEmpty) && (erro != null || _inv?.lidoEm != null))
           _vazio(t, erro, 'Nenhum IP visto.'),
-        for (final v in lista ?? const <IpVisto>[])
-          _linha(t, [
-            SizedBox(width: 128, child: Text(v.ip, style: mono)),
-            Text(v.mac ?? '—', style: mono),
-            if (v.hostName != null) Text(v.hostName!, style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-            if (formatDia(v.ultimoVisto).isNotEmpty)
-              Text('visto ${formatDia(v.ultimoVisto)}', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-            if (v.emUso) Selo('em uso', t.negative),
-            if (v.fixo) Selo('fixo', t.info),
-            TextButton(onPressed: () => _esquecer(v), child: Text('esquecer', semanticsLabel: 'Esquecer ${v.ip}')),
-          ]),
-        SizedBox(height: t.space6),
-        ConferirCampo(label: 'Conferir IP', conferir: (v) => widget.api.conferirIp(widget.id, v)),
+        Paginado(itens: [
+          for (final v in lista ?? const <IpVisto>[])
+            _linha(t, [
+              SizedBox(width: 128, child: Text(v.ip, style: mono)),
+              Text(v.mac ?? '—', style: mono),
+              if (v.hostName != null) Text(v.hostName!, style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
+              if (formatDia(v.ultimoVisto).isNotEmpty)
+                Text('visto ${formatDia(v.ultimoVisto)}', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
+              if (v.emUso) Selo('em uso', t.negative),
+              if (v.fixo) Selo('fixo', t.info),
+              TextButton(onPressed: () => _esquecer(v), child: Text('esquecer', semanticsLabel: 'Esquecer ${v.ip}')),
+            ]),
+        ]),
         if (lista != null)
           _total(context, t, 'Total de IPs: ${lista.length} (${lista.where((v) => v.emUso).length} em uso)'),
       ]),

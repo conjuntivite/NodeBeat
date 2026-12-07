@@ -67,9 +67,12 @@ class EncerrarIn(BaseModel):
         return self
 
 
+MAX_SENHA = 256  # teto antes do hash: senha gigante faria o argon2 gastar CPU à toa
+
+
 class LoginIn(BaseModel):
     usuario: str = Field(max_length=64)  # o usuário digitado vai para a auditoria: sem limite, encheria o disco
-    senha: str
+    senha: str = Field(max_length=MAX_SENHA)
 
 
 class TemaIn(BaseModel):
@@ -82,13 +85,13 @@ class DestaqueIn(BaseModel):
 
 
 class SenhaIn(BaseModel):
-    atual: str
-    nova: str = Field(min_length=cli.MIN_SENHA)
+    atual: str = Field(max_length=MAX_SENHA)
+    nova: str = Field(min_length=cli.MIN_SENHA, max_length=MAX_SENHA)
 
 
 class UsuarioIn(BaseModel):
     usuario: str = Field(min_length=1)
-    senha: str = Field(min_length=cli.MIN_SENHA)
+    senha: str = Field(min_length=cli.MIN_SENHA, max_length=MAX_SENHA)
     admin: bool = False
 
     @field_validator("usuario")
@@ -101,7 +104,7 @@ class UsuarioIn(BaseModel):
 
 
 class UsuarioPatch(BaseModel):
-    senha: str | None = Field(default=None, min_length=cli.MIN_SENHA)
+    senha: str | None = Field(default=None, min_length=cli.MIN_SENHA, max_length=MAX_SENHA)
     admin: bool | None = None
 
 
@@ -409,13 +412,19 @@ def create_app(db, r, settings) -> FastAPI:
         except Exception as e:  # a auditoria nunca derruba a resposta
             log.warning("auditoria: %s", type(e).__name__)
 
+    async def _dono(token: str | None) -> str | None:
+        """Mesmo critério do auth.current_user: sessão fora de sess_u (antiga) não conta."""
+        u = await r.get(f"sess:{token}") if token else None
+        return u if u and await r.sismember(f"sess_u:{u}", token) else None
+
     @app.middleware("http")
     async def _trilha(request: Request, call_next):
         caminho, metodo = request.url.path, request.method
         if not caminho.startswith("/api/") or caminho.startswith("/api/tv") or caminho in auditoria.IGNORADAS:
             return await call_next(request)
         token_sess = request.cookies.get(auth.COOKIE)
-        usuario = await r.get(f"sess:{token_sess}") if token_sess else None  # antes: o logout apaga a sessão
+        escrita = metodo in ("POST", "PUT", "PATCH", "DELETE")
+        usuario = await _dono(token_sess) if escrita else None  # antes: o logout apaga a sessão
         lista: list[dict] = []
         marca = auditoria.detalhes_atuais.set(lista)
         status = 500
@@ -425,7 +434,9 @@ def create_app(db, r, settings) -> FastAPI:
             return resp
         finally:
             auditoria.detalhes_atuais.reset(marca)
-            if usuario and (metodo in ("POST", "PUT", "PATCH", "DELETE") or lista):
+            if not escrita and lista:  # GET só grava com detalhe; ler a sessão antes seria 1 Redis por atualização
+                usuario = await _dono(token_sess)
+            if usuario and (escrita or lista):
                 rota_obj = request.scope.get("route")
                 rota = getattr(rota_obj, "path", caminho)
                 params = dict(request.scope.get("path_params") or {})

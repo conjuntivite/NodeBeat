@@ -246,3 +246,40 @@ async def test_linha_sem_detalhe_traz_o_nome_da_mk(client, db):
     assert [(l["acao"], l["mk_nome"]) for l in linhas[:2]] == [("Remover MK", None), ("Escolher interfaces vigiadas", "MK Norte")]
     texto = (await client.get("/api/auditoria.csv")).content.decode("utf-8-sig")
     assert ";ana;Escolher interfaces vigiadas;ok;MK Norte;" in texto
+
+
+async def test_senha_gigante_e_recusada_antes_do_hash(client, db, monkeypatch):
+    chamadas = []
+    monkeypatch.setattr(auth, "verify_password", lambda h, p: chamadas.append(1) or False)
+    assert (await entrar(client, senha="x" * 257)).status_code == 422
+    assert chamadas == [] and await acoes(db) == []
+    assert (await entrar(client, senha="x" * 256)).status_code == 401
+
+
+async def test_cadastro_e_troca_de_senha_tambem_tem_teto(client):
+    await entrar(client)
+    gigante = "x" * 257
+    assert (await client.post("/api/usuarios", json={"usuario": "bia", "senha": gigante})).status_code == 422
+    assert (await client.put("/api/usuarios/ana", json={"senha": gigante})).status_code == 422
+    assert (await client.put("/api/auth/senha", json={"atual": gigante, "nova": SENHA})).status_code == 422
+    assert (await client.put("/api/auth/senha", json={"atual": SENHA, "nova": gigante})).status_code == 422
+
+
+async def test_get_sem_detalhe_nao_le_a_sessao(client, r, monkeypatch):
+    await entrar(client)
+    lidas = []
+    original = r.get
+
+    async def espia(k):
+        lidas.append(k)
+        return await original(k)
+    monkeypatch.setattr(r, "get", espia)
+    assert (await client.get("/api/auditoria")).status_code == 200
+    assert len([k for k in lidas if k.startswith("sess:")]) == 1  # só a do current_user; o middleware não leu
+
+
+async def test_sessao_antiga_fora_de_sess_u_nao_vira_linha(client, db, r):
+    await r.set("sess:velho", "ana", ex=60)  # sessão de antes de sess_u existir
+    client.cookies.set(auth.COOKIE, "velho")
+    assert (await client.post("/api/usuarios", json={"usuario": "bia", "senha": SENHA})).status_code == 401
+    assert await acoes(db) == []

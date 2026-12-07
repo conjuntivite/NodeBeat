@@ -55,6 +55,7 @@ services:
 
   api:
     build: ../backend
+    init: true  # recolhe processos filhos órfãos (zumbis) no container
     restart: unless-stopped
     # forwarded-allow-ips = rede interna do compose (só o nginx chega aqui); ajuste se a sub-rede mudar
     command: ["uvicorn", "--factory", "nodebeat.api:app_from_env", "--host", "0.0.0.0", "--port", "8000",
@@ -68,6 +69,7 @@ services:
 
   worker:
     build: ../backend
+    init: true  # recolhe processos filhos órfãos (zumbis) no container
     restart: unless-stopped
     command: ["python", "-m", "nodebeat.worker"]
     cap_drop: [ALL]
@@ -85,6 +87,7 @@ services:
 
   syslog:
     build: ../backend
+    init: true  # recolhe processos filhos órfãos (zumbis) no container
     restart: unless-stopped
     command: ["python", "-m", "nodebeat.syslog"]
     cap_drop: [ALL]
@@ -102,6 +105,7 @@ services:
   backup:
     # receptor SFTP do backup das MKs: só escrita, senha de uso único por MK (nodebeat/backup_receptor.py)
     build: ../backend
+    init: true  # recolhe processos filhos órfãos (zumbis) no container
     restart: unless-stopped
     command: ["python", "-m", "nodebeat.backup_receptor"]
     cap_drop: [ALL]
@@ -115,6 +119,7 @@ services:
     # receptor FTP do backup das MKs v6 (o /tool fetch da v6 não tem sftp): mesmas regras (nodebeat/backup_ftp.py).
     # Passivas 30000-30009: precisam bater com backup_ftp.PASSIVAS
     build: ../backend
+    init: true  # recolhe processos filhos órfãos (zumbis) no container
     restart: unless-stopped
     command: ["python", "-m", "nodebeat.backup_ftp"]
     cap_drop: [ALL]

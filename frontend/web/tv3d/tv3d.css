@@ -29,12 +29,14 @@ header .marca img { width: 28px; height: 28px; }
 .cartao.atacado .t i { background: var(--negative); box-shadow: 0 0 10px var(--negative); }
 
 /* rodapé: lista ao vivo */
-footer { position: fixed; left: var(--space-6); bottom: var(--space-6); width: 420px; background: color-mix(in srgb, var(--bg-surface) 85%, transparent); border: 1px solid var(--border-subtle); border-radius: var(--radius-xl); padding: var(--space-4) var(--space-6); backdrop-filter: blur(6px); }
+footer { position: fixed; right: var(--space-6); bottom: var(--space-6); width: 420px; background: color-mix(in srgb, var(--bg-surface) 85%, transparent); border: 1px solid var(--border-subtle); border-radius: var(--radius-xl); padding: var(--space-4) var(--space-6); backdrop-filter: blur(6px); }
 footer h2 { margin: 0 0 var(--space-2); font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-secondary); }
 footer ul { list-style: none; margin: 0; padding: 0; }
-footer li { display: grid; grid-template-columns: 72px 96px 1fr; gap: var(--space-2); font-size: 13px; padding: 3px 0; }
+footer li { display: grid; grid-template-columns: 72px 64px 1fr; gap: var(--space-2); font-size: 13px; padding: 3px 0; }
 footer li .h { color: var(--fg-muted); }
 footer li .v { color: var(--fg-secondary); }
+footer li .pais { display: flex; align-items: center; gap: var(--space-2); }
+footer li .pais img { width: 18px; height: 12px; border-radius: 2px; object-fit: cover; }
 
 /* painel de detalhe do local */
 #detalhe { position: fixed; top: 84px; right: var(--space-6); bottom: var(--space-6); width: 360px; overflow-y: auto; background: color-mix(in srgb, var(--bg-surface) 92%, transparent); border: 1px solid var(--border-subtle); border-radius: var(--radius-xl); padding: var(--space-6); backdrop-filter: blur(8px); box-sizing: border-box; }
@@ -77,18 +79,9 @@ body.admin .cartao { cursor: pointer; }
 /* lista ao vivo: ataque com acesso aceito em destaque */
 footer li.sucesso .v { color: var(--negative); }
 
-/* painel fixo do último ataque (canto inferior direito) */
-#ultimo { position: fixed; right: var(--space-6); bottom: var(--space-6); width: 280px; box-sizing: border-box; background: color-mix(in srgb, var(--bg-surface) 85%, transparent); border: 1px solid var(--border-subtle); border-radius: var(--radius-xl); padding: var(--space-4) var(--space-6); backdrop-filter: blur(6px); opacity: 0; pointer-events: none; transition: opacity .4s; }
-#ultimo.visivel { opacity: 1; }
-#ultimo small { color: var(--fg-muted); font-size: 12px; }
-#ultimo h3 { margin: 2px 0 var(--space-2); font-size: 16px; font-weight: 500; }
-#ultimo dl { display: grid; grid-template-columns: 88px 1fr; gap: 4px var(--space-3); margin: 0; font-size: 13px; }
-#ultimo dt { color: var(--fg-muted); }
-#ultimo dd { margin: 0; display: flex; align-items: center; gap: var(--space-2); }
-#ultimo dd img { width: 18px; height: 12px; border-radius: 2px; object-fit: cover; }
 
-/* admin: painel aberto cobre o canto do último ataque */
-body.detalhe-aberto #ultimo { display: none; }
+/* admin: o painel de detalhe ocupa o lado direito */
+body.detalhe-aberto footer { display: none; }
 #detalhe .aviso { margin: var(--space-2) 0 0; font-size: 12px; color: var(--negative); }
 #detalhe .aviso:empty { display: none; }
 #detalhe .desenhos { display: flex; gap: var(--space-2); }

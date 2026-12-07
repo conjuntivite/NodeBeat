@@ -122,31 +122,11 @@ function animarPulsos(agora) {
   }
 }
 
-// ---------- chegada: base pisca, etiqueta soma, painel fixo mostra o último ataque ----------
+// ---------- chegada: base pisca e a etiqueta soma ----------
 const apagados = new Set(); // resets do brilho da base (só limpos ao remontar)
 function atualizarLocal(nome) {
   const e = estado.get(nome);
   if (e) locais.get(nome)?.etiqueta.querySelector('[data-n]').replaceChildren(fmt(e.n));
-}
-
-let ocultarUltimo = 0;
-function mostrarUltimo(nome, e) {
-  const a = e.ultimo, cc = /^[A-Za-z]{2}$/.test(a.pais ?? '') ? a.pais.toLowerCase() : null;
-  el('uLocal').textContent = nome;
-  el('uN').textContent = fmt(e.n);
-  el('uVia').textContent = String(a.via ?? '').toUpperCase();
-  const pais = el('uPais');
-  pais.replaceChildren();
-  if (cc) {
-    const img = document.createElement('img');
-    img.alt = ''; img.src = `../assets/assets/bandeiras/${cc}.png`;
-    img.addEventListener('error', () => img.remove());
-    pais.append(img);
-  }
-  pais.append(Object.assign(document.createElement('span'), { className: 'num', textContent: a.pais || 'Desconhecido' }));
-  el('ultimo').classList.add('visivel');
-  clearTimeout(ocultarUltimo);
-  ocultarUltimo = setTimeout(() => el('ultimo').classList.remove('visivel'), 4000);
 }
 
 function chegou(p) {
@@ -158,7 +138,6 @@ function chegou(p) {
   atualizarLocal(p.nome);
   l.base.borda.emissiveIntensity = 5;
   l.base.halo.material.opacity = 0.35;
-  mostrarUltimo(p.nome, e);
   admin?.aoAtaque?.(p.nome);
   const t = setTimeout(() => { apagados.delete(t); l.base.borda.emissiveIntensity = 1; l.base.halo.material.opacity = 0.08; }, 900);
   apagados.add(t);
@@ -187,7 +166,15 @@ function listar(a, fonte) {
   if (a.sucesso) li.className = 'sucesso';
   const col = (cls, txt) => Object.assign(document.createElement('span'), { className: cls, textContent: txt });
   const hora = new Date(a.quando);
-  li.append(col('h num', Number.isNaN(hora.getTime()) ? '--:--:--' : hora.toLocaleTimeString('pt-BR')), col('v', a.pais || 'Desconhecido'),
+  const pais = col('v pais', '');
+  const cc = /^[A-Za-z]{2}$/.test(a.pais ?? '') ? a.pais.toLowerCase() : null;
+  if (cc) {
+    const img = Object.assign(document.createElement('img'), { alt: '', src: `../assets/assets/bandeiras/${cc}.png` });
+    img.addEventListener('error', () => img.remove());
+    pais.append(img);
+  }
+  pais.append(cc ? a.pais.toUpperCase() : 'Desconhecido');
+  li.append(col('h num', Number.isNaN(hora.getTime()) ? '--:--:--' : hora.toLocaleTimeString('pt-BR')), pais,
     col('v', `${mapearAtaque(a, indice, fonte) ?? a.mk_nome ?? ''} · ${String(a.via ?? '').toUpperCase()}`));
   lista.prepend(li);
   while (lista.children.length > 6) lista.lastChild.remove();

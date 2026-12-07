@@ -72,3 +72,6 @@ footer li .v { color: var(--fg-secondary); }
 .cartao.etiqueta i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--cena-teal); box-shadow: 0 0 6px var(--cena-teal); }
 .cartao.etiqueta [data-nome] { overflow: hidden; text-overflow: ellipsis; }
 .cartao.etiqueta b { font-weight: 500; }
+
+/* lista ao vivo: ataque com acesso aceito em destaque */
+footer li.sucesso .v { color: var(--negative); }

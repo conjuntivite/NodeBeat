@@ -20,6 +20,7 @@ export const PALETA = {
   globo: 0x07121c, globoLuz: 0x0a2a3a, enchLado: 0x4b515b, enchTopo: 0x565c66, alerta: 0xff3b3b, gramado: 0x2e7d4f,
   platTopo: 0x0a1f1e, platLado: 0x123b38, platFundo: 0x04201e, platFundoSede: 0x0f1a04, platFundoFw: 0x240d04,
   janelaQuente: 0xffd39a, janelaQuente2: 0xfff1d6, janelaFria: 0x9fe6ff, janelaFria2: 0xe6fbff,
+  pulso: 0xff3d6e, pulsoMarca: 0xff4d6d, // pulso de ataque e marca do país no globo
   letreiroFundo: 0x070b0a, letreiroMiolo: 0xf4ffe0,
   // cor por desenho (variacao em maquetes.js): casca e luz de acento
   variacoes: {
@@ -34,7 +35,7 @@ export const PALETA = {
 export const R = 5.3; // raio do globo (peça central da cena)
 const ZOOM = 19.5;
 
-const llParaVec = (lat, lon, r) => {
+export const llParaVec = (lat, lon, r) => {
   const fi = (90 - lat) * Math.PI / 180, te = (lon + 180) * Math.PI / 180;
   return new THREE.Vector3(-r * Math.sin(fi) * Math.cos(te), r * Math.cos(fi), r * Math.sin(fi) * Math.sin(te));
 };

@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, 
 from fastapi import Path as Path_
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from pymongo.errors import DuplicateKeyError
 
 from nodebeat import alteracoes, aparelhos_switch, atacantes_frota, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
@@ -38,6 +38,33 @@ _MSG_SEM_RW = backups.MSG_SEM_RW
 PAINEL_TTL = 120 # s: maior que os 60 s com que a TV do mapa de ataques relê o painel
 LIMITE_LEITURA = 5000  # eventos lidos por chamada do feed de ataques
 _COOKIE = {"path": "/api", "httponly": True, "secure": True, "samesite": "strict"}
+
+
+class AssumirIn(BaseModel):
+    assumir: bool
+
+
+class NotaIn(BaseModel):
+    texto: str = Field(max_length=500)
+
+    @field_validator("texto")
+    @classmethod
+    def _texto(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Escreva a nota")
+        return v.strip()
+
+
+class EncerrarIn(BaseModel):
+    motivo: Literal["resolvido", "falso_positivo", "esperado", "outro"]
+    nota: str | None = Field(None, max_length=500)
+
+    @model_validator(mode="after")
+    def _nota(self):
+        self.nota = (self.nota or "").strip() or None
+        if self.motivo == "outro" and not self.nota:
+            raise ValueError("Diga o motivo na nota")
+        return self
 
 
 class LoginIn(BaseModel):
@@ -1877,15 +1904,49 @@ def create_app(db, r, settings) -> FastAPI:
         return Response(status_code=204)
 
     @mks.get("/firewalls/{id}/alertas")
-    async def alertas_fw(id: str, abertos: bool = False) -> list[dict]:
+    async def alertas_fw(id: str, abertos: bool = False,
+                         situacao: Literal["abertos", "encerrados"] | None = None) -> list[dict]:
         await _fw(id)
-        return await store.listar_alertas_fw(db, id, abertos)
+        return await store.listar_alertas_fw(db, id, situacao or ("abertos" if abertos else None))
 
-    @mks.post("/firewalls/{id}/alertas/{alerta_id}/visto", status_code=204)
-    async def visto_fw(id: str, alerta_id: str) -> Response:
+    @mks.get("/firewalls/{id}/alertas/tempos")
+    async def tempos_alertas_fw(id: str) -> dict:
         await _fw(id)
-        if not await store.marcar_visto(db, id, alerta_id):
-            raise HTTPException(404, "Alerta não encontrado")
+        return await store.tempos_alertas(db, id, datetime.now(UTC))
+
+    _ALERTA_404 = HTTPException(404, "Alerta não encontrado")
+
+    @mks.post("/firewalls/{id}/alertas/{alerta_id}/reconhecer", status_code=204)
+    async def reconhecer_alerta_fw(id: str, alerta_id: str, user: dict = Depends(auth.current_user)) -> Response:
+        await _fw(id)
+        if not await store.reconhecer_alerta(db, id, alerta_id, user["usuario"], datetime.now(UTC)):
+            raise _ALERTA_404
+        return Response(status_code=204)
+
+    @mks.put("/firewalls/{id}/alertas/{alerta_id}/responsavel", status_code=204)
+    async def responsavel_alerta_fw(id: str, alerta_id: str, body: AssumirIn,
+                                    user: dict = Depends(auth.current_user)) -> Response:
+        await _fw(id)
+        if not await store.assumir_alerta(db, id, alerta_id, user["usuario"], body.assumir, datetime.now(UTC)):
+            raise _ALERTA_404
+        return Response(status_code=204)
+
+    @mks.post("/firewalls/{id}/alertas/{alerta_id}/notas", status_code=204)
+    async def anotar_alerta_fw(id: str, alerta_id: str, body: NotaIn, user: dict = Depends(auth.current_user)) -> Response:
+        await _fw(id)
+        if not await store.anotar_alerta(db, id, alerta_id, user["usuario"], body.texto, datetime.now(UTC)):
+            raise _ALERTA_404
+        return Response(status_code=204)
+
+    @mks.post("/firewalls/{id}/alertas/{alerta_id}/encerrar", status_code=204)
+    async def encerrar_alerta_fw(id: str, alerta_id: str, body: EncerrarIn,
+                                 user: dict = Depends(auth.current_user)) -> Response:
+        await _fw(id)
+        res = await store.encerrar_alerta(db, id, alerta_id, user["usuario"], body.motivo, body.nota, datetime.now(UTC))
+        if res == "nao_existe":
+            raise _ALERTA_404
+        if res == "ja_encerrado":
+            raise HTTPException(409, "Alerta já encerrado")
         return Response(status_code=204)
 
     @mks.get("/firewalls/{id}/eventos")

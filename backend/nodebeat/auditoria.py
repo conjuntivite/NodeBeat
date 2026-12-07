@@ -54,7 +54,10 @@ ROTULOS: dict[tuple[str, str], str] = {
     ("POST", "/api/firewalls"): "Cadastrar firewall",
     ("PUT", "/api/firewalls/{id}"): "Editar firewall",
     ("PUT", "/api/firewalls/{id}/aparelhos/{mac}"): "Apelidar aparelho do firewall",
-    ("POST", "/api/firewalls/{id}/alertas/{alerta_id}/visto"): "Marcar alerta como visto",
+    ("POST", "/api/firewalls/{id}/alertas/{alerta_id}/reconhecer"): "Reconhecer alerta",
+    ("PUT", "/api/firewalls/{id}/alertas/{alerta_id}/responsavel"): "Assumir alerta",
+    ("POST", "/api/firewalls/{id}/alertas/{alerta_id}/notas"): "Anotar alerta",
+    ("POST", "/api/firewalls/{id}/alertas/{alerta_id}/encerrar"): "Encerrar alerta",
     ("DELETE", "/api/firewalls/{id}"): "Remover firewall",
     ("GET", "/api/mks/{id}/backups/{dia}/{formato}"): "Baixar backup",
 }

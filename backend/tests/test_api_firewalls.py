@@ -98,26 +98,100 @@ async def test_api_aparelhos_nome(client, db, r):
     assert (await client.get(f"/api/firewalls/{id}")).json()["snmp_ok"] is True
 
 
-async def test_alertas_visto_e_status(client, db):
+async def _alertas(client, db, *tipos):
     from datetime import UTC, datetime
     id = await _novo(client)
     agora = datetime.now(UTC).replace(microsecond=0)  # o BSON guarda milissegundos
     await store.inserir_alertas_fw(db, id, [{"tipo": t, "chave": f"{t}:", "inicio": agora, "detalhe": "x",
-                                             "ip_interno": None, "ip_externo": None}
-                                            for t in ("botnet", "malware", "config_alterada")], agora)
-    abertos = (await client.get(f"/api/firewalls/{id}/alertas?abertos=1")).json()
+                                             "ip_interno": None, "ip_externo": None} for t in tipos], agora)
+    return id, (await client.get(f"/api/firewalls/{id}/alertas?abertos=1")).json(), agora
+
+
+async def test_alertas_encerrar_e_status(client, db):
+    id, abertos, agora = await _alertas(client, db, "botnet", "malware", "config_alterada")
     assert len(abertos) == 3 and abertos[0]["inicio"] == agora.isoformat()
-    assert (await client.post(f"/api/firewalls/{id}/alertas/{abertos[0]['id']}/visto")).status_code == 204
+    base = f"/api/firewalls/{id}/alertas/{abertos[0]['id']}"
+    assert (await client.post(f"{base}/encerrar", json={"motivo": "resolvido"})).status_code == 204
     assert len((await client.get(f"/api/firewalls/{id}/alertas?abertos=1")).json()) == 2
     assert len((await client.get(f"/api/firewalls/{id}/alertas")).json()) == 3
+    [enc] = (await client.get(f"/api/firewalls/{id}/alertas?situacao=encerrados")).json()
+    assert enc["id"] == abertos[0]["id"] and enc["encerrado_por"] == "ana" and enc["motivo"] == "resolvido"
+    assert enc["encerrado_em"] and enc["visto"] is True
+    assert len((await client.get(f"/api/firewalls/{id}/alertas?situacao=abertos")).json()) == 2
     assert (await client.get("/api/status")).json()["alertas_fw"] == 2
     assert (await client.get(f"/api/firewalls/{id}")).json()["alertas_abertos"] == 2
+    # encerrado não reabre nem encerra de novo
+    assert (await client.post(f"{base}/encerrar", json={"motivo": "esperado"})).status_code == 409
 
 
-async def test_visto_404(client):
+async def test_reconhecer_assumir_e_anotar(client, db):
+    id, [a], _ = await _alertas(client, db, "botnet")
+    base = f"/api/firewalls/{id}/alertas/{a['id']}"
+    assert (await client.post(f"{base}/reconhecer")).status_code == 204
+    [x] = (await client.get(f"/api/firewalls/{id}/alertas?abertos=1")).json()
+    assert x["reconhecido_por"] == "ana" and x["reconhecido_em"]
+    primeiro = x["reconhecido_em"]
+    assert (await client.post(f"{base}/reconhecer")).status_code == 204  # o 1º reconhecimento fica
+    assert (await client.put(f"{base}/responsavel", json={"assumir": True})).status_code == 204
+    assert (await client.post(f"{base}/notas", json={"texto": "  é a câmera do 2º andar  "})).status_code == 204
+    [x] = (await client.get(f"/api/firewalls/{id}/alertas?abertos=1")).json()
+    assert x["reconhecido_em"] == primeiro and x["responsavel"] == "ana"
+    assert [(n["usuario"], n["texto"]) for n in x["notas"]] == [("ana", "é a câmera do 2º andar")]
+    assert (await client.put(f"{base}/responsavel", json={"assumir": False})).status_code == 204
+    [x] = (await client.get(f"/api/firewalls/{id}/alertas?abertos=1")).json()
+    assert x["responsavel"] is None
+
+
+async def test_assumir_encerrar_reconhece_junto(client, db):
+    id, [a, b], _ = await _alertas(client, db, "botnet", "malware")
+    assert (await client.put(f"/api/firewalls/{id}/alertas/{a['id']}/responsavel", json={"assumir": True})).status_code == 204
+    assert (await client.post(f"/api/firewalls/{id}/alertas/{b['id']}/encerrar",
+                              json={"motivo": "falso_positivo"})).status_code == 204
+    todos = {x["id"]: x for x in (await client.get(f"/api/firewalls/{id}/alertas")).json()}
+    assert todos[a["id"]]["reconhecido_por"] == "ana" and todos[b["id"]]["reconhecido_por"] == "ana"
+
+
+async def test_encerrar_valida_motivo_e_nota(client, db):
+    id, [a], _ = await _alertas(client, db, "botnet")
+    base = f"/api/firewalls/{id}/alertas/{a['id']}"
+    assert (await client.post(f"{base}/encerrar", json={"motivo": "sei_la"})).status_code == 422
+    assert (await client.post(f"{base}/encerrar", json={"motivo": "outro"})).status_code == 422
+    assert (await client.post(f"{base}/encerrar", json={"motivo": "outro", "nota": "   "})).status_code == 422
+    assert (await client.post(f"{base}/notas", json={"texto": "x" * 501})).status_code == 422
+    assert (await client.post(f"{base}/notas", json={"texto": " "})).status_code == 422
+    assert (await client.post(f"{base}/encerrar", json={"motivo": "outro", "nota": "teste do técnico"})).status_code == 204
+    [x] = (await client.get(f"/api/firewalls/{id}/alertas?situacao=encerrados")).json()
+    assert x["motivo"] == "outro" and [n["texto"] for n in x["notas"]] == ["teste do técnico"]
+
+
+async def test_acoes_404(client):
     id = await _novo(client)
-    assert (await client.post(f"/api/firewalls/{id}/alertas/{OUTRO}/visto")).status_code == 404
-    assert (await client.post(f"/api/firewalls/{id}/alertas/nao-e-id/visto")).status_code == 404
+    for metodo, rota, corpo in (("post", "reconhecer", None), ("put", "responsavel", {"assumir": True}),
+                                ("post", "notas", {"texto": "x"}), ("post", "encerrar", {"motivo": "resolvido"})):
+        for aid in (OUTRO, "nao-e-id"):
+            resp = await getattr(client, metodo)(f"/api/firewalls/{id}/alertas/{aid}/{rota}",
+                                                 **({"json": corpo} if corpo else {}))
+            assert resp.status_code == 404, (rota, aid)
+
+
+async def test_tempos_mediana_ate_reconhecer_e_encerrar(client, db):
+    from datetime import UTC, datetime, timedelta
+    id = await _novo(client)
+    agora = datetime.now(UTC)
+    base = {"fw_id": id, "evento": "seguranca", "tipo": "botnet", "chave": "botnet:", "detalhe": "x", "fim": None}
+    await db.alertas_fw.insert_many([
+        base | {"em": agora - timedelta(hours=5), "visto": True, "reconhecido_em": agora - timedelta(hours=5) + timedelta(minutes=10),
+                "encerrado_em": agora - timedelta(hours=3)},
+        base | {"em": agora - timedelta(hours=4), "visto": True, "reconhecido_em": agora - timedelta(hours=4) + timedelta(minutes=30),
+                "encerrado_em": agora - timedelta(hours=3)},
+        base | {"em": agora - timedelta(hours=2), "visto": False, "reconhecido_em": agora - timedelta(hours=2) + timedelta(minutes=20)},
+        base | {"em": agora - timedelta(hours=1), "visto": False},  # nem reconhecido
+        base | {"em": agora - timedelta(days=40), "visto": True, "reconhecido_em": agora - timedelta(days=39),
+                "encerrado_em": agora - timedelta(days=39)},  # fora dos 30 dias
+    ])
+    d = (await client.get(f"/api/firewalls/{id}/alertas/tempos")).json()
+    assert d == {"dias": 30, "alertas": 4, "reconhecidos": 3, "encerrados": 2, "abertos_sem_reconhecer": 1,
+                 "mediana_reconhecer_min": 20, "mediana_encerrar_min": 90}
 
 
 async def test_eventos_filtra_por_tipo_e_ip(client, db):

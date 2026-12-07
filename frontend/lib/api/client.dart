@@ -178,14 +178,34 @@ class EventoFw {
   final String? tipo, nome, internoIp, externoIp;
 }
 
+/// Alerta do firewall: aberto -> reconhecido -> encerrado (com motivo); pode ter responsável e notas.
 class AlertaFw {
   AlertaFw.fromJson(Map<String, dynamic> j)
       : id = j['id'],
         tipo = j['tipo'],
         inicio = j['inicio'],
-        detalhe = j['detalhe'] ?? '';
+        detalhe = j['detalhe'] ?? '',
+        reconhecidoPor = j['reconhecido_por'] as String?,
+        reconhecidoEm = j['reconhecido_em'] as String?,
+        responsavel = j['responsavel'] as String?,
+        encerradoPor = j['encerrado_por'] as String?,
+        encerradoEm = j['encerrado_em'] as String?,
+        motivo = j['motivo'] as String?,
+        fim = j['fim'] as String?,
+        notas = [
+          for (final n in j['notas'] as List? ?? const [])
+            (usuario: n['usuario'] as String, em: n['em'] as String, texto: n['texto'] as String),
+        ];
   final String id, tipo, inicio, detalhe;
+  final String? reconhecidoPor, reconhecidoEm, responsavel, encerradoPor, encerradoEm, motivo;
+
+  /// Fechado sozinho (ex.: o firewall voltou a mandar log), sem ninguém encerrar.
+  final String? fim;
+  final List<({String usuario, String em, String texto})> notas;
 }
+
+/// Tempos de tratamento dos alertas nos últimos 30 dias (medianas em minutos; null = sem dado).
+typedef TemposAlertas = ({int alertas, int abertosSemReconhecer, int? medianaReconhecerMin, int? medianaEncerrarMin});
 
 /// Túnel ativo do SonicWall (tabela de SAs): bytes e hora em que subiu, se o SNMP der.
 typedef TunelFw = ({String peer, String? nome, int? rx, int? tx, String? desde});
@@ -1436,10 +1456,32 @@ class ApiClient {
     return [for (final j in await _send('GET', '/firewalls/$fwId/eventos$s')) EventoFw.fromJson(j)];
   }
 
-  Future<List<AlertaFw>> alertasFw(String fwId) async =>
-      [for (final j in await _send('GET', '/firewalls/$fwId/alertas?abertos=1')) AlertaFw.fromJson(j)];
+  /// situacao: 'abertos' | 'encerrados'.
+  Future<List<AlertaFw>> alertasFw(String fwId, {String situacao = 'abertos'}) async =>
+      [for (final j in await _send('GET', '/firewalls/$fwId/alertas?situacao=$situacao')) AlertaFw.fromJson(j)];
 
-  Future<void> marcarVisto(String fwId, String alertaId) => _send('POST', '/firewalls/$fwId/alertas/$alertaId/visto');
+  Future<TemposAlertas> temposAlertas(String fwId) async {
+    final j = await _send('GET', '/firewalls/$fwId/alertas/tempos');
+    return (
+      alertas: (j['alertas'] as num).toInt(),
+      abertosSemReconhecer: (j['abertos_sem_reconhecer'] as num).toInt(),
+      medianaReconhecerMin: (j['mediana_reconhecer_min'] as num?)?.toInt(),
+      medianaEncerrarMin: (j['mediana_encerrar_min'] as num?)?.toInt(),
+    );
+  }
+
+  Future<void> reconhecerAlerta(String fwId, String alertaId) =>
+      _send('POST', '/firewalls/$fwId/alertas/$alertaId/reconhecer');
+
+  Future<void> assumirAlerta(String fwId, String alertaId, {required bool assumir}) =>
+      _send('PUT', '/firewalls/$fwId/alertas/$alertaId/responsavel', body: {'assumir': assumir});
+
+  Future<void> anotarAlerta(String fwId, String alertaId, String texto) =>
+      _send('POST', '/firewalls/$fwId/alertas/$alertaId/notas', body: {'texto': texto});
+
+  /// motivo: resolvido | falso_positivo | esperado | outro (outro exige nota).
+  Future<void> encerrarAlerta(String fwId, String alertaId, String motivo, {String? nota}) =>
+      _send('POST', '/firewalls/$fwId/alertas/$alertaId/encerrar', body: {'motivo': motivo, 'nota': nota});
 
   Future<PortasFw> portasFw(String fwId, {int horas = 24}) async =>
       PortasFw.fromJson(await _send('GET', '/firewalls/$fwId/portas?horas=$horas'));

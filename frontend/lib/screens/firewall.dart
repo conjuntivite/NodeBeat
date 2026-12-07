@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/alertas_fw.dart';
 import '../widgets/common.dart';
 import '../widgets/ficha.dart';
 import '../widgets/ataques_tv.dart' show rotuloVia, viasSonicwall;
@@ -193,16 +194,7 @@ class _FirewallTabState extends State<FirewallTab> {
         PortasEntradaCard(api: api, fwId: fw.id),
         SizedBox(height: t.space4),
         DuasColunas(children: [
-          TradeCard(
-            titulo: 'Alertas abertos',
-            recolhivel: true,
-            resumo: [Selo(_alertas.isEmpty ? 'nenhum' : '${_alertas.length}', _alertas.isEmpty ? t.positive : t.warning)],
-            child: _alertas.isEmpty
-                ? Text('Nenhum alerta aberto.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
-                : Column(children: [
-                    Paginado(itens: [for (final a in _alertas) _LinhaAlerta(a, aoVer: () => _acao(() => api.marcarVisto(fw.id, a.id)))]),
-                  ]),
-          ),
+          AlertasFwCard(api: api, fwId: fw.id, abertos: _alertas, aoMudar: _load),
           _Saude(saude: _saude, vpn: _vpn),
           _Conflitos(conflitos: _saude?.conflitosIp, aparelhos: _aparelhos),
           _Licencas(fw: fw),
@@ -277,29 +269,6 @@ class _Status extends StatelessWidget {
   }
 }
 
-class _LinhaAlerta extends StatelessWidget {
-  const _LinhaAlerta(this.a, {required this.aoVer});
-  final AlertaFw a;
-  final VoidCallback aoVer;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = tokensOf(context);
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: t.space2),
-      child: Row(children: [
-        Selo(rotuloAlertaFw[a.tipo] ?? a.tipo, t.negative),
-        SizedBox(width: t.space3),
-        Expanded(child: Text(a.detalhe, style: TradeType.bodyMd.copyWith(color: t.fgPrimary))),
-        Text('há ${relativo(a.inicio)}', style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
-        SizedBox(width: t.space3),
-        TextButton(onPressed: aoVer, child: const Text('Visto')),
-      ]),
-    );
-  }
-}
-
-/// IPs disputados por mais de um aparelho (tabela ARP do SonicWall pelo SNMP).
 class _Conflitos extends StatelessWidget {
   const _Conflitos({required this.conflitos, required this.aparelhos});
   final List<({String ip, List<String> macs, String vistoEm})>? conflitos;

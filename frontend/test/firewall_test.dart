@@ -65,11 +65,23 @@ Future<List<http.Request>> _show(WidgetTester t, {List<Map<String, dynamic>>? fw
     Object? body;
     if (p == '/api/firewalls') {
       body = req.method == 'POST' ? {'id': 'f1'} : (fws ?? [_fw()]);
-    } else if (p.endsWith('/visto')) {
+    } else if (p.endsWith('/encerrar')) {
       alertas = [];
       return http.Response('', 204);
+    } else if (p.endsWith('/reconhecer') || p.endsWith('/responsavel') || p.endsWith('/notas')) {
+      alertas = [
+        {..._alerta, 'reconhecido_por': 'ana', 'reconhecido_em': _ha(const Duration(minutes: 1)),
+         if (p.endsWith('/responsavel')) 'responsavel': 'ana'},
+      ];
+      return http.Response('', 204);
+    } else if (p.endsWith('/alertas/tempos')) {
+      body = {'dias': 30, 'alertas': 4, 'reconhecidos': 3, 'encerrados': 2, 'abertos_sem_reconhecer': 1,
+              'mediana_reconhecer_min': 20, 'mediana_encerrar_min': 90};
     } else if (p.endsWith('/alertas')) {
-      body = alertas;
+      body = req.url.queryParameters['situacao'] == 'encerrados'
+          ? [{..._alerta, 'id': 'a0', 'visto': true, 'encerrado_por': 'bia', 'encerrado_em': _ha(const Duration(hours: 2)),
+              'motivo': 'falso_positivo'}]
+          : alertas;
     } else if (p.endsWith('/saude')) {
       body = _saude;
     } else if (p.endsWith('/vpn')) {
@@ -134,10 +146,10 @@ void main() {
     expect(find.text('Exportar IPs bloqueados'), findsOneWidget);
     expect(find.text('TZ 370'), findsOneWidget); // ficha pelo SNMP
     expect(find.text('Inviolavel Chapeco'), findsOneWidget);
-    expect(find.text('Visto'), findsNothing);
-    await t.tap(find.byKey(const Key('recolher-Alertas abertos')));
+    expect(find.text('Vi'), findsNothing);
+    await t.tap(find.byKey(const Key('recolher-Alertas')));
     await t.pump();
-    expect(find.text('Visto'), findsOneWidget);
+    expect(find.text('Vi'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -155,13 +167,65 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('mostra alertas e marca visto', (t) async {
+  testWidgets('alerta: tempos, "Vi" reconhece e ninguém viu fica em destaque', (t) async {
     final reqs = await _show(t);
     expect(find.textContaining('contatou botnet em 203.0.113.9'), findsOneWidget);
-    await t.tap(find.text('Visto'));
+    expect(find.textContaining('mediana até reconhecer 20 min · até encerrar 1 h 30 min · 1 sem ninguém ver'), findsOneWidget);
+    expect(find.text('ninguém viu ainda'), findsOneWidget);
+    await _rolar(t, find.text('Vi'));
+    await t.tap(find.text('Vi'));
     await _settle(t);
-    expect(reqs.any((r) => r.method == 'POST' && r.url.path == '/api/firewalls/f1/alertas/a1/visto'), isTrue);
+    expect(reqs.any((r) => r.method == 'POST' && r.url.path == '/api/firewalls/f1/alertas/a1/reconhecer'), isTrue);
+    expect(find.textContaining('visto por ana'), findsOneWidget);
+    expect(find.text('Vi'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('alerta: assumir pelo menu', (t) async {
+    final reqs = await _show(t);
+    await _rolar(t, find.byTooltip('Ações do alerta'));
+    await t.tap(find.byTooltip('Ações do alerta'));
+    await _settle(t);
+    await t.tap(find.text('Assumir'));
+    await _settle(t);
+    final put = reqs.lastWhere((r) => r.method == 'PUT');
+    expect(put.url.path, '/api/firewalls/f1/alertas/a1/responsavel');
+    expect(jsonDecode(put.body), {'assumir': true});
+    expect(find.textContaining('com ana'), findsOneWidget); // sem usuário logado no teste: mostra o nome
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('alerta: encerrar com "Outro" exige nota', (t) async {
+    final reqs = await _show(t);
+    await _rolar(t, find.byTooltip('Ações do alerta'));
+    await t.tap(find.byTooltip('Ações do alerta'));
+    await _settle(t);
+    await t.tap(find.text('Encerrar…'));
+    await _settle(t);
+    await t.tap(find.text('Outro'));
+    await t.pump();
+    final botao = find.widgetWithText(FilledButton, 'Encerrar');
+    expect(t.widget<FilledButton>(botao).onPressed, isNull);
+    await t.enterText(find.widgetWithText(TextField, 'Nota (obrigatória)'), 'teste do técnico');
+    await t.pump();
+    await t.tap(botao);
+    await _settle(t);
+    final post = reqs.lastWhere((r) => r.method == 'POST');
+    expect(post.url.path, '/api/firewalls/f1/alertas/a1/encerrar');
+    expect(jsonDecode(post.body), {'motivo': 'outro', 'nota': 'teste do técnico'});
     expect(find.textContaining('contatou botnet em 203.0.113.9'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('alerta: aba Encerrados mostra quem encerrou e o motivo', (t) async {
+    await _show(t, tema: Brightness.dark);
+    await _rolar(t, find.text('Encerrados'));
+    await t.tap(find.text('Encerrados'));
+    await _settle(t);
+    expect(find.textContaining('encerrado por bia'), findsOneWidget);
+    expect(find.textContaining('Falso positivo'), findsOneWidget);
+    expect(find.byTooltip('Anotar'), findsOneWidget);
+    expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
 

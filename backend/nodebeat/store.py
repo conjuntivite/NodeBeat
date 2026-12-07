@@ -4,6 +4,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from datetime import UTC, datetime, timedelta
+from statistics import median
 
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -559,20 +560,86 @@ async def ultimos_alertas_fw(db, fw_id: str) -> dict[str, datetime]:
     return out
 
 
+def _iso(v):
+    return (v if v.tzinfo else v.replace(tzinfo=UTC)).isoformat() if isinstance(v, datetime) else v
+
+
 def _alerta_out(d: dict) -> dict:
-    out = _utc(d) | {"id": str(d["_id"])}
-    return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in out.items()}
+    out = {k: _iso(v) for k, v in (_utc(d) | {"id": str(d["_id"])}).items()}
+    out["notas"] = [{k: _iso(v) for k, v in n.items()} for n in d.get("notas", [])]
+    return out
 
 
-async def listar_alertas_fw(db, fw_id: str, abertos: bool) -> list[dict]:
-    f: dict = {"fw_id": fw_id} | ({"visto": False, "fim": None} if abertos else {})
+_ABERTO = {"visto": False, "fim": None}  # "visto" = encerrado por alguém; "fim" = fechado sozinho (firewall voltou)
+MOTIVOS_ALERTA = ("resolvido", "falso_positivo", "esperado", "outro")
+
+
+async def listar_alertas_fw(db, fw_id: str, situacao: str | None = None) -> list[dict]:
+    """situacao: None = todos; "abertos"; "encerrados" (por alguém ou sozinhos)."""
+    f: dict = {"fw_id": fw_id} | {"abertos": _ABERTO,
+                                  "encerrados": {"$or": [{"visto": True}, {"fim": {"$ne": None}}]}}.get(situacao, {})
     return [_alerta_out(d) async for d in db.alertas_fw.find(f).sort("em", -1).limit(200)]
 
 
-async def marcar_visto(db, fw_id: str, alerta_id: str) -> bool:
+async def _alerta(db, fw_id: str, alerta_id: str) -> dict | None:
     oid = _oid(alerta_id)
-    return bool(oid) and (await db.alertas_fw.update_one({"_id": oid, "fw_id": fw_id},
-                                                         {"$set": {"visto": True}})).matched_count > 0
+    return await db.alertas_fw.find_one({"_id": oid, "fw_id": fw_id}) if oid else None
+
+
+async def reconhecer_alerta(db, fw_id: str, alerta_id: str, usuario: str, agora: datetime) -> bool:
+    """Marca quem viu primeiro; reconhecer de novo não muda o 1º. False = alerta não existe."""
+    a = await _alerta(db, fw_id, alerta_id)
+    if not a:
+        return False
+    if not a.get("reconhecido_em"):
+        await db.alertas_fw.update_one({"_id": a["_id"]}, {"$set": {"reconhecido_por": usuario, "reconhecido_em": agora}})
+    return True
+
+
+async def assumir_alerta(db, fw_id: str, alerta_id: str, usuario: str, assumir: bool, agora: datetime) -> bool:
+    if not await reconhecer_alerta(db, fw_id, alerta_id, usuario, agora):  # assumir já é ter visto
+        return False
+    await db.alertas_fw.update_one({"_id": _oid(alerta_id)}, {"$set": {"responsavel": usuario if assumir else None}})
+    return True
+
+
+async def anotar_alerta(db, fw_id: str, alerta_id: str, usuario: str, texto: str, agora: datetime) -> bool:
+    oid = _oid(alerta_id)
+    return bool(oid) and (await db.alertas_fw.update_one(
+        {"_id": oid, "fw_id": fw_id},
+        {"$push": {"notas": {"usuario": usuario, "em": agora, "texto": texto}}})).matched_count > 0
+
+
+async def encerrar_alerta(db, fw_id: str, alerta_id: str, usuario: str, motivo: str, nota: str | None,
+                          agora: datetime) -> str:
+    """"ok" | "nao_existe" | "ja_encerrado". Encerrar também reconhece, se ninguém tinha reconhecido."""
+    if not await reconhecer_alerta(db, fw_id, alerta_id, usuario, agora):
+        return "nao_existe"
+    feito = await db.alertas_fw.update_one(
+        {"_id": _oid(alerta_id)} | _ABERTO,
+        {"$set": {"visto": True, "encerrado_por": usuario, "encerrado_em": agora, "motivo": motivo}})
+    if not feito.matched_count:
+        return "ja_encerrado"
+    if nota:
+        await anotar_alerta(db, fw_id, alerta_id, usuario, nota, agora)
+    return "ok"
+
+
+async def tempos_alertas(db, fw_id: str, agora: datetime, dias: int = 30) -> dict:
+    """Medianas (min) de abertura -> reconhecimento e abertura -> encerramento, nos alertas abertos nos últimos `dias`."""
+    rec, enc, sem, n = [], [], 0, 0
+    async for d in db.alertas_fw.find({"fw_id": fw_id, "em": {"$gte": agora - timedelta(days=dias)}}):
+        d = _utc(d)
+        n += 1
+        if d.get("reconhecido_em"):
+            rec.append((d["reconhecido_em"] - d["em"]).total_seconds() / 60)
+        elif not d.get("visto") and d.get("fim") is None:
+            sem += 1
+        if d.get("encerrado_em"):
+            enc.append((d["encerrado_em"] - d["em"]).total_seconds() / 60)
+    return {"dias": dias, "alertas": n, "reconhecidos": len(rec), "encerrados": len(enc), "abertos_sem_reconhecer": sem,
+            "mediana_reconhecer_min": round(median(rec)) if rec else None,
+            "mediana_encerrar_min": round(median(enc)) if enc else None}
 
 
 async def fechar_mudo(db, fw_id: str, quando: datetime) -> None:
@@ -581,7 +648,7 @@ async def fechar_mudo(db, fw_id: str, quando: datetime) -> None:
 
 
 async def contar_alertas_abertos(db, fw_id: str | None = None) -> int:
-    return await db.alertas_fw.count_documents({"visto": False, "fim": None} | ({"fw_id": fw_id} if fw_id else {}))
+    return await db.alertas_fw.count_documents(_ABERTO | ({"fw_id": fw_id} if fw_id else {}))
 
 
 async def garantir_indices_fw_amostras(db, dias: int = 30) -> None:

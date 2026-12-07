@@ -462,7 +462,41 @@ def create_app(db, r, settings) -> FastAPI:
 
     @app.get("/api/usuarios")
     async def listar_usuarios(_: dict = Depends(auth.admin_user)) -> list[dict]:
-        return await store.listar_users(db)
+        logins = await auditoria.ultimos_logins(db)
+        out = []
+        for u in await store.listar_users(db):
+            tokens = await r.smembers(f"sess_u:{u['usuario']}")
+            vivas = sum([await r.exists(f"sess:{t}") for t in tokens])  # o conjunto guarda tokens já expirados
+            out.append({**u, "ultimo_login": logins.get(u["usuario"]), "sessoes": vivas})
+        return out
+
+    @app.post("/api/usuarios/{u}/encerrar-sessoes", status_code=204)
+    async def encerrar_sessoes(u: str, me: dict = Depends(auth.admin_user)) -> Response:
+        u = u.strip().lower()
+        if not await store.get_user(db, u):
+            raise HTTPException(404, "Usuário não encontrado")
+        await auth.encerrar_sessoes(r, u, manter=me["token"] if u == me["usuario"] else None)
+        return Response(status_code=204)
+
+    @app.get("/api/auditoria", response_model=None)
+    async def ler_auditoria(horas: int = Query(168, ge=1, le=2160), usuario: str | None = Query(None, max_length=64),
+                            mk: str | None = Query(None, max_length=64), falhas: bool = False,
+                            formato: str | None = Query(None, pattern="^(csv|pdf)$"),
+                            _: dict = Depends(auth.admin_user)):
+        limite = 2000
+        linhas = await auditoria.listar(db, datetime.now(UTC) - timedelta(hours=horas), usuario=usuario, mk_id=mk,
+                                        so_falhas=falhas, limite=limite + 1)
+        truncado, linhas = len(linhas) > limite, linhas[:limite]
+        if formato:
+            def mk_e_texto(l):
+                d = l.get("detalhes") or []
+                return (", ".join(sorted({x["mk_nome"] for x in d if x.get("mk_nome")})),
+                        " | ".join(x["texto"] for x in d))
+            tab = [[_hora(l["em"]), l.get("usuario") or "", l.get("acao") or "", "ok" if l.get("ok") else "falhou",
+                    *mk_e_texto(l), l.get("ip") or ""] for l in linhas]
+            return await _arquivo(formato, "auditoria", "Auditoria do NodeBeat", _periodo(horas),
+                                  ["Quando", "Usuário", "Ação", "Resultado", "MK", "Detalhe", "IP"], tab)
+        return {"linhas": linhas, "truncado": truncado}
 
     @app.post("/api/usuarios", status_code=201)
     async def criar_usuario(body: UsuarioIn, _: dict = Depends(auth.admin_user)) -> dict:

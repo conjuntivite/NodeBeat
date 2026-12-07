@@ -149,3 +149,65 @@ def test_toda_rota_de_escrita_tem_rotulo(app):
               for m in getattr(rota, "methods", set()) & {"POST", "PUT", "PATCH", "DELETE"}
               if rota.path not in auditoria.IGNORADAS and (m, rota.path) not in auditoria.ROTULOS]
     assert faltam == []
+
+
+async def logado(app, usuario="ana"):
+    c = novo(app)
+    assert (await entrar(c, usuario)).status_code == 204
+    return c
+
+
+async def test_auditoria_so_admin(app, db, client):
+    await store.insert_user(db, "bia", auth.hash_password(SENHA))
+    bia = await logado(app, "bia")
+    assert (await bia.get("/api/auditoria")).status_code == 403
+    await entrar(client)
+    j = (await client.get("/api/auditoria")).json()
+    assert j["truncado"] is False and [l["acao"] for l in j["linhas"]][:2] == ["Login", "Login"]
+
+
+async def test_auditoria_filtra_por_horas_falhas_e_usuario(client, db):
+    await entrar(client, senha="errada-mas-longa-1")
+    await entrar(client)
+    await db.auditoria.insert_one({"em": datetime.now(UTC) - timedelta(hours=30), "usuario": "ana", "acao": "Velha",
+                                   "ok": True, "detalhes": []})
+    j = (await client.get("/api/auditoria?horas=24")).json()
+    assert [l["acao"] for l in j["linhas"]] == ["Login", "Login falhou"]
+    assert [l["acao"] for l in (await client.get("/api/auditoria?falhas=true")).json()["linhas"]] == ["Login falhou"]
+    assert "Velha" in [l["acao"] for l in (await client.get("/api/auditoria?horas=48&usuario=ana")).json()["linhas"]]
+    assert (await client.get("/api/auditoria?horas=0")).status_code == 422
+    assert (await client.get("/api/auditoria?horas=2161")).status_code == 422
+
+
+async def test_auditoria_csv_tem_colunas(client):
+    await entrar(client)
+    resp = await client.get("/api/auditoria?formato=csv")
+    assert resp.status_code == 200 and resp.headers["content-type"].startswith("text/csv")
+    texto = resp.content.decode("utf-8-sig")
+    assert texto.startswith("Quando;Usuário;Ação;Resultado;MK;Detalhe;IP")
+    assert ";ana;Login;ok;" in texto
+
+
+async def test_usuarios_traz_ultimo_login_e_sessoes(client):
+    await entrar(client)
+    ana = (await client.get("/api/usuarios")).json()[0]
+    assert ana["sessoes"] == 1 and ana["ultimo_login"]
+
+
+async def test_encerrar_sessoes_de_outro_derruba_o_login_dele(app, db, client):
+    await store.insert_user(db, "cadu", auth.hash_password(SENHA))
+    cadu = await logado(app, "cadu")
+    await entrar(client)
+    assert (await client.post("/api/usuarios/cadu/encerrar-sessoes")).status_code == 204
+    assert (await cadu.get("/api/auth/me")).status_code == 401
+    assert (await client.post("/api/usuarios/ninguem/encerrar-sessoes")).status_code == 404
+    acoes_ = [l["acao"] for l in await auditoria.listar(db, ontem(), usuario="ana")]
+    assert acoes_[0] == "Encerrar sessões"
+
+
+async def test_encerrar_as_proprias_mantem_a_atual(app, client):
+    outra = await logado(app)
+    await entrar(client)
+    assert (await client.post("/api/usuarios/ana/encerrar-sessoes")).status_code == 204
+    assert (await client.get("/api/auth/me")).status_code == 200
+    assert (await outra.get("/api/auth/me")).status_code == 401

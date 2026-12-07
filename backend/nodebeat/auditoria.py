@@ -19,6 +19,7 @@ ROTULOS: dict[tuple[str, str], str] = {
     ("POST", "/api/usuarios"): "Criar usuário",
     ("PUT", "/api/usuarios/{u}"): "Editar usuário",
     ("DELETE", "/api/usuarios/{u}"): "Remover usuário",
+    ("POST", "/api/usuarios/{u}/encerrar-sessoes"): "Encerrar sessões",
     ("POST", "/api/mks"): "Cadastrar MK",
     ("PUT", "/api/mks/{id}"): "Editar MK",
     ("DELETE", "/api/mks/{id}"): "Remover MK",

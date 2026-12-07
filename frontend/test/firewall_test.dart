@@ -45,7 +45,11 @@ final _saude = {
     for (var i = 0; i < 3; i++) {'em': _ha(Duration(minutes: 3 - i)), 'cpu': 30 + i, 'ram': 60, 'conexoes': 1000},
   ],
   'interfaces': [
-    {'nome': 'X1', 'up': true, 'serie': [{'em': _ha(const Duration(minutes: 1)), 'rx_bps': 8000000.0, 'tx_bps': 1000000.0}]},
+    {'nome': 'X1', 'up': true, 'serie': [
+      {'em': _ha(const Duration(minutes: 2)), 'rx_bps': 6000000.0, 'tx_bps': 500000.0},
+      {'em': _ha(const Duration(minutes: 1)), 'rx_bps': 8000000.0, 'tx_bps': 1000000.0},
+    ]},
+    {'nome': 'X2', 'up': false, 'serie': []},
   ],
   'tuneis': [{'peer': '198.51.100.7', 'nome': 'Filial', 'rx': 1517693, 'tx': 608486, 'desde': null}],
   'conflitos_ip': [
@@ -284,6 +288,19 @@ void main() {
   testWidgets('mudo em vermelho', (t) async {
     await _show(t, fws: [_fw(ultimo: const Duration(minutes: 45))]);
     expect(find.text('sem eventos há 45 min'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('interfaces no desenho de portas; a mais usada abre com o gráfico de banda', (t) async {
+    await _show(t);
+    await _rolar(t, find.byKey(const Key('porta-X1')));
+    expect(find.byKey(const Key('porta-X2')), findsOneWidget);
+    expect(find.text('Interface X1'), findsOneWidget);
+    expect(find.text('↓ Recebido'), findsOneWidget); // legenda do gráfico
+    await t.tap(find.byKey(const Key('porta-X2')));
+    await t.pump();
+    expect(find.text('Interface X2'), findsOneWidget);
+    expect(find.text('Sem leitura de banda nesta interface.'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

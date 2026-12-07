@@ -19,6 +19,9 @@ const rotuloCategoria = {
   // saúde do firewall (%)
   'cpu': 'CPU %',
   'ram': 'Memória %',
+  // banda de interface do firewall
+  'rx': '↓ Recebido',
+  'tx': '↑ Enviado',
   // evolução da segurança (MKs por dia)
   'invadida': 'Invadidas',
   'exposta': 'Expostas',
@@ -32,7 +35,8 @@ Color corCategoria(TradeTokens t, String cat) => switch (cat) {
       'vpn' || 'poe' => t.chart3,
       'alertas' => t.chart2,
       'clientes' || 'cpu' => t.chart1,
-      'ram' => t.chart3,
+      'ram' || 'tx' => t.chart3,
+      'rx' => t.chart1,
       'invadida' => t.negative,
       'exposta' => t.warning,
       _ => t.chart4,

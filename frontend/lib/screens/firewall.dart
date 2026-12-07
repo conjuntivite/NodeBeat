@@ -13,6 +13,7 @@ import '../widgets/graficos.dart';
 import '../widgets/grade.dart';
 import '../widgets/shell.dart' show Indicador;
 import '../widgets/paginador.dart';
+import '../widgets/painel_portas.dart';
 import '../widgets/exportar.dart';
 import '../widgets/portas_entrada.dart';
 import '../widgets/tipo_aparelho.dart';
@@ -309,14 +310,31 @@ class _Conflitos extends StatelessWidget {
   }
 }
 
-class _Saude extends StatelessWidget {
+class _Saude extends StatefulWidget {
   const _Saude({required this.saude, required this.vpn});
   final SaudeFw? saude;
   final List<UsuarioVpn> vpn;
 
   @override
+  State<_Saude> createState() => _SaudeState();
+}
+
+/// Banda atual (rx+tx) da interface; 0 sem leitura.
+num _bandaAtual(Map<String, dynamic> i) {
+  final s = i['serie'] as List;
+  return s.isEmpty ? 0 : (s.last['rx_bps'] as num? ?? 0) + (s.last['tx_bps'] as num? ?? 0);
+}
+
+class _SaudeState extends State<_Saude> {
+  String? _sel; // interface escolhida no desenho; sem escolha, a de mais banda agora
+
+  @override
   Widget build(BuildContext context) {
     final t = tokensOf(context);
+    final saude = widget.saude, vpn = widget.vpn;
+    final ifs = saude?.interfaces ?? const <Map<String, dynamic>>[];
+    final sel = ifs.where((i) => i['nome'] == _sel).firstOrNull ??
+        (ifs.isEmpty ? null : ifs.reduce((x, y) => _bandaAtual(y) > _bandaAtual(x) ? y : x));
     final a = saude?.atual;
     String pct(String k) => a?[k] == null ? '—' : '${a![k]}%';
     final linha = TradeType.bodyMd.copyWith(color: t.fgPrimary);
@@ -344,18 +362,32 @@ class _Saude extends StatelessWidget {
         if (pontos.length > 1) ...[SizedBox(height: t.space4), GraficoLinha(pontos: pontos, series: const ['cpu', 'ram'])],
         SizedBox(height: t.space4),
         Text('Interfaces', style: TradeType.label.copyWith(color: t.fgSecondary)),
-        for (final i in saude?.interfaces ?? const <Map<String, dynamic>>[])
-          Padding(
-            padding: EdgeInsets.only(top: t.space2),
-            child: Row(children: [
-              SizedBox(width: 120, child: Text('${i['nome']}', style: linha)),
-              Selo(i['up'] == true ? 'up' : 'down', i['up'] == true ? t.positive : t.fgSecondary),
-              SizedBox(width: t.space4),
-              if ((i['serie'] as List).isNotEmpty)
-                Text('↓ ${_mbps((i['serie'] as List).last['rx_bps'])} · ↑ ${_mbps((i['serie'] as List).last['tx_bps'])}',
-                    style: fraco),
-            ]),
+        if (ifs.isNotEmpty) ...[
+          SizedBox(height: t.space2),
+          PainelPortas(
+            emLinha: true,
+            portas: [for (final i in ifs) PortaVista(nome: '${i['nome']}', estado: i['up'] == true ? 'up' : 'down')],
+            aoTocar: (p) => setState(() => _sel = p.nome),
           ),
+        ],
+        for (final i in ifs)
+          InkWell(
+            onTap: () => setState(() => _sel = '${i['nome']}'),
+            child: Container(
+              color: identical(i, sel) ? t.brandTint : null,
+              padding: EdgeInsets.symmetric(vertical: t.space1, horizontal: t.space2),
+              margin: EdgeInsets.only(top: t.space1),
+              child: Row(children: [
+                SizedBox(width: 120, child: Text('${i['nome']}', style: linha)),
+                Selo(i['up'] == true ? 'up' : 'down', i['up'] == true ? t.positive : t.fgSecondary),
+                SizedBox(width: t.space4),
+                if ((i['serie'] as List).isNotEmpty)
+                  Text('↓ ${_mbps((i['serie'] as List).last['rx_bps'])} · ↑ ${_mbps((i['serie'] as List).last['tx_bps'])}',
+                      style: fraco.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+              ]),
+            ),
+          ),
+        if (sel != null) ...[SizedBox(height: t.space4), _banda(t, sel)],
         SizedBox(height: t.space4),
         Text('Túneis VPN ativos (${saude?.tuneis.length ?? 0})', style: TradeType.label.copyWith(color: t.fgSecondary)),
         Paginado(itens: [
@@ -379,6 +411,32 @@ class _Saude extends StatelessWidget {
                     .join(' · '),
                 style: linha),
           ),
+      ]),
+    );
+  }
+}
+
+extension on _SaudeState {
+  /// Detalhe da interface com o gráfico de ↓/↑ (Mbps; kbps quando o pico é baixo).
+  Widget _banda(TradeTokens t, Map<String, dynamic> i) {
+    final serie = [for (final p in i['serie'] as List) if (DateTime.tryParse('${p['em']}') != null) p];
+    final pico = serie.fold<num>(0, (m, p) => [m, p['rx_bps'] as num? ?? 0, p['tx_bps'] as num? ?? 0].reduce((a, b) => a > b ? a : b));
+    final kbps = pico < 10e6, div = kbps ? 1e3 : 1e6;
+    final pontos = [
+      for (final p in serie)
+        PontoSerie(DateTime.parse('${p['em']}').toLocal(),
+            {'rx': ((p['rx_bps'] as num? ?? 0) / div).round(), 'tx': ((p['tx_bps'] as num? ?? 0) / div).round()}),
+    ];
+    return Container(
+      key: const Key('detalhe-interface'),
+      padding: EdgeInsets.all(t.space4),
+      decoration: BoxDecoration(color: t.bgSubtle, borderRadius: BorderRadius.circular(t.radiusMd)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Interface ${i['nome']}', style: TradeType.heading4.copyWith(color: t.fgPrimary)),
+        SizedBox(height: t.space1),
+        Text(pontos.length > 1 ? 'Banda em ${kbps ? 'kbps' : 'Mbps'}' : 'Sem leitura de banda nesta interface.',
+            style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
+        if (pontos.length > 1) ...[SizedBox(height: t.space2), GraficoLinha(pontos: pontos, series: const ['rx', 'tx'])],
       ]),
     );
   }

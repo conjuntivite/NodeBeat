@@ -127,7 +127,7 @@ Sem sessão de admin, nada disso aparece.
 - A posição é **determinística pelo nome**, para cada cliente ficar sempre no mesmo lugar entre recargas.
 - Cartões: com 29+ locais, todos os cartões completos amontoariam a tela. Fica assim:
   - **Sempre visível:** uma etiqueta curta (nome + contador).
-  - **Cartão completo:** aparece quando o local é atacado (por 4 s) e ao passar o mouse.
+  - **Último ataque:** quando um ataque chega, o local só pisca a base e soma na etiqueta. Os detalhes (local, tentativas, país com bandeira, serviço) aparecem num painel fixo no canto inferior direito da tela, que mostra o último ataque e some após 4 s sem novos. Decisão do dono em 07/12: o cartão sobre o prédio atrapalhava a visão.
 
 ### Pulsos e desempenho
 

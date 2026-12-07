@@ -8,7 +8,7 @@ import { indexar, mapearAtaque, origemDoPulso } from './mapear.js';
 import { iniciarFeed } from './feed.js';
 
 const cena = criarCena(document.getElementById('cena'), document.getElementById('rotulos'));
-let locais = new Map(); // nome -> { grupo, base, frente, curva, etiqueta, cartao }
+let locais = new Map(); // nome -> { grupo, base, frente, curva, etiqueta }
 let indice = indexar([]);
 const fila = new FilaPulsos(40);
 const estado = new Map(); // nome -> { n, ultimo } (sobrevive à remontagem da cidade)
@@ -28,12 +28,7 @@ export async function remontar() {
   descartarPulsos();
   locais = montarCidade(cena, layout);
   indice = indexar(dados);
-  for (const [nome, l] of locais) {
-    const rot = cena.etiquetas.find((e) => e.el === l.etiqueta);
-    const c = new CSS2DObject(l.cartao);
-    c.position.copy(rot.pos);
-    c.center.set(0.5, 0);
-    cena.cidade.add(c);
+  for (const nome of locais.keys()) {
     atualizarLocal(nome);
   }
   cena.enquadrar(layout);
@@ -118,24 +113,31 @@ function animarPulsos(agora) {
   }
 }
 
-// ---------- chegada: base pisca, etiqueta soma, cartão aparece por 4 s ----------
-const apagar = new Map();
+// ---------- chegada: base pisca, etiqueta soma, painel fixo mostra o último ataque ----------
 const apagados = new Set(); // resets do brilho da base (só limpos ao remontar)
 function atualizarLocal(nome) {
-  const l = locais.get(nome), e = estado.get(nome);
-  if (!l || !e) return;
-  l.etiqueta.querySelector('[data-n]').textContent = e.n.toLocaleString('pt-BR');
-  const c = l.cartao;
-  c.replaceChildren();
-  const t = document.createElement('div'); t.className = 't';
-  t.append(document.createElement('i'), Object.assign(document.createElement('span'), { textContent: nome }));
-  const linha = (rot, val) => {
-    const d = document.createElement('div'); d.className = 'l';
-    d.append(Object.assign(document.createElement('span'), { textContent: rot }), Object.assign(document.createElement('span'), { className: 'num', textContent: val }));
-    return d;
-  };
-  c.append(t, linha('Tentativas', e.n.toLocaleString('pt-BR')));
-  if (e.ultimo) c.append(linha('Origem', e.ultimo.pais_nome || e.ultimo.pais || '—'), linha('Via', String(e.ultimo.via ?? '').toUpperCase()));
+  const e = estado.get(nome);
+  if (e) locais.get(nome)?.etiqueta.querySelector('[data-n]').replaceChildren(fmt(e.n));
+}
+
+let ocultarUltimo = 0;
+function mostrarUltimo(nome, e) {
+  const a = e.ultimo, cc = /^[A-Za-z]{2}$/.test(a.pais ?? '') ? a.pais.toLowerCase() : null;
+  el('uLocal').textContent = nome;
+  el('uN').textContent = fmt(e.n);
+  el('uVia').textContent = String(a.via ?? '').toUpperCase();
+  const pais = el('uPais');
+  pais.replaceChildren();
+  if (cc) {
+    const img = document.createElement('img');
+    img.alt = ''; img.src = `../assets/assets/bandeiras/${cc}.png`;
+    img.addEventListener('error', () => img.remove());
+    pais.append(img);
+  }
+  pais.append(Object.assign(document.createElement('span'), { className: 'num', textContent: a.pais || '??' }));
+  el('ultimo').classList.add('visivel');
+  clearTimeout(ocultarUltimo);
+  ocultarUltimo = setTimeout(() => el('ultimo').classList.remove('visivel'), 4000);
 }
 
 function chegou(p) {
@@ -147,9 +149,7 @@ function chegou(p) {
   atualizarLocal(p.nome);
   l.base.borda.emissiveIntensity = 5;
   l.base.halo.material.opacity = 0.35;
-  l.cartao.hidden = false; l.cartao.classList.add('atacado');
-  clearTimeout(apagar.get(p.nome));
-  apagar.set(p.nome, setTimeout(() => { l.cartao.hidden = true; l.cartao.classList.remove('atacado'); }, 4000));
+  mostrarUltimo(p.nome, e);
   const t = setTimeout(() => { apagados.delete(t); l.base.borda.emissiveIntensity = 1; l.base.halo.material.opacity = 0.08; }, 900);
   apagados.add(t);
 }

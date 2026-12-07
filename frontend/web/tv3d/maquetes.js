@@ -404,16 +404,13 @@ export function montarCidade(cena, layout) {
     rot.center.set(0.5, 1);
     cidade.add(rot);
     cena.etiquetas.push({ el: etiqueta, pos: rot.position });
-    const cartao = document.createElement('div');
-    cartao.className = 'cartao';
-    cartao.hidden = true;
 
     const pts = rota(layout.praca, l.frente, k).map((p) => new THREE.Vector3(p.x, 0.42, p.z));
     pts.push(new THREE.Vector3(l.frente.x, 0.42, l.frente.z + (B - Q) / 2)); // até a borda da quadra do local
     const curva = curvaRuas(pts);
     cidade.add(new THREE.Mesh(new THREE.TubeGeometry(curva, 400, 0.08, 8, false), M.cabo));
 
-    mapa.set(l.nome, { grupo: obra.g, base: { borda: base.borda, halo: base.halo }, frente: l.frente, curva, etiqueta, cartao });
+    mapa.set(l.nome, { grupo: obra.g, base: { borda: base.borda, halo: base.halo }, frente: l.frente, curva, etiqueta });
   });
   return mapa;
 }

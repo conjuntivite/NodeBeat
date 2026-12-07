@@ -8,7 +8,7 @@ async function buscar(url) {
   return r.json();
 }
 
-export function iniciarFeed({ aoAtaque, aoTops }) {
+export function iniciarFeed({ aoAtaque, aoTops, intervalos = { ataques: 5000, tops: 60000 } }) { // intervalos: só os testes mudam
   let parado = false;
   const cursores = { mks: '', sonicwall: '' };
   const timers = new Set();
@@ -30,13 +30,13 @@ export function iniciarFeed({ aoAtaque, aoTops }) {
       catch (e) { if (e.status === 400) cursores[fonte] = ''; throw e; } // cursor inválido: a próxima chamada fixa outro
       if (typeof d.cursor === 'string' && d.cursor) cursores[fonte] = d.cursor;
       for (const a of d.ataques ?? []) aoAtaque(a, fonte);
-    }, 5000);
+    }, intervalos.ataques);
   }
   ciclo(async () => {
     const [a, b] = await Promise.allSettled([buscar(TOPS.mks), buscar(TOPS.sonicwall)]);
     if (a.status === 'fulfilled') ultimos.mks = a.value;
     if (b.status === 'fulfilled') ultimos.sw = b.value;
     if (ultimos.mks || ultimos.sw) aoTops(ultimos.mks, ultimos.sw);
-  }, 60000);
+  }, intervalos.tops);
   return { parar() { parado = true; timers.forEach(clearTimeout); timers.clear(); } };
 }

@@ -29,12 +29,15 @@ test('falha do SonicWall nos tops ainda entrega os das MKs', async () => {
   assert.equal(recebido.sw, null);
 });
 
-test('não inicia segunda chamada enquanto uma está em voo', async () => {
-  let ativas = 0, maximo = 0;
-  globalThis.fetch = async () => { ativas++; maximo = Math.max(maximo, ativas); await espera(20); ativas--; return resp({ cursor: 'c', ataques: [], total: 0 }); };
-  const f = iniciarFeed({ aoAtaque() {}, aoTops() {} });
-  await espera(100);
+test('a mesma fonte não inicia segunda chamada enquanto uma está em voo', async () => {
+  const chamadas = [];
+  globalThis.fetch = (u) => {
+    chamadas.push(u);
+    return u.startsWith('/api/tv/ataques') ? new Promise(() => {}) : Promise.resolve(resp({ cursor: 'c', ataques: [], total: 0 }));
+  };
+  const f = iniciarFeed({ aoAtaque() {}, aoTops() {}, intervalos: { ataques: 5, tops: 5 } });
+  await espera(100); // ~20 ciclos
   f.parar();
-  // 3 ciclos independentes (mks, sonicwall, tops com 2 chamadas) = no máximo 4 simultâneas; nunca mais por fonte
-  assert.ok(maximo <= 4, `máximo simultâneo ${maximo}`);
+  assert.equal(chamadas.filter((u) => u.startsWith('/api/tv/ataques')).length, 1);
+  assert.ok(chamadas.filter((u) => u.endsWith('/tops')).length > 1); // as outras fontes seguem
 });

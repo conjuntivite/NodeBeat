@@ -51,11 +51,15 @@ class StatusData {
         sedeOk = j['sede_ok'],
         dadosOk = j['dados_ok'] == true,
         alertasFw = j['alertas_fw'] ?? 0,
+        atendimentos = j['atendimentos'] ?? 0,
         mks = [for (final m in j['mks']) MkRow.fromJson(m)];
   final int noAr, comAlerta, fora, filaPendente;
 
   /// Alertas de segurança do firewall abertos (não vistos).
   final int alertasFw;
+
+  /// Cards abertos no quadro de atendimentos (Novo + Em atendimento).
+  final int atendimentos;
   final bool sedeOk;
 
   /// false = worker parado (dados velhos).
@@ -176,6 +180,33 @@ class EventoFw {
         texto = j['texto'] ?? '';
   final String quando, texto;
   final String? tipo, nome, internoIp, externoIp;
+}
+
+/// Card do quadro de atendimentos (GET /atendimentos). coluna: novo | atendimento | finalizado.
+class Atendimento {
+  Atendimento.fromJson(Map<String, dynamic> j)
+      : origem = j['origem'],
+        id = j['id'],
+        numero = j['numero'] as String?,
+        titulo = j['titulo'],
+        tipo = j['tipo'],
+        detalhe = j['detalhe'] ?? '',
+        prioridade = j['prioridade'],
+        coluna = j['coluna'],
+        abertoEm = j['aberto_em'] as String?,
+        atendente = j['atendente'] as String?,
+        fechamento = j['fechamento'] as String?,
+        finalizadoPor = j['finalizado_por'] as String?,
+        duracaoS = (j['duracao_s'] as num?)?.toInt(),
+        notas = [
+          for (final n in j['notas'] ?? const [])
+            (usuario: '${n['usuario']}', em: '${n['em']}', texto: '${n['texto']}')
+        ],
+        link = j['link'];
+  final String origem, id, titulo, tipo, detalhe, prioridade, coluna, link;
+  final String? numero, abertoEm, atendente, fechamento, finalizadoPor;
+  final int? duracaoS;
+  final List<({String usuario, String em, String texto})> notas;
 }
 
 /// Alerta do firewall: aberto -> reconhecido -> encerrado (com motivo); pode ter responsável e notas.
@@ -1551,6 +1582,19 @@ class ApiClient {
   /// motivo: resolvido | falso_positivo | esperado | outro (outro exige nota).
   Future<void> encerrarAlerta(String fwId, String alertaId, String motivo, {String? nota}) =>
       _send('POST', '/firewalls/$fwId/alertas/$alertaId/encerrar', body: {'motivo': motivo, 'nota': nota});
+
+  Future<List<Atendimento>> atendimentos() async =>
+      [for (final j in await _send('GET', '/atendimentos')) Atendimento.fromJson(j)];
+
+  Future<int> atendimentosAbertos() async => ((await _send('GET', '/atendimentos/abertos'))['total'] as num).toInt();
+
+  /// coluna: novo | atendimento | finalizado (finalizado exige motivo e nota).
+  Future<void> moverAtendimento(String origem, String id, String coluna, {String? motivo, String? nota}) =>
+      _send('POST', '/atendimentos/$origem/$id/mover',
+          body: {'coluna': coluna, 'motivo': ?motivo, 'nota': ?nota}, erros: {409: 'Este atendimento já foi finalizado'});
+
+  Future<void> anotarAtendimento(String origem, String id, String texto) =>
+      _send('POST', '/atendimentos/$origem/$id/notas', body: {'texto': texto});
 
   Future<PortasFw> portasFw(String fwId, {int horas = 24}) async =>
       PortasFw.fromJson(await _send('GET', '/firewalls/$fwId/portas?horas=$horas'));

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import 'api/client.dart';
+import 'screens/atendimentos.dart';
 import 'screens/ataques.dart';
 import 'screens/login.dart';
 import 'screens/dashboard.dart';
@@ -46,6 +47,7 @@ class NodeBeatApp extends StatelessWidget {
     final seg = Uri.parse(s.name ?? '').pathSegments;
     final page = switch (seg) {
       ['painel'] => DashboardScreen(api: api),
+      ['atendimentos'] => AtendimentosScreen(api: api),
       ['tv'] => MapaAtaquesTvScreen(api: api),
       ['tv', 'sonicwall'] => MapaAtaquesTvScreen(api: api, titulo: 'Ataques à Sede · SonicWall', fonte: '/tv/sonicwall'),
       ['faixas'] => DashboardScreen(api: api), // tela antiga: as faixas agora ficam dentro de cada MK

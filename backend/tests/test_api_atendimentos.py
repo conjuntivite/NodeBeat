@@ -144,3 +144,9 @@ async def test_notas_em_card_mk_e_firewall(client, db):
     notas = {c["origem"]: [n["texto"] for n in c["notas"]] for c in await _lista(client)}
     assert notas == {"mk": ["liguei no síndico"], "firewall": ["vendo"]}
     assert (await client.post("/api/atendimentos/mk/aaaaaaaaaaaaaaaaaaaaaaaa/notas", json={"texto": "x"})).status_code == 404
+
+
+async def test_status_traz_o_total_de_atendimentos_abertos(client, db):
+    await _mk_card(db)
+    await _fw_alerta(db)
+    assert (await client.get("/api/status")).json()["atendimentos"] == 2

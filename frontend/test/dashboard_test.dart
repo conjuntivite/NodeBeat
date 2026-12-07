@@ -63,6 +63,8 @@ Future<void> _show(WidgetTester t, Map<String, dynamic> body, {int status = 200,
             ? const Text('PREPARAR')
             : s.name == '/eventos'
             ? const Text('EVENTOS')
+            : s.name == '/atendimentos'
+            ? const Text('ATENDIMENTOS')
             : s.name!.startsWith('/mk/')
                 ? Text('DETALHE ${s.name}')
                 : DashboardScreen(api: api, sound: sound, abrir: abrir)),
@@ -183,6 +185,15 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(find.text('EVENTOS'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('ícone "Atendimentos" abre o quadro', (t) async {
+    await _show(t, _status());
+    await t.tap(find.byTooltip('Atendimentos'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('ATENDIMENTOS'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

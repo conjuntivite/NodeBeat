@@ -15,6 +15,7 @@ const itensNav = <ItemNav>[
   (chave: 'mk', rotulo: 'MK', icone: Icons.router_outlined),
   (chave: 'switch', rotulo: 'Switch', icone: Icons.lan_outlined),
   (chave: 'firewall', rotulo: 'Firewall', icone: Icons.shield_outlined),
+  (chave: 'atendimentos', rotulo: 'Atendimentos', icone: Icons.view_kanban_outlined),
   (chave: 'eventos', rotulo: 'Eventos', icone: Icons.insights_outlined),
   (chave: 'ataques', rotulo: 'Ataques', icone: Icons.public),
   (chave: 'seguranca', rotulo: 'Segurança', icone: Icons.security_outlined),
@@ -27,7 +28,7 @@ const itensNav = <ItemNav>[
 const _soAdmin = {'usuarios', 'auditoria'};
 
 const _abas = {'mk': 0, 'switch': 1, 'firewall': 2};
-const _rotas = {'eventos': '/eventos', 'ataques': '/ataques', 'seguranca': '/seguranca', 'cobertura': '/cobertura', 'relatorio': '/relatorio', 'preparar': '/preparar-mk', 'usuarios': '/usuarios', 'auditoria': '/auditoria'};
+const _rotas = {'atendimentos': '/atendimentos', 'eventos': '/eventos', 'ataques': '/ataques', 'seguranca': '/seguranca', 'cobertura': '/cobertura', 'relatorio': '/relatorio', 'preparar': '/preparar-mk', 'usuarios': '/usuarios', 'auditoria': '/auditoria'};
 
 /// Navega pela barra lateral. O painel fica sempre na base da pilha (ele toca o som);
 /// aberto por link direto, sem painel por baixo, a tela pedida substitui a atual.

@@ -304,12 +304,14 @@ class _DashboardScreenState extends State<DashboardScreen>
           'mk': d == null ? 0 : d.fora + d.comAlerta,
           'switch': _switches.where(equipamentoComProblema).length,
           'firewall': d?.alertasFw ?? 0,
+          'atendimentos': d?.atendimentos ?? 0,
         },
         aoNavegar: (c) => switch (c) {
           'mk' => _tabs.index = 0,
           'switch' => _tabs.index = 1,
           'firewall' => _tabs.index = 2,
           'eventos' => Navigator.of(context).pushNamed('/eventos'),
+          'atendimentos' => Navigator.of(context).pushNamed('/atendimentos'),
           _ => Navigator.of(context).pushNamed('/preparar-mk'),
         },
         topo: [

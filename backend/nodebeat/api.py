@@ -666,7 +666,8 @@ def create_app(db, r, settings) -> FastAPI:
         return {"resumo": resumo, "fila_pendente": await webhook.pending_count(r),
                 "sede_ok": not (eng and json.loads(eng).get("frozen")),
                 "dados_ok": bool(await r.exists("worker:vivo")), "mks": [x[0] for x in linhas],
-                "alertas_fw": await store.contar_alertas_abertos(db)}
+                "alertas_fw": await store.contar_alertas_abertos(db),
+                "atendimentos": await atendimentos.contar_abertos(db)}
 
     extras = [ipaddress.ip_network(n) for n in settings.redes_tunel_extra]
 

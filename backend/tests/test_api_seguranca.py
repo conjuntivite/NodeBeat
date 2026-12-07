@@ -559,3 +559,43 @@ async def test_desfazer_correcao_tira_dos_limpos(client, db, sessao):
     sessao["mk"].menus.setdefault("/system/scheduler/print", [])
     await client.delete(f"/api/mks/{id}/correcoes/agendamento:x")
     assert "agendamento:x" not in await store.limpos(db, id)
+
+
+def falha_ext(mk_id, ip, horas=1, via="ssh"):
+    return {"mk_id": mk_id, "recebido_em": datetime.now(UTC) - timedelta(hours=horas), "severidade": "crit",
+            "topicos": ["system", "error", "critical"], "tipo": "login_falha", "campos": {},
+            "mensagem": f"login failure for user root from {ip} via {via}"}
+
+
+async def test_atacantes_da_frota_junta_mks_e_soma_sede(client, db):
+    a, b = await criar(client, nome="MK A"), await criar(client, nome="MK B", ip_tunel="10.8.0.9")
+    await db.eventos.insert_many([falha_ext(a, "203.0.113.5"), falha_ext(b, "203.0.113.5", 2),
+                                  falha_ext(a, "203.0.113.6", 30),  # fora das 24 h
+                                  falha_ext("eq:x", "203.0.113.5")])  # equipamento, não MK
+    agora = datetime.now(UTC)
+    await db.ataques_sonicwall.insert_many([
+        {"ip": "203.0.113.5", "tipo": "geoip", "n": 3, "quando": agora - timedelta(hours=1)},
+        {"ip": "203.0.113.5", "tipo": "geoip", "n": 2, "quando": agora - timedelta(hours=40)}])
+    d = (await client.get("/api/seguranca/atacantes")).json()
+    assert d["horas"] == 24 and d["truncado"] is False
+    [x] = d["linhas"]
+    assert x["ip"] == "203.0.113.5" and x["tentativas"] == 2 and x["sede"] == 3
+    assert [m["nome"] for m in x["mks"]] == ["MK A", "MK B"]
+    d = (await client.get("/api/seguranca/atacantes?horas=168")).json()
+    assert {x["ip"]: x["sede"] for x in d["linhas"]} == {"203.0.113.5": 5, "203.0.113.6": 0}
+
+
+async def test_atacantes_horas_invalidas_422(client):
+    assert (await client.get("/api/seguranca/atacantes?horas=48")).status_code == 422
+    assert (await client.get("/api/seguranca/atacantes.csv?horas=720")).status_code == 422
+
+
+async def test_atacantes_leitura_para_todo_logado_e_csv(bia, client, db):
+    a = await criar(client, nome="MK A")
+    await db.eventos.insert_many([falha_ext(a, "203.0.113.5"), login_ok(a, "203.0.113.5", dias=0)])
+    assert (await bia.get("/api/seguranca/atacantes")).status_code == 200
+    resp = await client.get("/api/seguranca/atacantes.csv")
+    assert resp.status_code == 200 and resp.headers["content-type"].startswith("text/csv")
+    texto = resp.content.decode("utf-8-sig")
+    assert "IP;País;Provedor;MKs;Tentativas;Entrou;Usuários;Serviços;Sede;Último" in texto
+    assert "203.0.113.5;" in texto and ";MK A;1;sim;admin;ssh, winbox;0;" in texto

@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, aparelhos_switch, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, aparelhos_switch, atacantes_frota, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -1150,6 +1150,45 @@ def create_app(db, r, settings) -> FastAPI:
         linhas += [store._utc(d) async for d in db.seg_hist.find({"em": {"$gte": desde}})]
         linhas.sort(key=lambda d: d["em"])
         return {"dias": seg_evolucao.por_dia(linhas, ids, hoje, dias)}
+
+    _atacantes_cache: dict = {}  # horas -> (instante, resposta)
+
+    async def _atacantes(horas: int) -> dict:
+        if horas not in (24, 168):
+            raise HTTPException(422, "Período deve ser 24 ou 168 horas")
+        if (c := _atacantes_cache.get(horas)) and time.monotonic() - c[0] < PAINEL_TTL:
+            return c[1]
+        desde = datetime.now(UTC) - timedelta(hours=horas)
+        nomes = {m["id"]: m["nome"] for m in await store.list_mks(db)}
+        evs = [store._utc(d) async for d in db.eventos.find(
+            {"recebido_em": {"$gte": desde}, "mk_id": {"$in": list(nomes)}, "tipo": {"$in": ["login_falha", "erro", "login"]}},
+            {"mk_id": 1, "tipo": 1, "campos": 1, "mensagem": 1, "recebido_em": 1, "severidade": 1}).sort("recebido_em", 1)]
+        linhas, truncado = await asyncio.to_thread(  # 7 dias = ~150 mil eventos: fora do event loop
+            atacantes_frota.agrupar, evs, nomes, painel.Ctx(settings.sede_redes, settings.ips_publicos_sede))
+        sede = {d["_id"]: d["n"] async for d in db.ataques_sonicwall.aggregate([
+            {"$match": {"quando": {"$gte": desde}, "ip": {"$in": [x["ip"] for x in linhas]}}},
+            {"$group": {"_id": "$ip", "n": {"$sum": "$n"}}}])}
+        for x in linhas:
+            x["sede"] = sede.get(x["ip"], 0)
+        res = {"linhas": linhas, "truncado": truncado, "horas": horas}
+        _atacantes_cache[horas] = (time.monotonic(), res)
+        return res
+
+    @mks.get("/seguranca/atacantes")
+    async def seguranca_atacantes(horas: int = 24) -> dict:
+        """IPs da internet que tentaram entrar nas MKs, um por linha, juntando todas as MKs."""
+        return await _atacantes(horas)
+
+    @mks.get("/seguranca/atacantes.{formato}")
+    async def exportar_atacantes(formato: Literal["csv", "pdf"], horas: int = 24) -> Response:
+        d = await _atacantes(horas)
+        linhas = [[x["ip"], x["pais_nome"], x["provedor"], ", ".join(m["nome"] for m in x["mks"]), x["tentativas"],
+                   "sim" if x["entrou"] else "não", ", ".join(x["usuarios"]), ", ".join(x["vias"]), x["sede"],
+                   _hora(datetime.fromisoformat(x["ultimo"]))] for x in d["linhas"]]
+        return await _arquivo(
+            formato, f"atacantes-frota-{datetime.now(SP):%Y-%m-%d}", "Atacantes da frota",
+            f"{_periodo(horas)} · {len(linhas)} IPs · gerado em {_hora(datetime.now(UTC))}",
+            ["IP", "País", "Provedor", "MKs", "Tentativas", "Entrou", "Usuários", "Serviços", "Sede", "Último"], linhas)
 
     @mks.get("/mks/{id}/seguranca/linha-do-tempo")
     async def seguranca_linha_do_tempo(id: str) -> list[dict]:

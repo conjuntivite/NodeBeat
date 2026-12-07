@@ -22,3 +22,13 @@ test('espalhar divide a janela', () => {
   assert.deepEqual(espalhar(4), [0, 1250, 2500, 3750]);
   assert.deepEqual(espalhar(0), []);
 });
+
+test('ativos é cópia e limpar devolve os removidos', () => {
+  const f = new FilaPulsos();
+  const a = {}, b = {};
+  f.entrar(a); f.entrar(b);
+  f.ativos.length = 0;
+  assert.equal(f.ativos.length, 2);
+  assert.deepEqual(f.limpar(), [a, b]);
+  assert.deepEqual(f.ativos, []);
+});

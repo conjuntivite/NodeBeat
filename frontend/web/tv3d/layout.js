@@ -4,13 +4,27 @@ export const B = 8, Q = 6;
 const porNome = (a, b) => (a.nome < b.nome ? -1 : a.nome > b.nome ? 1 : 0);
 const cel = (i, j) => `${i},${j}`;
 
-// Células de xadrez (i+j par) em ordem de "casca" ~3:2, independente do tamanho final da grade.
-function sequenciaLivre(n) {
-  const cs = [];
-  for (let j = 1; j <= 4 * n + 4; j++) for (let i = -(3 * n + 6); i <= 3 * n + 6; i++) if ((i + j) % 2 === 0) cs.push([i, j]);
+// FNV-1a do nome normalizado: posição inicial estável, não depende dos outros locais.
+function hash(nome) {
+  let h = 0x811c9dc5;
+  for (const c of nome.trim().toLowerCase()) h = Math.imul(h ^ c.codePointAt(0), 0x01000193) >>> 0;
+  return h;
+}
+
+// Tamanho do domínio sorteável: degraus de 25% para pequenas mudanças não remapearem tudo (ocupação ~40%).
+function tamanhoDominio(quadras) {
+  let m = 8;
+  while (m < 2 * quadras) m = Math.ceil(m * 1.25);
+  return m;
+}
+
+// Quadras livres (linhas >= 1) em ordem de "casca" ~3:2; o prefixo não depende do tamanho pedido.
+function sequenciaLivre(m) {
+  const lado = Math.ceil(Math.sqrt(3 * m)) + 2, cs = [];
+  for (let j = 1; j <= lado; j++) for (let i = -lado; i <= lado; i++) cs.push([i, j]);
   const chave = ([i, j]) => Math.max(Math.abs(i) / 0.75, j);
   cs.sort((a, b) => chave(a) - chave(b) || a[1] - b[1] || Math.abs(a[0]) - Math.abs(b[0]) || a[0] - b[0]);
-  return cs;
+  return cs.slice(0, m);
 }
 
 // Posição do lote dentro da quadra: casas em 2x2, barracões lado a lado, demais no centro.
@@ -43,15 +57,22 @@ export function posicionar(locais) {
     por(l, [i, 0], k % 2);
   });
 
-  const seq = sequenciaLivre(ord.length);
-  let p = 0;
-  const proxima = () => { while (usadas.has(cel(...seq[p]))) p++; return seq[p++]; };
-  demais.forEach((l) => por(l, proxima(), 0));
-  let quadraCasas;
-  casas.forEach((l, k) => {
-    if (k % 4 === 0) quadraCasas = proxima();
-    por(l, quadraCasas, k % 4);
-  });
+  // demais locais: hash -> índice na sequência, com sondagem linear até caber (ordem alfabética resolve colisões)
+  const seq = sequenciaLivre(tamanhoDominio(demais.length + casas.length + Math.ceil(galpoes.length / 2)));
+  const casasPorQuadra = new Map(); // quadra -> lotes já usados
+  for (const l of [...demais, ...casas].sort(porNome)) {
+    const casa = l.desenho === 'casa';
+    // casa completa primeiro uma quadra de casas já aberta (4 por quadra); senão sonda a partir do hash
+    const aberta = casa ? seq.find((q) => (casasPorQuadra.get(cel(...q)) ?? 4) < 4) : null;
+    for (let k = hash(l.nome) % seq.length; ; k = (k + 1) % seq.length) {
+      const q = aberta ?? seq[k], c = cel(...q);
+      if (usadas.has(c) && !aberta) continue;
+      const lote = casa ? casasPorQuadra.get(c) ?? 0 : 0;
+      if (casa) casasPorQuadra.set(c, lote + 1);
+      por(l, q, lote);
+      break;
+    }
+  }
 
   const meia = Math.max(0, ...lotes.map((l) => Math.abs(l.quadra[0])));
   const altura = Math.max(0, ...lotes.map((l) => l.quadra[1])) + 1;

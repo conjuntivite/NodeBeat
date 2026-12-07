@@ -23,3 +23,12 @@ test('origemDoPulso', () => {
   assert.deepEqual(origemDoPulso({}), { lat: 90, lon: 0, bandeira: null });
   assert.deepEqual(origemDoPulso({ pais: 'BR', lat: -10, lon: -50 }), { lat: -10, lon: -50, bandeira: 'br' });
 });
+
+test('ataque nulo → null', () => {
+  assert.equal(mapearAtaque(null, indexar(locais), 'mks'), null);
+});
+
+test('origemDoPulso com NaN/Infinity vai ao topo, sem bandeira', () => {
+  assert.deepEqual(origemDoPulso({ pais: 'BR', lat: NaN, lon: 5 }), { lat: 90, lon: 0, bandeira: null });
+  assert.deepEqual(origemDoPulso({ pais: 'BR', lat: 1, lon: Infinity }), { lat: 90, lon: 0, bandeira: null });
+});

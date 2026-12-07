@@ -10,7 +10,9 @@ export class FilaPulsos {
     const k = this.#lista.indexOf(pulso);
     if (k >= 0) this.#lista.splice(k, 1);
   }
-  get ativos() { return this.#lista; }
+  get ativos() { return [...this.#lista]; }
+  // Esvazia a fila (ex.: cidade reconstruída) e devolve os pulsos removidos.
+  limpar() { return this.#lista.splice(0); }
 }
 
 // Atrasos (ms) que distribuem n pulsos por igual na janela.

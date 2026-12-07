@@ -53,15 +53,29 @@ test('ocupação de cerca de 40%', () => {
   assert.equal(usadas.size + r.enchimento.length + 1, total);
 });
 
-test('trocar um desenho não move os outros', () => {
-  const base = [mk('Sede', 'sede'), mk('B1', 'barracao'), mk('C1', 'casa'), mk('C2', 'casa'),
-    ...[...'ABCDEFGHIJ'].map((c) => mk('Loc' + c, c < 'E' ? 'predio' : 'escola'))];
-  const a = porNome(posicionar([...base, mk('Z', 'casa')]));
-  const b = porNome(posicionar([...base, mk('Z', 'escola')]));
-  for (const n of Object.keys(a)) {
-    if (a[n].desenho === 'casa' || a[n].desenho === 'barracao') continue;
-    assert.deepEqual(b[n].quadra, a[n].quadra, n);
-  }
+const nomes = Array.from({ length: 25 }, (_, k) => 'Local ' + String.fromCharCode(97 + k));
+const base = () => [mk('Sede', 'sede'), mk('B1', 'barracao'), mk('Cs1', 'casa'), mk('Cs2', 'casa'),
+  ...nomes.map((n, k) => mk(n, k % 4 === 3 ? 'escola' : 'predio'))];
+
+for (const novo of ['escola', 'casa']) {
+  test(`trocar um desenho (meio da lista, predio → ${novo}) não move os outros`, () => {
+    const l = base();
+    const meio = l.findIndex((x) => x.nome === 'Local m');
+    const a = porNome(posicionar(l));
+    l[meio] = mk('Local m', novo);
+    const b = porNome(posicionar(l));
+    for (const n of Object.keys(a)) {
+      if (n === 'Local m' || a[n].desenho === 'casa' || a[n].desenho === 'barracao') continue;
+      assert.deepEqual(b[n].quadra, a[n].quadra, n);
+    }
+  });
+}
+
+test('adicionar um local mantém a quadra de ao menos 90% dos outros', () => {
+  const a = porNome(posicionar(base()));
+  const b = porNome(posicionar([...base(), mk('Novo local', 'predio')]));
+  const iguais = Object.keys(a).filter((n) => chave(a[n]) === chave(b[n])).length;
+  assert.ok(iguais / Object.keys(a).length >= 0.9, `${iguais}/${Object.keys(a).length}`);
 });
 
 test('praça no centro do fundo', () => {

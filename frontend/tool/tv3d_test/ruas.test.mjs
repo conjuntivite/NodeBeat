@@ -8,10 +8,10 @@ const destinos = [{ x: -2 * B, z: 2 * B - B / 2 }, { x: 3 * B + 1.5, z: 3 * B - 
 const naRua = (v, tol) => Math.abs(((v - B / 2) / B) - Math.round((v - B / 2) / B)) * B <= tol + 1e-9;
 
 test('rota anda só sobre ruas', () => {
-  for (const d of destinos) for (const f of [0, 1, 5, 7]) {
+  for (const d of destinos) for (const f of [0, 1, 5, 7, 13, -1]) {
     const p = rota(praca, d, f);
     for (let k = 1; k < p.length; k++) assert.ok(p[k].x === p[k - 1].x || p[k].z === p[k - 1].z, `diagonal f=${f}`);
-    for (const q of p.slice(1, -1)) assert.ok(naRua(q.x, f * 0.16) || naRua(q.z, f * 0.16), `fora da rua ${q.x},${q.z}`);
+    for (const q of p.slice(1, -1)) assert.ok(naRua(q.x, 0.4) || naRua(q.z, 0.4), `fora da rua ${q.x},${q.z}`);
   }
 });
 

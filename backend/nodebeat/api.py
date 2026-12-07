@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, aparelhos_switch, atacantes_frota, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, aparelhos_switch, atacantes_frota, cobertura, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -1163,6 +1163,20 @@ def create_app(db, r, settings) -> FastAPI:
         else:
             await worker.run_seguranca(db, r, settings, datetime.now(UTC))
         return await lista_seguranca()
+
+    @mks.get("/cobertura")
+    async def ver_cobertura() -> dict:
+        """O que o NodeBeat está vendo de cada MK: conexão, syslog, segurança, usuário rw e backup."""
+        lista = await store.list_mks(db)
+        seg = {}
+        for m in lista:
+            seg[m["id"]] = await history.ler_seguranca(r, m["id"])
+        linhas = cobertura.montar(
+            lista, await history.load_states(r), {m["id"]: await store.ultimo_evento(db, m["id"]) for m in lista},
+            {k: v for k, v in seg.items() if v}, await store.estados_backup(db), datetime.now(UTC),
+            bool(settings.backup_host))
+        itens = ("conexao", "syslog", "seguranca", "rw", "backup")
+        return {"mks": linhas, "resumo": {i: sum(x["itens"][i]["nivel"] == "falha" for x in linhas) for i in itens}}
 
     @mks.get("/seguranca/evolucao")
     async def seguranca_evolucao(dias: int = Query(30, ge=7, le=90)) -> dict:

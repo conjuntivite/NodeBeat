@@ -1060,6 +1060,25 @@ class AparelhoSwitch {
   final bool presente;
 }
 
+/// Item da cobertura: nivel = ok | atencao | falha | desconhecido.
+typedef ItemCobertura = ({String nivel, String texto});
+
+/// Cobertura de uma MK: o que o NodeBeat está vendo dela.
+class CoberturaMk {
+  CoberturaMk.fromJson(Map<String, dynamic> j)
+      : id = j['mk_id'] as String,
+        nome = j['nome'] as String,
+        pior = j['pior'] as String,
+        itens = {
+          for (final e in (j['itens'] as Map<String, dynamic>).entries)
+            e.key: (nivel: e.value['nivel'] as String, texto: e.value['texto'] as String),
+        };
+  final String id, nome, pior;
+
+  /// conexao, syslog, seguranca, rw, backup
+  final Map<String, ItemCobertura> itens;
+}
+
 /// Um IP da internet que tentou entrar nas MKs, juntando todas as MKs em que bateu.
 class AtacanteFrota {
   AtacanteFrota.fromJson(Map<String, dynamic> j)
@@ -1400,6 +1419,15 @@ class ApiClient {
       linhas: [for (final l in j['linhas'] as List) AtacanteFrota.fromJson(l as Map<String, dynamic>)],
       truncado: j['truncado'] == true,
       total: (j['total'] as num? ?? 0).toInt(),
+    );
+  }
+
+  /// MKs (pior primeiro) e, por item, quantas MKs estão em falha.
+  Future<({List<CoberturaMk> mks, Map<String, int> resumo})> cobertura() async {
+    final j = await _send('GET', '/cobertura');
+    return (
+      mks: [for (final m in j['mks'] as List) CoberturaMk.fromJson(m as Map<String, dynamic>)],
+      resumo: {for (final e in (j['resumo'] as Map<String, dynamic>).entries) e.key: (e.value as num).toInt()},
     );
   }
 

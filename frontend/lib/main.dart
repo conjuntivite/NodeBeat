@@ -14,6 +14,7 @@ import 'screens/atacantes_frota.dart';
 import 'screens/seguranca.dart';
 import 'screens/switch_detail.dart';
 import 'screens/auditoria.dart';
+import 'screens/cobertura.dart';
 import 'screens/usuarios.dart';
 import 'sessao.dart';
 import 'theme/destaques.dart';
@@ -52,6 +53,7 @@ class NodeBeatApp extends StatelessWidget {
       ['seguranca'] => SegurancaScreen(api: api),
       ['seguranca', 'atacantes'] => AtacantesFrotaScreen(api: api),
       ['seguranca', final id] => SegurancaMkScreen(api: api, id: id),
+      ['cobertura'] => CoberturaScreen(api: api),
       ['eventos'] => PainelEventosScreen(api: api),
       ['usuarios'] => UsuariosScreen(api: api),
       ['auditoria'] => AuditoriaScreen(api: api),

@@ -84,7 +84,17 @@ export function criarCena(elCena, elRotulos) {
   Object.assign(sol.shadow.camera, { left: -70, right: 70, top: 60, bottom: -60, near: 1, far: 200 });
   sol.shadow.bias = -0.0004;
   sol.shadow.radius = 4;
-  scene.add(sol);
+  scene.add(sol, sol.target);
+  // luz e reflexos acompanham o giro da câmera: de qualquer ângulo a cidade fica iluminada como no ângulo inicial
+  const OFS_SOL = sol.position.clone(), giro = new THREE.Vector3(0, 1, 0);
+  const azimute = () => Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
+  const AZ0 = azimute();
+  const seguirCamera = () => {
+    const d = azimute() - AZ0;
+    sol.target.position.copy(controls.target);
+    sol.position.copy(OFS_SOL).applyAxisAngle(giro, d).add(controls.target);
+    scene.environmentRotation.y = d;
+  };
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -191,6 +201,7 @@ export function criarCena(elCena, elRotulos) {
       globo.rotation.y += 0.0015;
       for (const k of cena.marcadores) { k.m.rotation.y += 0.02; k.m.position.y = k.y + Math.sin(agora / 600) * 0.15; }
       controls.update();
+      seguirCamera();
       composer.render();
       rotulos.render(scene, camera);
       if (agora - tEtiq > 500) { tEtiq = agora; esconderSobrepostas(); }

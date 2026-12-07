@@ -13,7 +13,7 @@ import httpx
 import redis.asyncio
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from . import alertas_fw, auditoria, aparelhos, backups, crypto, firmware, fw_snmp, geoip, sonicos_api, history, inventario, mapa, probes
+from . import alertas_fw, atendimentos, auditoria, aparelhos, backups, crypto, firmware, fw_snmp, geoip, sonicos_api, history, inventario, mapa, probes
 from . import portas as portas_mod
 from . import relatorio_diario, routeros, seguranca, snmp, store, switches, unifi, webhook
 from .classify import classify
@@ -35,13 +35,18 @@ RECOVER_S = 600  # MK oscilando (cai/volta) dentro dessa janela é UM incidente 
 _POOL_INVENTARIO = ThreadPoolExecutor(max_workers=10, thread_name_prefix="inventario")
 
 
-async def _emit(r, evs) -> None:
+async def _emit(r, evs, db=None) -> None:
     for ev in evs:
         await history.record(r, ev)
         # o webhook abre ticket no sistema de chamados; o retorno fica só no histórico.
         # Erro de acesso (MK responde ping, API não) não abre ticket: só painel/histórico.
         if WEBHOOK_ATIVO and (ev.evento == "seguranca" or (ev.evento == "queda" and ev.tipo != MkState.ERRO_ACESSO.value)):
             await webhook.enqueue(r, ev.to_payload())
+    if db is not None:  # alerta de segurança vira card no quadro (só fecha à mão)
+        try:
+            await atendimentos.abrir_seguranca(db, list(evs), datetime.now(UTC))
+        except Exception as e:
+            log.warning("quadro: card de segurança falhou: %s", type(e).__name__)
 
 
 async def _check(db, r, engine, settings, now, mk, antes, fetch, ping) -> None:
@@ -119,6 +124,10 @@ async def run_cycle(db, r, engine: AlertEngine, settings: Settings, now: datetim
                     log.warning("mk %s: %s", mk.get("id"), type(e).__name__)
 
         await asyncio.gather(*(um(m) for m in mks))
+        try:
+            await atendimentos.reconciliar(db, engine.ativos(), now)
+        except Exception as e:  # o quadro não pode derrubar o ciclo
+            log.warning("quadro de atendimentos falhou: %s", type(e).__name__)
     await r.set("engine", json.dumps(engine.dump()))
     await r.set("worker:vivo", now.isoformat(), ex=90)  # /api/status: dados_ok
 
@@ -373,7 +382,7 @@ async def verificar_mk(db, r, settings: Settings, mk: dict, now: datetime, ler=s
             else:
                 novos.append(Event("seguranca", a["tipo"], MkRef(mk["id"], mk["nome"]), f"{mk['nome']}: {a['titulo']}",
                                    now, None, None))
-        await _emit(r, novos)
+        await _emit(r, novos, db)
     await r.set(f"seg:{mk['id']}", json.dumps(res, ensure_ascii=False))
     if res["erro"] is None:
         try:
@@ -882,6 +891,7 @@ async def main() -> None:
         try:
             await store.garantir_indices_fw_amostras(db)
             await auditoria.garantir_indices(db)
+            await atendimentos.garantir_indices(db)
             await store.garantir_indices_seg(db)
             await relatorio_diario.garantir_indices(db)
         except Exception as e:

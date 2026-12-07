@@ -78,6 +78,16 @@ class Event:
         }
 
 
+@dataclass(frozen=True)
+class Ativo:
+    """Problema de MK confirmado e ainda não recuperado (o card do quadro de atendimentos)."""
+    chave: str
+    mk: MkRef
+    tipo: str
+    detalhe: str
+    inicio: datetime
+
+
 @dataclass
 class _Tracker:
     phase: Literal["pending", "alerting", "recovering"]
@@ -223,6 +233,10 @@ class AlertEngine:
             evs += self._step(f"{prefix}uplink:{porta}", True, now, "uplink_caido",
                               nome(det), local, eq)
         return evs
+
+    def ativos(self) -> list[Ativo]:
+        return [Ativo(k, t.mk, t.tipo, t.detalhe, t.primeiro) for k, t in self._t.items()
+                if k != "sede" and not k.startswith("eq:") and t.mk and t.eq is None and t.phase != "pending"]
 
     def mk_ids(self) -> set[str]:
         return {k.split("|", 1)[0] for k in self._t if k != "sede" and not k.startswith("eq:")}

@@ -8,7 +8,10 @@ from statistics import median
 
 from bson import ObjectId
 from bson.errors import InvalidId
+from pymongo import ReturnDocument
 from pymongo.errors import BulkWriteError
+
+from .rules import SP as _SP
 
 
 def _oid(id: str) -> ObjectId | None:
@@ -543,6 +546,14 @@ async def aparelho_por_ip(db, fw_id: str) -> dict[str, dict]:
 async def apelidar_aparelho(db, fw_id: str, mac: str, apelido: str | None) -> bool:
     res = await db.aparelhos.update_one({"fw_id": fw_id, "mac": mac}, {"$set": {"apelido": apelido}})
     return res.matched_count > 0
+
+
+async def proximo_numero(db, quando: datetime) -> str:
+    """"AAAA/MM/DD/NNN": sequência do dia (horário de Brasília) dos cards do quadro de atendimentos."""
+    dia = quando.astimezone(_SP)
+    d = await db.contadores.find_one_and_update({"_id": f"atend:{dia:%Y%m%d}"}, {"$inc": {"n": 1}},
+                                                upsert=True, return_document=ReturnDocument.AFTER)
+    return f"{dia:%Y/%m/%d}/{d['n']:03d}"
 
 
 async def inserir_alertas_fw(db, fw_id: str, alertas: list[dict], agora: datetime) -> None:

@@ -210,7 +210,7 @@ async def _avisar_suspeitas(db, r, raiz: Path, chave: str, mk: dict, dia: str, a
         n = len(linhas)
         texto = (f"{mk['nome']}: configuração suspeita no backup de {dia[8:10]}/{dia[5:7]} "
                  f"({n} {'linha' if n == 1 else 'linhas'})")
-        await _emit(r, [Event("seguranca", "config_suspeita", MkRef(mk["id"], mk["nome"]), texto, agora, None, None)])
+        await _emit(r, [Event("seguranca", "config_suspeita", MkRef(mk["id"], mk["nome"]), texto, agora, None, None)], db)
 
 
 async def run_backups(db, r, settings, now: datetime, *, fazer=fazer_backup) -> None:

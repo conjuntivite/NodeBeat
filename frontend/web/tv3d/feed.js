@@ -3,8 +3,8 @@ const ROTAS = { mks: '/api/tv/ataques', sonicwall: '/api/tv/sonicwall/ataques' }
 const TOPS = { mks: '/api/tv/tops', sonicwall: '/api/tv/sonicwall/tops' };
 
 async function buscar(url) {
-  const r = await fetch(url, { cache: 'no-store' });
-  if (!r.ok) throw new Error(`${url} ${r.status}`);
+  const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) }); // conexão pendurada não trava a fonte
+  if (!r.ok) throw Object.assign(new Error(`${url} ${r.status}`), { status: r.status });
   return r.json();
 }
 
@@ -12,6 +12,7 @@ export function iniciarFeed({ aoAtaque, aoTops }) {
   let parado = false;
   const cursores = { mks: '', sonicwall: '' };
   const timers = new Set();
+  const ultimos = { mks: null, sw: null }; // último tops bom de cada lado
   // roda fn a cada ms; só agenda a próxima depois que a atual termina (sem acumular chamadas)
   const ciclo = (fn, ms) => {
     const passo = async () => {
@@ -24,14 +25,18 @@ export function iniciarFeed({ aoAtaque, aoTops }) {
   };
   for (const fonte of ['mks', 'sonicwall']) {
     ciclo(async () => {
-      const d = await buscar(`${ROTAS[fonte]}?desde=${encodeURIComponent(cursores[fonte])}`);
+      let d;
+      try { d = await buscar(`${ROTAS[fonte]}?desde=${encodeURIComponent(cursores[fonte])}`); }
+      catch (e) { if (e.status === 400) cursores[fonte] = ''; throw e; } // cursor inválido: a próxima chamada fixa outro
       if (typeof d.cursor === 'string' && d.cursor) cursores[fonte] = d.cursor;
       for (const a of d.ataques ?? []) aoAtaque(a, fonte);
     }, 5000);
   }
   ciclo(async () => {
-    const [mks, sw] = await Promise.all([buscar(TOPS.mks), buscar(TOPS.sonicwall)]);
-    aoTops(mks, sw);
+    const [a, b] = await Promise.allSettled([buscar(TOPS.mks), buscar(TOPS.sonicwall)]);
+    if (a.status === 'fulfilled') ultimos.mks = a.value;
+    if (b.status === 'fulfilled') ultimos.sw = b.value;
+    if (ultimos.mks || ultimos.sw) aoTops(ultimos.mks, ultimos.sw);
   }, 60000);
   return { parar() { parado = true; timers.forEach(clearTimeout); timers.clear(); } };
 }

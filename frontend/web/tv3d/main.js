@@ -73,6 +73,7 @@ function destruirPulso(p) {
 
 function descartarPulsos() {
   timers.forEach(clearTimeout); timers.clear();
+  apagados.forEach(clearTimeout); apagados.clear();
   for (const p of fila.limpar()) destruirPulso(p);
 }
 
@@ -119,6 +120,7 @@ function animarPulsos(agora) {
 
 // ---------- chegada: base pisca, etiqueta soma, cartão aparece por 4 s ----------
 const apagar = new Map();
+const apagados = new Set(); // resets do brilho da base (só limpos ao remontar)
 function atualizarLocal(nome) {
   const l = locais.get(nome), e = estado.get(nome);
   if (!l || !e) return;
@@ -148,7 +150,8 @@ function chegou(p) {
   l.cartao.hidden = false; l.cartao.classList.add('atacado');
   clearTimeout(apagar.get(p.nome));
   apagar.set(p.nome, setTimeout(() => { l.cartao.hidden = true; l.cartao.classList.remove('atacado'); }, 4000));
-  setTimeout(() => { l.base.borda.emissiveIntensity = 1; l.base.halo.material.opacity = 0.08; }, 900);
+  const t = setTimeout(() => { apagados.delete(t); l.base.borda.emissiveIntensity = 1; l.base.halo.material.opacity = 0.08; }, 900);
+  apagados.add(t);
 }
 
 // ---------- feed e HUD ----------
@@ -168,7 +171,7 @@ function listar(a, fonte) {
   const li = document.createElement('li');
   if (a.sucesso) li.className = 'sucesso';
   const col = (cls, txt) => Object.assign(document.createElement('span'), { className: cls, textContent: txt });
-  const hora = new Date(a.quando); 
+  const hora = new Date(a.quando);
   li.append(col('h num', Number.isNaN(hora.getTime()) ? '--:--:--' : hora.toLocaleTimeString('pt-BR')), col('v', a.pais || '??'),
     col('v', `${mapearAtaque(a, indice, fonte) ?? a.mk_nome ?? ''} · ${String(a.via ?? '').toUpperCase()}`));
   lista.prepend(li);
@@ -185,7 +188,7 @@ function soltar() {
   const lote = pendentes.slice(-fila.teto); // aba voltou de longe: só os mais recentes
   pendentes = [];
   espalhar(lote.length, 5000).forEach((ms, k) => {
-    const t = setTimeout(() => { timers.delete(t); listar(...lote[k]); disparar(...lote[k]); }, ms);
+    const t = setTimeout(() => { timers.delete(t); listar(...lote[k]); if (!document.hidden) disparar(...lote[k]); }, ms);
     timers.add(t);
   });
 }
@@ -193,7 +196,7 @@ iniciarFeed({
   aoAtaque,
   aoTops(mks, sw) {
     tops = { mks, sw };
-    for (const t of [mks, sw]) for (const p of t.top_paises ?? []) if (p.pais) paises.add(String(p.pais).toUpperCase());
+    for (const t of [mks, sw]) for (const p of t?.top_paises ?? []) if (p.pais) paises.add(String(p.pais).toUpperCase());
     atualizarKpis();
   },
 });
@@ -209,7 +212,10 @@ function quadro(agora) {
   requestAnimationFrame(quadro);
 }
 function retomar() { if (!rodando && !document.hidden) { rodando = true; requestAnimationFrame(quadro); } }
-document.addEventListener('visibilitychange', retomar);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { timers.forEach(clearTimeout); timers.clear(); pendentes = []; } // ninguém desenha: descarta o que está na fila
+  retomar();
+});
 
 remontar().catch((e) => console.error('tv3d', e));
 retomar();

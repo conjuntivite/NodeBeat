@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nodebeat/api/client.dart';
 import 'package:nodebeat/theme/theme.dart';
 import 'package:nodebeat/widgets/aparelhos_switch.dart';
+import 'package:nodebeat/widgets/common.dart';
 
 http.Response _json(Object o) =>
     http.Response(jsonEncode(o), 200, headers: {'content-type': 'application/json; charset=utf-8'});
@@ -126,6 +127,16 @@ void main() {
       expect(find.textContaining('Primeiro livre 192.168.1.5'), findsOneWidget);
       expect(find.textContaining('.197–.225 (29)'), findsOneWidget);
       expect(find.textContaining('Aparelho desligado com IP fixo não aparece: livre quer dizer sem uso visto'), findsOneWidget);
+    });
+
+    testWidgets('$b: legenda das portas com uplink em cor bem diferente de livre', (t) async {
+      await _show(t, _cheio, b);
+      Selo selo(String texto) => t.widget<Selo>(find.byWidgetPredicate((w) => w is Selo && w.texto == texto));
+      final livre = selo('livre').cor, uplink = selo('uplink').cor;
+      expect(selo('em uso').cor, isNot(livre));
+      // matiz bem diferente: verde-água (~170°) e azul-claro (~195°) ficavam quase iguais
+      final d = (HSVColor.fromColor(uplink).hue - HSVColor.fromColor(livre).hue).abs();
+      expect(d > 180 ? 360 - d : d, greaterThan(60));
     });
 
     testWidgets('$b: ver as faixas abre a lista completa', (t) async {

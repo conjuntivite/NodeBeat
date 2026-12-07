@@ -186,7 +186,8 @@ class _AparelhosSwitchCardState extends State<AparelhosSwitchCard> with Carrega<
 
   Widget _faixaLivre(TradeTokens t, AparelhosSwitch d) {
     final sec = TradeType.bodySm.copyWith(color: t.fgSecondary);
-    final corPorta = {'livre': t.positive, 'uplink': t.info, 'uso': t.fgMuted.withValues(alpha: .35)};
+    // uplink em roxo: t.info (azul-esverdeado) ficava quase igual ao verde-água de livre; roxo não soa como alerta
+    final corPorta = {'livre': t.positive, 'uplink': t.accentShort, 'uso': t.fgMuted.withValues(alpha: .35)};
     final barraIps = _barraIps(t, d);
     final blocos = [...d.ipsFaixas]..sort((a, b) => b.n.compareTo(a.n));
     Widget linha(String rotulo, List<Widget> conteudo) => Padding(
@@ -205,6 +206,14 @@ class _AparelhosSwitchCardState extends State<AparelhosSwitchCard> with Carrega<
         linha('Portas', [
           if (d.portas.isNotEmpty) ...[_barra([for (final p in d.portas) (cor: corPorta[p.estado] ?? t.fgMuted, dica: dicaPorta(p.nome, p.estado, d))]), SizedBox(height: t.space2)],
           Text(resumirPortas(d.portasLivres), style: _num(TradeType.bodyMd, t.fgPrimary)),
+          if (d.portas.isNotEmpty) ...[
+            SizedBox(height: t.space2),
+            Wrap(spacing: t.space3, runSpacing: t.space1, children: [
+              Selo('livre', corPorta['livre']!, ponto: true),
+              Selo('em uso', corPorta['uso']!, ponto: true),
+              Selo('uplink', corPorta['uplink']!, ponto: true),
+            ]),
+          ],
         ]),
         linha('IPs', [
           if (barraIps != null) ...[barraIps, SizedBox(height: t.space2)],

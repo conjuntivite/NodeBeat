@@ -53,7 +53,7 @@ export function posicionar(locais) {
     por(l, [i, 0], k % 2);
   });
 
-  // demais locais: hash -> índice inicial (0..DOMINIO-1) na sequência, sondagem adiante (passo derivado do hash) até caber (ordem alfabética resolve colisões)
+  // demais locais: hash -> índice inicial (0..DOMINIO-1) na sequência, sondagem adiante (passo +1) até caber (ordem alfabética resolve colisões)
   const seq = sequenciaLivre(demais.length + casas.length);
   const casasPorQuadra = new Map(); // quadra -> lotes já usados
   for (const l of [...demais, ...casas].sort(porNome)) {

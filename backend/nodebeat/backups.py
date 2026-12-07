@@ -92,6 +92,8 @@ def _corpo(texto: str) -> list[tuple[str | None, str]]:
 
 
 def _suspeita(secao: str | None, texto: str) -> bool:
+    if "disabled=yes" in texto or "nodebeat" in texto.lower():  # desligar algo, ou mudança do próprio NodeBeat
+        return False
     return (any(secao == s or (secao or "").startswith(s + " ") for s in SECOES_SUSPEITAS)
             or "fetch" in texto or "ssh-keys import" in texto)
 

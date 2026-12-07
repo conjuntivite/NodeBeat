@@ -110,3 +110,10 @@ async def test_estado_backup_guarda_ultimo_ok(db):
     e = (await store.estados_backup(db))["m1"]
     assert e["situacao"] == "falhou" and e["motivo"] == "MK fora do ar"
     assert e["ultimo_ok"].replace(tzinfo=UTC) == T
+
+
+def test_mudanca_feita_pelo_nodebeat_ou_que_so_desliga_nao_e_suspeita():
+    a = "/ip service\nset ssh disabled=no\n/user group\nadd name=nodebeat-rw policy=read\n"
+    b = ("/ip service\nset ssh disabled=yes\n/user group\nadd name=nodebeat-rw policy=read,test\n"
+         "/system scheduler\nadd name=x comment=\"NodeBeat: desfaz\"\n")
+    assert [m["suspeita"] for m in backups.mudancas(a, b) if m["tipo"] == "+"] == [False, False, False]

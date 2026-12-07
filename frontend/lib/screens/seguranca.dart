@@ -329,6 +329,9 @@ class _SegurancaScreenState extends State<SegurancaScreen> with Carrega<Seguranc
         titulo: 'Segurança',
         subtitulo: datas.isEmpty ? 'Ainda não verificado' : 'verificado há ${relativo(datas.last)}',
         acoes: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pushNamed('/seguranca/atacantes'),
+              child: const Text('Atacantes da frota')),
           const ExportarBloqueados(rotulo: 'Exportar IPs bloqueados nas MKs', caminho: '/api/seguranca/bloqueados'),
           if (eu?.admin == true)
             OutlinedButton(onPressed: _verificando ? null : _verificar, child: const Text('Verificar agora')),

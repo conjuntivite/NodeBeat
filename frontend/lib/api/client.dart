@@ -1040,6 +1040,30 @@ class AparelhoSwitch {
   final bool presente;
 }
 
+/// Um IP da internet que tentou entrar nas MKs, juntando todas as MKs em que bateu.
+class AtacanteFrota {
+  AtacanteFrota.fromJson(Map<String, dynamic> j)
+      : ip = j['ip'] as String,
+        pais = j['pais'] as String?,
+        paisNome = j['pais_nome'] as String?,
+        provedor = j['provedor'] as String?,
+        mks = [for (final m in j['mks'] as List) (id: m['mk_id'] as String, nome: m['nome'] as String)],
+        tentativas = (j['tentativas'] as num).toInt(),
+        entrou = j['entrou'] == true,
+        usuarios = [for (final u in j['usuarios'] as List? ?? const []) u as String],
+        forcaBruta = j['forca_bruta'] == true,
+        vias = [for (final v in j['vias'] as List? ?? const []) v as String],
+        ultimo = j['ultimo'] as String,
+        sede = (j['sede'] as num? ?? 0).toInt();
+
+  final String ip, ultimo;
+  final String? pais, paisNome, provedor;
+  final List<({String id, String nome})> mks;
+  final int tentativas, sede;
+  final bool entrou, forcaBruta;
+  final List<String> usuarios, vias;
+}
+
 class BackupsMk {
   BackupsMk.fromJson(Map<String, dynamic> j)
       : situacao = j['situacao'] as String?,
@@ -1346,6 +1370,14 @@ class ApiClient {
     final j = await _send('GET', '/auditoria?$q');
     return (
       linhas: [for (final l in j['linhas'] as List) LinhaAuditoria.fromJson(l as Map<String, dynamic>)],
+      truncado: j['truncado'] == true,
+    );
+  }
+
+  Future<({List<AtacanteFrota> linhas, bool truncado})> atacantesFrota({int horas = 24}) async {
+    final j = await _send('GET', '/seguranca/atacantes?horas=$horas');
+    return (
+      linhas: [for (final l in j['linhas'] as List) AtacanteFrota.fromJson(l as Map<String, dynamic>)],
       truncado: j['truncado'] == true,
     );
   }

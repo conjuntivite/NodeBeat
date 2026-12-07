@@ -60,6 +60,8 @@ ROTULOS: dict[tuple[str, str], str] = {
     ("PUT", "/api/firewalls/{id}/alertas/{alerta_id}/responsavel"): "Assumir alerta",
     ("POST", "/api/firewalls/{id}/alertas/{alerta_id}/notas"): "Anotar alerta",
     ("POST", "/api/firewalls/{id}/alertas/{alerta_id}/encerrar"): "Encerrar alerta",
+    ("POST", "/api/atendimentos/{origem}/{id}/mover"): "Mover atendimento",
+    ("POST", "/api/atendimentos/{origem}/{id}/notas"): "Anotar atendimento",
     ("POST", "/api/relatorios/gerar"): "Gerar relatório diário",
     ("DELETE", "/api/firewalls/{id}"): "Remover firewall",
     ("GET", "/api/mks/{id}/backups/{dia}/{formato}"): "Baixar backup",

@@ -20,6 +20,11 @@ def _utc(d: datetime) -> datetime:
     return d if d.tzinfo else d.replace(tzinfo=UTC)
 
 
+def _ms(d: datetime) -> datetime:
+    """O Mongo guarda só milissegundos: sem cortar, o início do motor nunca bateria com o card gravado."""
+    return _utc(d).replace(microsecond=d.microsecond // 1000 * 1000)
+
+
 async def garantir_indices(db) -> None:
     await db.atendimentos.create_index([("chave", 1), ("aberto_em", 1)])
     await db.atendimentos.create_index([("coluna", 1), ("finalizado_em", -1)])
@@ -35,19 +40,19 @@ async def _criar(db, *, mk_id: str, mk_nome: str, chave: str, tipo: str, detalhe
 
 
 async def reconciliar(db, ativos: list[Ativo], agora: datetime) -> None:
-    vivos = {(a.chave, _utc(a.inicio)) for a in ativos}
+    vivos = {(a.chave, _ms(a.inicio)) for a in ativos}
     for a in ativos:
         prioridade = "alta" if a.tipo in PRIORIDADE_ALTA_MK else "normal"
-        c = await db.atendimentos.find_one({"chave": a.chave, "aberto_em": a.inicio})
+        c = await db.atendimentos.find_one({"chave": a.chave, "aberto_em": _ms(a.inicio)})
         if c is None:
             await _criar(db, mk_id=a.mk.id, mk_nome=a.mk.nome, chave=a.chave, tipo=a.tipo, detalhe=a.detalhe,
-                         prioridade=prioridade, aberto_em=a.inicio, agora=agora)
+                         prioridade=prioridade, aberto_em=_ms(a.inicio), agora=agora)
         elif c["coluna"] != "finalizado":
             await db.atendimentos.update_one({"_id": c["_id"]}, {"$set": {
                 "tipo": a.tipo, "detalhe": a.detalhe, "prioridade": prioridade, "mk_nome": a.mk.nome}})
     caidas = {a.mk.id for a in ativos if a.chave == f"{a.mk.id}|mk"}
     async for c in db.atendimentos.find({"coluna": {"$ne": "finalizado"}, "chave": {"$not": {"$regex": f"^{SEG}"}}}):
-        if (c["chave"], _utc(c["aberto_em"])) in vivos:
+        if (c["chave"], _ms(c["aberto_em"])) in vivos:
             continue
         upd: dict = {"$set": {"coluna": "finalizado", "fechamento": "auto", "finalizado_em": agora}}
         if c["mk_id"] in caidas:  # CPU, interface, túnel: o card da queda da MK cobre o caso

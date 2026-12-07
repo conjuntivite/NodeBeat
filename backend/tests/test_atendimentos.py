@@ -206,3 +206,12 @@ async def test_wan_que_caiu_e_voltou_no_mesmo_lote_fecha(db):
         {"fw_id": fw, "tipo": "wan", "estado": "up", "texto": "X1 up", "recebido_em": agora - timedelta(minutes=1)}])
     await run_alertas_fw(db, S, agora)
     assert await db.alertas_fw.count_documents({"tipo": "wan_caiu", "fim": None}) == 0
+
+
+async def test_inicio_com_microssegundos_nao_duplica_card(db):
+    # o Mongo guarda só milissegundos: o card gravado tem que bater com o início do motor no ciclo seguinte
+    a = ativo("m1|mk", "offline", T0 + timedelta(microseconds=123456))
+    await reconciliar(db, [a], T0 + timedelta(seconds=30))
+    await reconciliar(db, [a], T0 + timedelta(seconds=60))
+    assert await db.atendimentos.count_documents({}) == 1
+    assert (await db.atendimentos.find_one())["coluna"] == "novo"

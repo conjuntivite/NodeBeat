@@ -8,23 +8,19 @@ const cel = (i, j) => `${i},${j}`;
 function hash(nome) {
   let h = 0x811c9dc5;
   for (const c of nome.trim().toLowerCase()) h = Math.imul(h ^ c.codePointAt(0), 0x01000193) >>> 0;
-  return h;
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d) >>> 0; h ^= h >>> 12; // mistura: nomes parecidos não caem em células vizinhas
+  return h >>> 0;
 }
 
-// Tamanho do domínio sorteável: degraus de 25% para pequenas mudanças não remapearem tudo (ocupação ~40%).
-function tamanhoDominio(quadras) {
-  let m = 8;
-  while (m < 2 * quadras) m = Math.ceil(m * 1.25);
-  return m;
-}
+// Início da sondagem: constante, para não depender de quantos locais existem.
+const DOMINIO = 64;
 
-// Quadras livres (linhas >= 1) em ordem de "casca" ~3:2; o prefixo não depende do tamanho pedido.
-function sequenciaLivre(m) {
-  const lado = Math.ceil(Math.sqrt(3 * m)) + 2, cs = [];
+// Quadras livres (linhas >= 1) em ordem de "casca" ~3:2 em torno da praça, longa o bastante para n locais.
+function sequenciaLivre(n) {
+  const lado = Math.ceil(Math.sqrt(3 * (DOMINIO + 2 * n))) + 2, cs = [];
   for (let j = 1; j <= lado; j++) for (let i = -lado; i <= lado; i++) cs.push([i, j]);
   const chave = ([i, j]) => Math.max(Math.abs(i) / 0.75, j);
-  cs.sort((a, b) => chave(a) - chave(b) || a[1] - b[1] || Math.abs(a[0]) - Math.abs(b[0]) || a[0] - b[0]);
-  return cs.slice(0, m);
+  return cs.sort((a, b) => chave(a) - chave(b) || a[1] - b[1] || Math.abs(a[0]) - Math.abs(b[0]) || a[0] - b[0]);
 }
 
 // Posição do lote dentro da quadra: casas em 2x2, barracões lado a lado, demais no centro.
@@ -57,14 +53,15 @@ export function posicionar(locais) {
     por(l, [i, 0], k % 2);
   });
 
-  // demais locais: hash -> índice na sequência, com sondagem linear até caber (ordem alfabética resolve colisões)
-  const seq = sequenciaLivre(tamanhoDominio(demais.length + casas.length + Math.ceil(galpoes.length / 2)));
+  // demais locais: hash -> índice inicial (0..DOMINIO-1) na sequência, sondagem adiante (passo derivado do hash) até caber (ordem alfabética resolve colisões)
+  const seq = sequenciaLivre(demais.length + casas.length);
   const casasPorQuadra = new Map(); // quadra -> lotes já usados
   for (const l of [...demais, ...casas].sort(porNome)) {
     const casa = l.desenho === 'casa';
     // casa completa primeiro uma quadra de casas já aberta (4 por quadra); senão sonda a partir do hash
     const aberta = casa ? seq.find((q) => (casasPorQuadra.get(cel(...q)) ?? 4) < 4) : null;
-    for (let k = hash(l.nome) % seq.length; ; k = (k + 1) % seq.length) {
+    const h = hash(l.nome);
+    for (let k = h % DOMINIO; ; k++) {
       const q = aberta ?? seq[k], c = cel(...q);
       if (usadas.has(c) && !aberta) continue;
       const lote = casa ? casasPorQuadra.get(c) ?? 0 : 0;

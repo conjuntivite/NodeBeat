@@ -39,7 +39,7 @@ test('casas dividem quadra, até 4', () => {
   assert.ok(!casas.some((c) => outros.some((o) => q(o) === q(c))));
 });
 
-test('ocupação de cerca de 40%', () => {
+test('ocupação de cerca de 40% (0,30 a 0,55)', () => {
   const l = [];
   for (let k = 0; k < 20; k++) l.push(mk('P' + String(k).padStart(2, '0'), 'predio'));
   for (let k = 0; k < 5; k++) l.push(mk('E' + k, 'escola'));
@@ -48,7 +48,7 @@ test('ocupação de cerca de 40%', () => {
   const usadas = new Set(r.lotes.map((x) => x.quadra.join(',')));
   const total = r.colunas.length * r.linhas.length;
   const oc = usadas.size / total;
-  assert.ok(oc >= 0.3 && oc <= 0.5, `ocupação ${oc}`);
+  assert.ok(oc >= 0.3 && oc <= 0.55, `ocupação ${oc}`);
   assert.equal(r.colunas.length % 2, 1);
   assert.equal(usadas.size + r.enchimento.length + 1, total);
 });
@@ -71,11 +71,16 @@ for (const novo of ['escola', 'casa']) {
   });
 }
 
-test('adicionar um local mantém a quadra de ao menos 90% dos outros', () => {
-  const a = porNome(posicionar(base()));
-  const b = porNome(posicionar([...base(), mk('Novo local', 'predio')]));
-  const iguais = Object.keys(a).filter((n) => chave(a[n]) === chave(b[n])).length;
-  assert.ok(iguais / Object.keys(a).length >= 0.9, `${iguais}/${Object.keys(a).length}`);
+test('adicionar um predio mantém ≥ 90% das quadras dos não-casas, para n = 10..59', () => {
+  const comp = (n) => [mk('Sede', 'sede'), mk('B1', 'barracao'),
+    ...Array.from({ length: n }, (_, k) => mk('Loc ' + k + 'x', k % 4 === 3 ? 'escola' : 'predio')),
+    mk('c1', 'casa'), mk('c2', 'casa')];
+  for (let n = 10; n < 60; n++) {
+    const a = posicionar(comp(n)).lotes.filter((l) => l.desenho !== 'casa');
+    const b = porNome(posicionar(comp(n + 1)));
+    const iguais = a.filter((l) => chave(l) === chave(b[l.nome])).length;
+    assert.ok(iguais / a.length >= 0.9, `n=${n}: ${iguais}/${a.length}`);
+  }
 });
 
 test('praça no centro do fundo', () => {

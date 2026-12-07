@@ -6,37 +6,31 @@ import { rota } from './ruas.js';
 import { PALETA as P } from './cena.js';
 
 // ---------- cor por local ----------
-const PALETAS = {
-  predio: { casca: [0xaab1bb, 0xa3b4c4, 0xb4aeb8, 0xaab8b0], luz: [P.teal, 0x9fe6ff, 0x7cf0b0] },
-  escola: { casca: [0xe8e2d4, 0xe6dcc0, 0xd8e4ea], luz: [0x2b6cb0, 0x2b8a6c, 0xb0562b] },
-  barracao: { casca: [0x9aa3b2, 0x8f9cab, 0xa8a090, 0x8aa098], luz: [0x9fe6ff, 0xb4ffd0, 0xffe2a0] },
-  casa: { casca: [0xe8dcc8, 0xd8e2d0, 0xd9d4e6, 0xe6d0c8], luz: [0xffd39a, 0xffe2b0] },
-  sede: { casca: [0xdfe6ee], luz: [P.marca] },
-};
+const css = (n) => `#${n.toString(16).padStart(6, '0')}`;
 
 function hash(s) { // FNV-1a
-  let h = 0x811c9dc5;
-  for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 0x01000193) >>> 0;
+  let h = 2166136261;
+  for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0;
   return h;
 }
 
 // Cor determinística por nome, numa paleta curta por desenho. Firewall sempre no acento vermelho/laranja.
 export function variacao(nome, desenho, fw = false) {
-  if (fw) return { casca: 0xc4482a, luz: P.fwLuz };
-  const p = PALETAS[desenho] ?? PALETAS.predio, h = hash(nome);
+  if (fw) return { casca: P.fw, luz: P.fwLuz };
+  const p = P.variacoes[desenho] ?? P.variacoes.predio, h = hash(nome);
   return { casca: p.casca[h % p.casca.length], luz: p.luz[(h >>> 8) % p.luz.length] };
 }
 
 // ---------- materiais e utilitários ----------
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.1, ...o });
-const neon = (color, i = 2) => new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: i, roughness: 1 });
+const neon = (color, i = 2) => new THREE.MeshStandardMaterial({ color: P.preto, emissive: color, emissiveIntensity: i, roughness: 1 });
 
 function materiais() {
   return {
     rua: std(P.rua, { roughness: 0.75, metalness: 0.05 }),
     calcada: std(P.calcada, { roughness: 0.8 }),
     quadra: std(P.quadra, { roughness: 0.85 }),
-    faixa: std(P.faixa, { roughness: 0.6, emissive: 0x2a2d33, emissiveIntensity: 0.4 }),
+    faixa: std(P.faixa, { roughness: 0.6, emissive: P.faixaBrilho, emissiveIntensity: 0.4 }),
     poste: std(P.poste, { metalness: 0.7, roughness: 0.35 }),
     luzPoste: neon(P.luzPoste, 3.2),
     cabo: neon(P.teal, 1.3),
@@ -54,7 +48,7 @@ function texJanelas(colunas, linhas, acesas, quente = true, seed = 1) {
   const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
   for (let y = 0; y < linhas; y++) for (let x = 0; x < colunas; x++) {
     if (rnd() > acesas) continue;
-    g.fillStyle = quente ? (rnd() > 0.3 ? '#ffd39a' : '#fff1d6') : (rnd() > 0.4 ? '#9fe6ff' : '#e6fbff');
+    g.fillStyle = quente ? (rnd() > 0.3 ? css(P.janelaQuente) : css(P.janelaQuente2)) : (rnd() > 0.4 ? css(P.janelaFria) : css(P.janelaFria2));
     g.fillRect(x * 16 + 3, y * 16 + 4, 10, 8);
   }
   const t = new THREE.CanvasTexture(c);
@@ -86,8 +80,8 @@ function telhado(g, c, w, d, h, caida, casca, telha) {
 function predioEnchimento(x, z, w, d, h, seed) {
   const g = new THREE.Group();
   const tj = texJanelas(Math.round(w * 3), Math.max(2, Math.round(h * 2.5)), 0.14, seed % 3 !== 0, seed);
-  const lado = new THREE.MeshStandardMaterial({ color: 0x4b515b, metalness: 0.3, roughness: 0.55, emissive: 0xffffff, emissiveMap: tj, emissiveIntensity: 0.18 });
-  const topo = std(0x565c66, { roughness: 0.7 });
+  const lado = new THREE.MeshStandardMaterial({ color: P.enchLado, metalness: 0.3, roughness: 0.55, emissive: P.branco, emissiveMap: tj, emissiveIntensity: 0.18 });
+  const topo = std(P.enchTopo, { roughness: 0.7 });
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [lado, lado, topo, topo, lado, lado]);
   m.position.set(x, Y + h / 2, z); m.castShadow = m.receiveShadow = true;
   g.add(m);
@@ -99,7 +93,7 @@ function predio(c, cores, M) {
   const g = new THREE.Group();
   const andares = 16, hA = 0.62, w = 3.2, seed = hash(`${c.x},${c.z}`) % 997;
   const tj = texJanelas(10, andares, 0.35, true, seed);
-  const pele = new THREE.MeshStandardMaterial({ color: cores.casca, metalness: 0.55, roughness: 0.3, emissive: 0xffffff, emissiveMap: tj, emissiveIntensity: 0.55 });
+  const pele = new THREE.MeshStandardMaterial({ color: cores.casca, metalness: 0.55, roughness: 0.3, emissive: P.branco, emissiveMap: tj, emissiveIntensity: 0.55 });
   const topoM = std(P.predio, { metalness: 0.3, roughness: 0.4 });
   const h = andares * hA;
   const corpo = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), [pele, pele, topoM, topoM, pele, pele]);
@@ -111,7 +105,7 @@ function predio(c, cores, M) {
   g.add(caixa(M.predio, w * 0.25, 0.25, w * 0.25, c.x + 0.9, Y + h + 0.12, c.z + 0.9));
   const antena = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.6, 6), M.poste);
   antena.position.set(c.x - 0.8, Y + h + 0.8, c.z - 0.6); g.add(antena);
-  const farol = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), neon(0xff3b3b, 4));
+  const farol = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), neon(P.alerta, 4));
   farol.position.set(c.x - 0.8, Y + h + 1.62, c.z - 0.6); g.add(farol);
   g.add(caixa(neon(cores.luz, 1.2), w * 0.5, 0.5, 0.04, c.x, 0.6, c.z - w / 2 - 0.03, false)); // portaria iluminada
   return { g, topo: Y + h + 2 };
@@ -148,7 +142,7 @@ function escola(c, cores, M) {
   const seed = hash(`${c.x},${c.z}`) % 997;
   const parede = std(cores.casca, { roughness: 0.75 });
   const faixa = std(cores.luz, { metalness: 0.2, roughness: 0.4 });
-  const fachada = new THREE.MeshStandardMaterial({ color: cores.casca, roughness: 0.75, emissive: 0xffffff, emissiveMap: texJanelas(14, 2, 0.8, false, seed), emissiveIntensity: 0.35 });
+  const fachada = new THREE.MeshStandardMaterial({ color: cores.casca, roughness: 0.75, emissive: P.branco, emissiveMap: texJanelas(14, 2, 0.8, false, seed), emissiveIntensity: 0.35 });
   const bloco = (x, z, w, d) => {
     const h = 1.6;
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [fachada, fachada, parede, parede, fachada, fachada]);
@@ -157,8 +151,8 @@ function escola(c, cores, M) {
   };
   bloco(c.x, c.z - 1.6, 5.0, 1.6);
   bloco(c.x + 1.7, c.z + 0.8, 1.6, 3.2);
-  g.add(caixa(std(0x2e7d4f, { roughness: 0.9 }), 2.6, 0.02, 1.8, c.x - 1.0, 0.35, c.z + 1.0, false)); // quadra
-  const linha = neon(0xffffff, 0.5);
+  g.add(caixa(std(P.gramado, { roughness: 0.9 }), 2.6, 0.02, 1.8, c.x - 1.0, 0.35, c.z + 1.0, false)); // quadra
+  const linha = neon(P.branco, 0.5);
   for (const [w, d, x, z] of [[2.4, 0.03, 0, -0.8], [2.4, 0.03, 0, 0.8], [0.03, 1.6, -1.2, 0], [0.03, 1.6, 1.2, 0], [0.03, 1.6, 0, 0]])
     g.add(caixa(linha, w, 0.02, d, c.x - 1.0 + x, 0.37, c.z + 1.0 + z, false));
   const mastro = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.2, 6), M.poste);
@@ -192,7 +186,7 @@ function casa(c, cores, M) {
 function letreiro(texto, cor, maxL, altura) {
   const g = new THREE.Group();
   g.visible = false;
-  const m = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveIntensity: 2.6, roughness: 1 });
+  const m = new THREE.MeshStandardMaterial({ color: P.preto, emissive: P.branco, emissiveIntensity: 2.6, roughness: 1 });
   g.add(caixa(std(P.predioEscuro, { metalness: 0.4, roughness: 0.5 }), 1, 1, 0.05, 0, 0, 0));
   for (const s of [-1, 1]) {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.98), m);
@@ -200,17 +194,18 @@ function letreiro(texto, cor, maxL, altura) {
     g.add(p);
   }
   const desenhar = () => {
+    if (g.userData.morto) return; // a cidade foi remontada antes da fonte chegar: não cria textura órfã
     const f = '500 96px Poppins', pad = 48;
     const c = document.createElement('canvas'), x = c.getContext('2d');
     x.font = f;
     const larg = Math.ceil(x.measureText(texto).width) + 2 * pad;
     c.width = larg; c.height = 160;
-    x.fillStyle = '#070b0a'; x.fillRect(0, 0, c.width, c.height);
-    const css = `#${new THREE.Color(cor).getHexString()}`;
+    x.fillStyle = css(P.letreiroFundo); x.fillRect(0, 0, c.width, c.height);
+    const neonCss = css(cor);
     x.font = f; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.shadowColor = css; x.shadowBlur = 24; x.fillStyle = css;
+    x.shadowColor = neonCss; x.shadowBlur = 24; x.fillStyle = neonCss;
     x.fillText(texto, larg / 2, 84); x.fillText(texto, larg / 2, 84);
-    x.shadowBlur = 0; x.fillStyle = '#f4ffe0'; x.fillText(texto, larg / 2, 84);
+    x.shadowBlur = 0; x.fillStyle = css(P.letreiroMiolo); x.fillText(texto, larg / 2, 84);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
@@ -218,7 +213,6 @@ function letreiro(texto, cor, maxL, altura) {
     const w = Math.min(maxL, altura * larg / 160), h = w * 160 / larg;
     g.scale.set(w, h, 1);
     g.visible = true;
-    console.debug('[tv3d] letreiro', texto, w.toFixed(2), h.toFixed(2), `${larg}x160`);
   };
   document.fonts.load('500 64px Poppins').then(desenhar, desenhar);
   return g;
@@ -229,7 +223,7 @@ function sede(c, cores, M, letra, az = 0) {
   const g = new THREE.Group();
   const w = 2.6, d = 5.2, h = 3.6;
   const seed = hash(`${c.x},${c.z}`) % 997;
-  const vidro = new THREE.MeshStandardMaterial({ color: 0x2a3340, metalness: 0.9, roughness: 0.15, emissive: 0xffffff, emissiveMap: texJanelas(8, 8, 0.9, false, seed), emissiveIntensity: 0.8 });
+  const vidro = new THREE.MeshStandardMaterial({ color: P.vidro, metalness: 0.9, roughness: 0.15, emissive: P.branco, emissiveMap: texJanelas(8, 8, 0.9, false, seed), emissiveIntensity: 0.8 });
   const topo = std(P.predio, { metalness: 0.3, roughness: 0.4 });
   const corpo = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [vidro, vidro, topo, topo, vidro, vidro]);
   corpo.position.set(c.x, Y + h / 2, c.z); corpo.castShadow = corpo.receiveShadow = true;
@@ -260,11 +254,11 @@ const DESENHOS = { predio, escola, barracao, casa, sede };
 const PLATAFORMA = { predio: [Q - 0.4, Q - 0.4], escola: [Q - 0.4, Q - 0.4], barracao: [2.8, Q - 0.4], sede: [2.8, Q - 0.4], casa: [2.8, 2.8] };
 
 // ---------- plataforma de destaque (placa teal com borda neon e halo no chão) ----------
-function texGrade(cor = '#34e0d0', fundo = '#04201e') {
+function texGrade(cor = P.teal, fundo = P.platFundo) {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d');
-  g.fillStyle = fundo; g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = cor; g.lineWidth = 2; g.globalAlpha = 0.55;
+  g.fillStyle = css(fundo); g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = css(cor); g.lineWidth = 2; g.globalAlpha = 0.55;
   for (let k = 0; k <= 256; k += 32) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, 256); g.stroke(); g.beginPath(); g.moveTo(0, k); g.lineTo(256, k); g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
@@ -272,8 +266,8 @@ function texGrade(cor = '#34e0d0', fundo = '#04201e') {
 function baseDestaque(c, w, d, grade, cor = P.teal) {
   const g = new THREE.Group();
   const borda = neon(cor, 1.6);
-  const topoM = new THREE.MeshStandardMaterial({ color: 0x0a1f1e, emissive: 0xffffff, emissiveMap: grade, emissiveIntensity: 0.9, roughness: 0.4, metalness: 0.3 });
-  const lado = std(0x123b38, { emissive: cor, emissiveIntensity: 0.35 });
+  const topoM = new THREE.MeshStandardMaterial({ color: P.platTopo, emissive: P.branco, emissiveMap: grade, emissiveIntensity: 0.9, roughness: 0.4, metalness: 0.3 });
+  const lado = std(P.platLado, { emissive: cor, emissiveIntensity: 0.35 });
   const laje = new THREE.Mesh(new THREE.BoxGeometry(w, 0.3, d), [lado, lado, topoM, lado, lado, lado]);
   laje.position.set(c.x, Y + 0.15, c.z); laje.receiveShadow = true; g.add(laje);
   const e = 0.09;
@@ -313,6 +307,7 @@ function curvaRuas(pts, raio = 0.6) {
 // ---------- montagem ----------
 function limpar(cena) {
   cena.cidade.traverse((o) => {
+    o.userData.morto = true;
     o.geometry?.dispose();
     o.dispose?.(); // InstancedMesh
     for (const m of [].concat(o.material ?? [])) { m.emissiveMap?.dispose(); m.map?.dispose(); m.dispose(); }
@@ -326,7 +321,7 @@ function limpar(cena) {
 
 export function montarCidade(cena, layout) {
   limpar(cena);
-  const cidade = cena.cidade, M = materiais(), grade = texGrade(), gradeSede = texGrade('#c2f86c', '#0f1a04'), gradeFw = texGrade('#ff7a4d', '#240d04');
+  const cidade = cena.cidade, M = materiais(), grade = texGrade(), gradeSede = texGrade(P.marca, P.platFundoSede), gradeFw = texGrade(P.fwLuz, P.platFundoFw);
   const { colunas, linhas } = layout;
   const xMin = colunas[0] * B - B / 2, xMax = colunas.at(-1) * B + B / 2;
   const zMin = linhas[0] * B - B / 2, zMax = linhas.at(-1) * B + B / 2;
@@ -385,7 +380,6 @@ export function montarCidade(cena, layout) {
   layout.lotes.forEach((l, k) => {
     const cores = variacao(l.nome, l.desenho, l.fw);
     const obra = (DESENHOS[l.desenho] ?? predio)(l.centro, cores, M, l.letreiro, az, l.fw);
-    if (['sede', 'barracao'].includes(l.desenho) || l.fw) console.debug('[tv3d] lote', l.nome, l.quadra.join(','), l.lote, l.desenho, l.fw);
     const [bw, bd] = PLATAFORMA[l.desenho] ?? PLATAFORMA.predio;
     const ehSede = l.desenho === 'sede' && !l.fw, corBase = ehSede ? P.marca : l.fw ? P.fwLuz : P.teal;
     const base = baseDestaque(l.centro, bw, bd, ehSede ? gradeSede : l.fw ? gradeFw : grade, corBase);

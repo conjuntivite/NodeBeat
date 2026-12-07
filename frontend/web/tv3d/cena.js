@@ -11,11 +11,24 @@ import { CSS2DRenderer } from './vendor/three/addons/renderers/CSS2DRenderer.js'
 import { B, Q } from './layout.js';
 
 export const PALETA = {
-  fundo: 0x1a1e24, chao: 0x23272e, calcada: 0x3b4049, rua: 0x1c1f25, faixa: 0x6a707a,
+  fundo: 0x1a1e24, chao: 0x23272e, calcada: 0x3b4049, rua: 0x1c1f25, faixa: 0x6a707a, faixaBrilho: 0x2a2d33,
   quadra: 0x2e333b, predio: 0xc9ced6, predioEscuro: 0x3a3f48, vidro: 0x2a3340,
   teal: 0x34e0d0, tealFraco: 0x1b6f69, poste: 0x6a6f78, luzPoste: 0xffd9a0,
-  fw: 0x8a3a2a, fwLuz: 0xff7a4d, escola: 0xe8e2d4, escolaFaixa: 0x2b6cb0,
-  marca: 0xc2f86c, // faixa de luz da sede (limão da marca)
+  fw: 0xc4482a, fwLuz: 0xff7a4d, escola: 0xe8e2d4, escolaFaixa: 0x2b6cb0,
+  marca: 0xc2f86c, // faixa de luz e letreiro da sede (limão da marca)
+  branco: 0xffffff, preto: 0x000000, ceu: 0xb8c6d6, grade: 0x2c313a, praca: 0x1e2228,
+  globo: 0x07121c, globoLuz: 0x0a2a3a, enchLado: 0x4b515b, enchTopo: 0x565c66, alerta: 0xff3b3b, gramado: 0x2e7d4f,
+  platTopo: 0x0a1f1e, platLado: 0x123b38, platFundo: 0x04201e, platFundoSede: 0x0f1a04, platFundoFw: 0x240d04,
+  janelaQuente: 0xffd39a, janelaQuente2: 0xfff1d6, janelaFria: 0x9fe6ff, janelaFria2: 0xe6fbff,
+  letreiroFundo: 0x070b0a, letreiroMiolo: 0xf4ffe0,
+  // cor por desenho (variacao em maquetes.js): casca e luz de acento
+  variacoes: {
+    predio: { casca: [0xaab1bb, 0xa3b4c4, 0xb4aeb8, 0xaab8b0], luz: [0x34e0d0, 0x9fe6ff, 0x7cf0b0] },
+    escola: { casca: [0xe8e2d4, 0xe6dcc0, 0xd8e4ea], luz: [0x2b6cb0, 0x2b8a6c, 0xb0562b] },
+    barracao: { casca: [0x9aa3b2, 0x8f9cab, 0xa8a090, 0x8aa098], luz: [0x9fe6ff, 0xb4ffd0, 0xffe2a0] },
+    casa: { casca: [0xe8dcc8, 0xd8e2d0, 0xd9d4e6, 0xe6d0c8], luz: [0xffd39a, 0xffe2b0] },
+    sede: { casca: [0xdfe6ee], luz: [0xc2f86c] },
+  },
 };
 
 export const R = 5.3; // raio do globo (peça central da cena)
@@ -60,8 +73,8 @@ export function criarCena(elCena, elRotulos) {
   controls.minZoom = 0.3; controls.maxZoom = 2.5;
   controls.update();
 
-  scene.add(new THREE.HemisphereLight(0xb8c6d6, 0x1a1e24, 0.8));
-  const sol = new THREE.DirectionalLight(0xffffff, 2.4);
+  scene.add(new THREE.HemisphereLight(PALETA.ceu, PALETA.fundo, 0.8));
+  const sol = new THREE.DirectionalLight(PALETA.branco, 2.4);
   sol.position.set(-40, 70, 30);
   sol.castShadow = true;
   sol.shadow.mapSize.set(4096, 4096);
@@ -77,13 +90,13 @@ export function criarCena(elCena, elRotulos) {
   composer.addPass(new OutputPass());
 
   const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, metalness: 0.1, ...o });
-  const neon = (c, i) => new THREE.MeshStandardMaterial({ color: 0x000000, emissive: c, emissiveIntensity: i, roughness: 1 });
+  const neon = (c, i) => new THREE.MeshStandardMaterial({ color: PALETA.preto, emissive: c, emissiveIntensity: i, roughness: 1 });
 
   // chão e grade sutil fora da cidade
   const chao = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat(PALETA.chao, { roughness: 0.9 }));
   chao.rotation.x = -Math.PI / 2; chao.position.y = -0.02; chao.receiveShadow = true;
   scene.add(chao);
-  const grade = new THREE.GridHelper(400, 100, 0x2c313a, 0x2c313a);
+  const grade = new THREE.GridHelper(400, 100, PALETA.grade, PALETA.grade);
   grade.position.y = -0.01;
   scene.add(grade);
 
@@ -91,7 +104,7 @@ export function criarCena(elCena, elRotulos) {
   scene.add(cidade);
 
   // praça em [0, 0]: laje escura, anéis neon e o globo rente ao chão
-  const praca = new THREE.Mesh(new THREE.BoxGeometry(Q, 0.34, Q), mat(0x1e2228, { roughness: 0.5, metalness: 0.4 }));
+  const praca = new THREE.Mesh(new THREE.BoxGeometry(Q, 0.34, Q), mat(PALETA.praca, { roughness: 0.5, metalness: 0.4 }));
   praca.position.set(0, 0.17, 0); praca.receiveShadow = true;
   scene.add(praca);
   for (const [r, e, o] of [[3.5, 0.06, 2.2], [4.1, 0.03, 1.4]]) {
@@ -101,7 +114,7 @@ export function criarCena(elCena, elRotulos) {
   const globo = new THREE.Group();
   globo.position.set(0, 0.36 + R, 0);
   scene.add(globo);
-  globo.add(new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), new THREE.MeshStandardMaterial({ color: 0x07121c, metalness: 0.6, roughness: 0.25, emissive: 0x0a2a3a, emissiveIntensity: 0.6 })));
+  globo.add(new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), new THREE.MeshStandardMaterial({ color: PALETA.globo, metalness: 0.6, roughness: 0.25, emissive: PALETA.globoLuz, emissiveIntensity: 0.6 })));
   globo.add(new THREE.Mesh(new THREE.SphereGeometry(R * 1.08, 64, 48), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending,
     uniforms: { cor: { value: new THREE.Color(PALETA.teal) } },

@@ -1,8 +1,8 @@
 import pytest
 
 from tests.test_api_firewalls import NOVO
-from tests.test_api_mks import criar
-from nodebeat import auth
+from tests.test_api_mks import MK, criar
+from nodebeat import auth, cidade
 from nodebeat.api import create_app
 from tests.test_api_mks import SENHA, SET
 from tests.test_api_usuarios import comum, db, entrar, novo, r  # noqa: F401
@@ -86,3 +86,24 @@ async def test_letreiro_longo_ou_com_controle_e_422(client):
 
 async def test_desenho_de_id_inexistente_e_404(client):
     assert (await client.put("/api/firewalls/000000000000000000000000/desenho", json={"desenho": "casa"})).status_code == 404
+
+
+async def test_tv_locais_so_nome_e_desenho(anon, client):
+    mk = await criar(client)
+    await client.put(f"/api/mks/{mk}/desenho", json={"desenho": "escola"})
+    await client.post("/api/firewalls", json=NOVO)
+    j = (await anon.get("/api/tv/locais")).json()
+    assert {"nome": MK["nome"], "desenho": "escola"} in j
+    fws = [x for x in j if x.get("fw")]
+    assert fws and set(fws[0]) == {"nome", "desenho", "fw"} and fws[0]["desenho"] == "barracao"
+    assert all(set(x) <= {"nome", "desenho", "fw", "letreiro"} for x in j)  # nunca id/ip
+
+
+def test_locais_publicos_letreiro_so_na_sede():
+    j = cidade.locais_publicos([{"nome": "VPNS", "desenho": "sede"}, {"nome": "P", "letreiro": "X"}], [])
+    assert j == [{"nome": "P", "desenho": "predio"}, {"nome": "VPNS", "desenho": "sede", "letreiro": "VPNS"}]
+
+
+def test_locais_publicos_ordena_e_aplica_padrao():
+    j = cidade.locais_publicos([{"nome": "b", "ip_publico": "1.2.3.4"}, {"nome": "A", "desenho": "x"}], [])
+    assert j == [{"nome": "A", "desenho": "predio"}, {"nome": "b", "desenho": "predio"}]

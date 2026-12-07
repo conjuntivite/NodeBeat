@@ -1616,6 +1616,10 @@ def create_app(db, r, settings) -> FastAPI:
             tarefa.add_done_callback(lambda _: _painel_calc.pop(chave, None))
         return tv_pub.tops_publicos(c[1]["blocos"]["acesso"] if c else None)
 
+    @tv.get("/locais")
+    async def tv_locais() -> list[dict]:
+        return cidade.locais_publicos(await store.list_mks(db), await store.listar_firewalls(db))
+
     @tv.get("/sonicwall/ataques")
     async def tv_sonicwall_ataques(desde: str | None = None) -> dict:
         if not desde:

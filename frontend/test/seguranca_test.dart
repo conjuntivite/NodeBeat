@@ -85,6 +85,8 @@ class _Srv {
       '/api/mks/m1' => _res({'id': 'm1', 'nome': 'MK Beta', 'ip_tunel': '10.8.0.2', 'ip_publico': '198.51.100.20',
           'usuario': 'monitor', 'interfaces_vigiadas': []}),
       '/api/mks/m1/historico' => _res([]),
+      '/api/seguranca/evolucao' => _res({'dias': []}),
+      '/api/mks/m1/seguranca/linha-do-tempo' => _res([]),
       _ => _res(null, 404),
     };
   }));
@@ -263,6 +265,17 @@ void main() {
     expect(s.escritas.last.url.path, '/api/mks/m1/bloqueios');
     expect(jsonDecode(s.escritas.last.body), {'ips': ['198.51.100.8'], 'confirmar_winbox': false});
     expect(find.text('Sou eu'), findsOneWidget); // a caixa do Winbox do confirmarBloqueio
+  });
+
+  testWidgets('achado com limpo_em mostra Voltou e a data da limpeza', (t) async {
+    final s = _Srv(_seg(achados: [
+      {..._achado('usuario:svc', 'Usuário desconhecido: svc (full)'), 'limpo_em': '2026-12-03T15:00:00+00:00'},
+      _achado('ssh', 'SSH aberto para a internet', gravidade: 'exposicao'),
+    ]));
+    await _detalhe(t, s);
+    expect(find.text('Voltou'), findsOneWidget);
+    expect(find.textContaining('limpo em 03/12'), findsOneWidget);
+    expect(find.text('Linha do tempo'), findsOneWidget);
   });
 
   testWidgets('é nosso envia PUT e some da lista', (t) async {

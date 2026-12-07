@@ -19,6 +19,9 @@ const rotuloCategoria = {
   // saúde do firewall (%)
   'cpu': 'CPU %',
   'ram': 'Memória %',
+  // evolução da segurança (MKs por dia)
+  'invadida': 'Invadidas',
+  'exposta': 'Expostas',
 };
 
 /// Cor de cada categoria; o gráfico sempre traz o rótulo ao lado (cor nunca é a única pista).
@@ -30,6 +33,8 @@ Color corCategoria(TradeTokens t, String cat) => switch (cat) {
       'alertas' => t.chart2,
       'clientes' || 'cpu' => t.chart1,
       'ram' => t.chart3,
+      'invadida' => t.negative,
+      'exposta' => t.warning,
       _ => t.chart4,
     };
 

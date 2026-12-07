@@ -650,10 +650,12 @@ class Achado {
         alvo = j['alvo'] ?? '',
         corrigivel = j['corrigivel'] == true,
         nota = j['nota'],
+        limpoEm = j['limpo_em'],
         comandos = _textos(j['comandos']);
   final String chave, tipo, gravidade, titulo, detalhe, alvo;
   final bool corrigivel;
   final String? nota;
+  final String? limpoEm; // ISO: já foi limpo pelo NodeBeat e voltou
   final List<String> comandos;
 }
 
@@ -1564,6 +1566,29 @@ class ApiClient {
       [for (final j in await _send('GET', '/seguranca')) SegurancaResumo.fromJson(j)];
 
   Future<SegurancaMk> seguranca(String id) async => SegurancaMk.fromJson(await _send('GET', '/mks/$id/seguranca'));
+
+  /// Por dia (SP): quantas MKs estavam invadidas, expostas, ok ou sem leitura.
+  Future<List<({String dia, int invadida, int exposta, int ok, int semLeitura})>> evolucaoSeguranca({int dias = 30}) async => [
+        for (final d in (await _send('GET', '/seguranca/evolucao?dias=$dias'))['dias'] as List)
+          (
+            dia: '${d['dia']}',
+            invadida: (d['invadida'] as num).toInt(),
+            exposta: (d['exposta'] as num).toInt(),
+            ok: (d['ok'] as num).toInt(),
+            semLeitura: (d['sem_leitura'] as num).toInt(),
+          ),
+      ];
+
+  /// Mudanças de estado/achados de uma MK, da mais nova para a mais velha.
+  Future<List<({DateTime em, String estado, List<String> entraram, List<String> sairam})>> linhaDoTempo(String id) async => [
+        for (final l in await _send('GET', '/mks/$id/seguranca/linha-do-tempo') as List)
+          (
+            em: DateTime.parse(l['em'] as String),
+            estado: '${l['estado']}',
+            entraram: _textos(l['entraram']),
+            sairam: _textos(l['sairam']),
+          ),
+      ];
 
   Future<List<SegurancaResumo>> verificarSeguranca({String? mkId}) async =>
       [for (final j in await _send('POST', '/seguranca/verificar', body: {'mk_id': mkId})) SegurancaResumo.fromJson(j)];

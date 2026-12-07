@@ -7,6 +7,7 @@ import '../theme/tokens.g.dart';
 import '../widgets/barra_carregamento.dart';
 import '../widgets/bloqueio.dart';
 import '../widgets/common.dart';
+import '../widgets/seguranca_historico.dart';
 import '../widgets/shell.dart';
 import 'seguranca.dart';
 
@@ -169,6 +170,8 @@ class _SegurancaMkScreenState extends State<SegurancaMkScreen> {
                   _atacantes(t, s, admin),
                   SizedBox(height: t.space4),
                   _bloqueados(t, s, admin),
+                  SizedBox(height: t.space4),
+                  LinhaDoTempoCard(api: widget.api, id: widget.id),
                 ]),
         );
       },
@@ -215,7 +218,11 @@ class _SegurancaMkScreenState extends State<SegurancaMkScreen> {
       Wrap(spacing: t.space2, runSpacing: t.space1, crossAxisAlignment: WrapCrossAlignment.center, children: [
         a.gravidade == 'invasao' ? Selo('Invasão', t.negative) : Selo('Exposição', t.warning),
         Text(a.titulo, style: TradeType.bodyMd.copyWith(color: t.fgPrimary, fontWeight: FontWeight.w500)),
+        if (a.limpoEm != null) Selo('Voltou', t.negative),
       ]),
+      if (a.limpoEm != null)
+        Text('limpo em ${formatDateTime(a.limpoEm).split(' ').first.substring(0, 5)} e apareceu de novo',
+            style: TradeType.bodySm.copyWith(color: t.negative)),
       if (a.detalhe.isNotEmpty) Text(a.detalhe, style: fraco),
       if (a.nota != null) Text(a.nota!, style: TradeType.bodySm.copyWith(color: t.warning)),
       if (admin && bloqueado && a.corrigivel) Text(msgPolicy, style: TradeType.bodySm.copyWith(color: t.warning)),

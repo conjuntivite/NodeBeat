@@ -9,6 +9,7 @@ import '../widgets/barra_carregamento.dart';
 import '../widgets/bloqueio.dart';
 import '../widgets/common.dart';
 import '../widgets/grade.dart';
+import '../widgets/seguranca_historico.dart';
 import '../widgets/shell.dart';
 
 export 'seguranca_mk.dart';
@@ -341,6 +342,8 @@ class _SegurancaScreenState extends State<SegurancaScreen> with Carrega<Seguranc
                   Text('Nenhuma MK cadastrada.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
                 else ...[
                   _indicadores(t, lista),
+                  SizedBox(height: t.space4),
+                  EvolucaoSegurancaCard(api: widget.api),
                   SizedBox(height: t.space6),
                   Align(
                     alignment: Alignment.centerLeft,

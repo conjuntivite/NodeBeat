@@ -550,3 +550,12 @@ async def test_evolucao_e_linha_do_tempo(client, bia, db):
     linhas = (await bia.get(f"/api/mks/{id}/seguranca/linha-do-tempo")).json()
     assert [l["estado"] for l in linhas] == ["ok", "invadida"] and linhas[0]["sairam"] == ["usuario:svc"]
     assert (await client.get("/api/mks/nao-existe/seguranca/linha-do-tempo")).status_code == 404
+
+
+async def test_desfazer_correcao_tira_dos_limpos(client, db, sessao):
+    id = await criar(client)
+    await store.marcar_limpos(db, id, ["agendamento:x"], "ana", datetime.now(UTC))
+    await store.set_anterior(db, id, "agendamento:x", {"itens": []})
+    sessao["mk"].menus.setdefault("/system/scheduler/print", [])
+    await client.delete(f"/api/mks/{id}/correcoes/agendamento:x")
+    assert "agendamento:x" not in await store.limpos(db, id)

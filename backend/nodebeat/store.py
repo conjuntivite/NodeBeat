@@ -653,7 +653,8 @@ async def garantir_indices_seg(db) -> None:
 async def gravar_seg_hist(db, mk_id: str, em: datetime, estado: str, chaves: list[str], antes: dict | None) -> bool:
     """Uma linha só quando o estado ou o conjunto de achados muda em relação à leitura anterior (seg:<id>)."""
     antigas = {a["chave"] for a in (antes or {}).get("achados", [])}
-    if antes and antes.get("estado") == estado and antigas == set(chaves):
+    if (antes and antes.get("estado") == estado and antigas == set(chaves)
+            and await db.seg_hist.find_one({"mk_id": mk_id}, {"_id": 1})):  # sem nenhuma linha (deploy): grava
         return False
     await db.seg_hist.insert_one({"mk_id": mk_id, "em": em, "estado": estado, "chaves": sorted(chaves),
                                   "entraram": sorted(set(chaves) - antigas), "sairam": sorted(antigas - set(chaves))})
@@ -664,6 +665,10 @@ async def marcar_limpos(db, mk_id: str, chaves: list[str], por: str, em: datetim
     for c in chaves:
         await db.seg_limpos.update_one({"_id": f"{mk_id}:{c}"},
                                        {"$set": {"mk_id": mk_id, "chave": c, "por": por, "em": em}}, upsert=True)
+
+
+async def desmarcar_limpo(db, mk_id: str, chave: str) -> None:
+    await db.seg_limpos.delete_one({"_id": f"{mk_id}:{chave}"})
 
 
 async def limpos(db, mk_id: str) -> dict[str, datetime]:

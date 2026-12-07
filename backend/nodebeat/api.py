@@ -1237,6 +1237,7 @@ def create_app(db, r, settings) -> FastAPI:
                 seguranca.desarmar_revert(api, chave)
         await _rw(mk, usar)
         await store.set_anterior(db, id, chave, None)
+        await store.desmarcar_limpo(db, id, chave)  # voltou de propósito: não é reinvasão
         await _registrar_alteracao(mk, f"Correção {chave} desfeita, por {user['usuario']}")
         await _seg_atualizar(mk)
         return Response(status_code=204)

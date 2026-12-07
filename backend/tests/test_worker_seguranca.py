@@ -137,3 +137,12 @@ async def test_chave_limpa_em_outra_mk_nao_e_reinvasao(db, r, monkeypatch):
     tipos = [e["tipo"] for e in eventos if e["mk"]["id"] == id]  # a outra MK lê o mesmo svc: lá é reinvasão
     assert tipos == ["usuario"]
     assert all("limpo_em" not in a for a in (await history.ler_seguranca(r, id))["achados"])
+
+
+async def test_primeira_leitura_depois_do_deploy_grava_mesmo_sem_mudanca(db, r, monkeypatch):
+    id = await mk_id(db)
+    await rodar(db, r, lambda api: leitura(), monkeypatch)
+    await db.seg_hist.delete_many({})  # como logo após o deploy: seg:<id> existe, histórico vazio
+    await rodar(db, r, lambda api: leitura(), monkeypatch, depois=1)
+    await rodar(db, r, lambda api: leitura(), monkeypatch, depois=2)
+    assert len(await hist(db, id)) == 1

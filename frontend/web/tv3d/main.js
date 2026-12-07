@@ -44,7 +44,7 @@ export async function remontar() {
 const pulsoVS = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }';
 const pulsoFS = `uniform float cabeca; uniform float cauda; uniform vec3 cor; varying vec2 vUv;
 void main(){ float d = cabeca - vUv.x; if (d < 0. || d > cauda) discard; float k = 1. - d / cauda; k = k*k;
-  vec3 c = mix(cor, vec3(1.), smoothstep(.85, 1., k)); gl_FragColor = vec4(c * (0.6 + 5.*k), k); }`;
+  vec3 c = mix(cor, vec3(1.), smoothstep(.85, 1., k)); gl_FragColor = vec4(c * (1.5 + 8.*k), k); }`;
 
 function etiquetaBandeira(cc, sigla) {
   const el = document.createElement('div');
@@ -77,7 +77,8 @@ function descartarPulsos() {
 }
 
 function disparar(ataque, fonte) {
-  const l = locais.get(mapearAtaque(ataque, indice, fonte));
+  const nome = mapearAtaque(ataque, indice, fonte);
+  const l = locais.get(nome);
   if (!l) return;
   const o = origemDoPulso(ataque);
   cena.globo.updateMatrixWorld();
@@ -88,12 +89,13 @@ function disparar(ataque, fonte) {
   caminho.add(new THREE.QuadraticBezierCurve3(origem, meio, inicio));
   for (const c of l.curva.curves) caminho.add(c);
   const comp = caminho.getLength();
-  const cauda = Math.min(0.18, 6 / comp);
+  const cauda = Math.min(0.25, 10 / comp);
   const mat = new THREE.ShaderMaterial({
-    vertexShader: pulsoVS, fragmentShader: pulsoFS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: pulsoVS, fragmentShader: pulsoFS, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
     uniforms: { cabeca: { value: 0 }, cauda: { value: cauda }, cor: { value: new THREE.Color(PALETA.pulso) } },
   });
-  const m = new THREE.Mesh(new THREE.TubeGeometry(caminho, Math.ceil(comp * 8), 0.16, 10, false), mat);
+  const m = new THREE.Mesh(new THREE.TubeGeometry(caminho, Math.ceil(comp * 8), 0.2, 10, false), mat);
+  m.renderOrder = 10; // acima do chão e dos cabos
   cena.scene.add(m);
   const marca = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshBasicMaterial({ color: PALETA.pulsoMarca }));
   marca.position.copy(cena.globo.worldToLocal(origem.clone()));
@@ -101,7 +103,7 @@ function disparar(ataque, fonte) {
   const bandeira = new CSS2DObject(etiquetaBandeira(o.bandeira, ataque.pais || '??'));
   bandeira.center.set(0.5, 1.4);
   cena.scene.add(bandeira);
-  const p = { m, mat, marca, bandeira, caminho, cauda, nome: l.nome, ataque, t0: performance.now(), dur: 900 + comp * 70 };
+  const p = { m, mat, marca, bandeira, caminho, cauda, nome, ataque, t0: performance.now(), dur: 900 + comp * 70 };
   const velho = fila.entrar(p);
   if (velho) destruirPulso(velho);
 }
@@ -168,7 +170,7 @@ function listar(a, fonte) {
   const col = (cls, txt) => Object.assign(document.createElement('span'), { className: cls, textContent: txt });
   const hora = new Date(a.quando); 
   li.append(col('h num', Number.isNaN(hora.getTime()) ? '--:--:--' : hora.toLocaleTimeString('pt-BR')), col('v', a.pais || '??'),
-    col('v', `${fonte === 'sonicwall' ? 'Firewall' : a.mk_nome ?? ''} · ${String(a.via ?? '').toUpperCase()}`));
+    col('v', `${mapearAtaque(a, indice, fonte) ?? a.mk_nome ?? ''} · ${String(a.via ?? '').toUpperCase()}`));
   lista.prepend(li);
   while (lista.children.length > 6) lista.lastChild.remove();
 }
@@ -195,6 +197,9 @@ iniciarFeed({
     atualizarKpis();
   },
 });
+
+const relogio = () => { el('relogio').textContent = new Date().toLocaleTimeString('pt-BR'); };
+relogio(); setInterval(relogio, 1000);
 
 let rodando = false;
 function quadro(agora) {

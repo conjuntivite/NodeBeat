@@ -1,7 +1,7 @@
 """Tela 3D da cidade dos ataques: desenho escolhido para cada MK e firewall."""
 from __future__ import annotations
 
-DESENHOS: tuple[str, ...] = ("predio", "escola", "casa", "barracao", "sede")
+DESENHOS: tuple[str, ...] = ("predio", "escola", "casa", "barracao", "sede", "condominio")
 
 
 def letreiro_de(equip: dict) -> str:

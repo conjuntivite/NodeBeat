@@ -181,6 +181,35 @@ function casa(c, cores, M) {
   return { g, topo: Y + h + caida + 0.5 };
 }
 
+// condomínio fechado (quadra inteira): muro com faixa de luz, portaria e portão na frente, rua interna e 6 casas
+function condominio(c, cores, M) {
+  const g = new THREE.Group();
+  const L = Q - 1, hM = 0.5, e = 0.12, vao = 1.0, seed = hash(`${c.x},${c.z}`);
+  const muro = std(P.calcada, { roughness: 0.85 }), luz = neon(cores.luz, 1.8);
+  const lados = [[L, e, 0, L / 2], [e, L, -L / 2, 0], [e, L, L / 2, 0]]; // fundos e laterais
+  const trecho = (L - vao) / 2; // frente: dois trechos com o vão do portão no meio
+  for (const s of [-1, 1]) lados.push([trecho, e, s * (vao + trecho) / 2, -L / 2]);
+  for (const [w, d, x, z] of lados) {
+    g.add(caixa(muro, w, hM, d, c.x + x, Y + hM / 2, c.z + z));
+    g.add(caixa(luz, w, 0.04, d + 0.02, c.x + x, Y + hM + 0.02, c.z + z, false));
+  }
+  g.add(caixa(luz, vao, 0.4, 0.04, c.x, Y + 0.2, c.z - L / 2, false)); // portão
+  g.add(caixa(M.predio, 0.7, 0.6, 0.6, c.x + vao / 2 + 0.45, Y + 0.3, c.z - L / 2 + 0.45)); // portaria
+  g.add(caixa(M.escuro, 0.8, 0.06, 0.7, c.x + vao / 2 + 0.45, Y + 0.63, c.z - L / 2 + 0.45));
+  g.add(caixa(M.escuro, vao - 0.1, 0.02, L - 0.4, c.x, Y + 0.01, c.z + 0.1, false)); // rua interna
+  const tons = P.variacoes.condominio.casca;
+  let k = 0;
+  for (const z of [-1.1, 0.3, 1.7]) for (const s of [-1, 1]) {
+    const casca = std(tons[(seed + k++) % tons.length], { roughness: 0.75 });
+    const telha = std(new THREE.Color(casca.color).multiplyScalar(0.45), { metalness: 0.2, roughness: 0.6 });
+    const p = { x: c.x + s * 1.35, z: c.z + z }, w = 1.1, d = 0.9, h = 0.55;
+    g.add(caixa(casca, w, h, d, p.x, Y + h / 2, p.z));
+    telhado(g, p, w, d, h, 0.35, casca, telha);
+    g.add(caixa(neon(P.janelaQuente, 2), 0.26, 0.2, 0.03, p.x - s * 0.2, Y + 0.32, p.z - d / 2 - 0.015, false)); // janela acesa
+  }
+  return { g, topo: Y + 1.4 };
+}
+
 // letreiro neon: placa unitária (escalada pelo texto) com a mesma arte nos dois lados. A textura só nasce depois da
 // fonte, com o canvas já no tamanho final (textura redimensionada depois do 1º envio não atualiza na GPU).
 function letreiro(texto, cor, maxL, altura) {
@@ -250,8 +279,8 @@ function sede(c, cores, M, letra, az = 0) {
   return { g, topo: Y + h + 3.4 };
 }
 
-const DESENHOS = { predio, escola, barracao, casa, sede };
-const PLATAFORMA = { predio: [Q - 0.4, Q - 0.4], escola: [Q - 0.4, Q - 0.4], barracao: [2.8, Q - 0.4], sede: [2.8, Q - 0.4], casa: [2.8, 2.8] };
+const DESENHOS = { predio, escola, barracao, casa, sede, condominio };
+const PLATAFORMA = { predio: [Q - 0.4, Q - 0.4], escola: [Q - 0.4, Q - 0.4], barracao: [2.8, Q - 0.4], sede: [2.8, Q - 0.4], casa: [2.8, 2.8], condominio: [Q - 0.4, Q - 0.4] };
 
 // ---------- plataforma de destaque (placa teal com borda neon e halo no chão) ----------
 function texGrade(cor = P.teal, fundo = P.platFundo) {

@@ -13,19 +13,16 @@ test('posicionar é determinístico', () => {
   for (const n of Object.keys(r1)) assert.equal(chave(r1[n]), chave(r2[n]), n);
 });
 
-test('sede e barracões ficam colados à praça', () => {
-  const base = [mk('Sede', 'sede'), mk('Bar1', 'barracao'), ...[1, 2, 3, 4, 5].map((k) => mk('P' + k, 'predio'))];
-  const r = posicionar(base);
-  const n = porNome(r);
-  const [pi, pj] = r.praca;
-  assert.deepEqual(n.Sede.quadra, [pi - 1, pj]);
-  assert.deepEqual(n.Bar1.quadra, n.Sede.quadra);
-  assert.notEqual(n.Bar1.lote, n.Sede.lote);
-
-  const r3 = posicionar([mk('Sede', 'sede'), mk('Bar1', 'barracao'), mk('Bar2', 'barracao'), mk('Bar3', 'barracao')]);
-  const m = porNome(r3);
-  assert.deepEqual(m.Bar2.quadra, [r3.praca[0] + 1, r3.praca[1]]);
-  assert.deepEqual(m.Bar3.quadra, [r3.praca[0] + 1, r3.praca[1]]);
+test('nenhum desenho fica na fileira do globo; sede e barracões dividem quadra de 2 em 2', () => {
+  const tipos = ['sede', 'barracao', 'casa', 'escola', 'predio', 'condominio'];
+  const r = posicionar([mk('Sede', 'sede'), mk('Bar1', 'barracao'), mk('Bar2', 'barracao'), mk('Bar3', 'barracao'),
+    ...tipos.map((t) => mk('X' + t, t))]);
+  for (const l of r.lotes) assert.ok(l.quadra[1] >= 1, `${l.nome} na fileira do globo`);
+  const galpoes = r.lotes.filter((l) => l.desenho === 'sede' || l.desenho === 'barracao');
+  const q = (l) => l.quadra.join(',');
+  assert.equal(new Set(galpoes.map(q)).size, 3);
+  assert.equal(new Set(galpoes.map((l) => `${q(l)}/${l.lote}`)).size, galpoes.length);
+  assert.ok(!galpoes.some((g) => r.lotes.some((o) => o.desenho !== 'sede' && o.desenho !== 'barracao' && q(o) === q(g))));
 });
 
 test('casas dividem quadra, até 4', () => {

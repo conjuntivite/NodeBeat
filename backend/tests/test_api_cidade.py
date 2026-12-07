@@ -50,6 +50,12 @@ async def test_firewall_troca_desenho(client):
     assert (j["desenho"], j["letreiro"]) == ("sede", "X")
 
 
+async def test_condominio_fechado_e_aceito(client):
+    mk = await criar(client)
+    assert (await client.put(f"/api/mks/{mk}/desenho", json={"desenho": "condominio"})).status_code == 204
+    assert (await client.get(f"/api/mks/{mk}")).json()["desenho"] == "condominio"
+
+
 async def test_desenho_fora_do_catalogo_e_422(client):
     mk = await criar(client)
     assert (await client.put(f"/api/mks/{mk}/desenho", json={"desenho": "castelo"})).status_code == 422

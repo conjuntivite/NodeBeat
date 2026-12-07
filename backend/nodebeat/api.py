@@ -254,7 +254,7 @@ class EquipamentoPut(BaseModel):
 
 
 class DesenhoIn(BaseModel):
-    desenho: Literal["predio", "escola", "casa", "barracao", "sede"]
+    desenho: Literal["predio", "escola", "casa", "barracao", "sede", "condominio"]
     letreiro: str | None = Field(None, max_length=24)  # None mantém o gravado; "" volta ao nome
 
     @field_validator("letreiro")

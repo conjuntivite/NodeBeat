@@ -31,13 +31,12 @@ function deslocamento(desenho, lote) {
   return { x: 0, z: 0 };
 }
 
+// Desenhos que dividem quadra: vagas por quadra; sede e barracão dividem entre si (mesmo tamanho de lote).
+const VAGAS = { casa: 4, barracao: 2, sede: 2 };
+const grupo = (d) => (d === 'sede' ? 'barracao' : d);
+
 export function posicionar(locais) {
   const ord = [...locais].sort(porNome);
-  const de = (t) => ord.filter((l) => l.desenho === t);
-  const galpoes = [...de('sede'), ...de('barracao')];
-  const casas = de('casa');
-  const demais = ord.filter((l) => l.desenho !== 'sede' && l.desenho !== 'barracao' && l.desenho !== 'casa');
-
   const lotes = [];
   const usadas = new Set([cel(0, 0)]);
   const por = (l, quadra, lote) => {
@@ -47,25 +46,19 @@ export function posicionar(locais) {
       centro: { x: cx + o.x, z: cz + o.z }, frente: { x: cx + o.x, z: cz - B / 2 } });
   };
 
-  // sede + barracões: 2 por quadra, colados à praça (-1, +1, -2, +2...)
-  galpoes.forEach((l, k) => {
-    const n = Math.floor(k / 2), i = n % 2 === 0 ? -(n / 2 + 1) : (n + 1) / 2;
-    por(l, [i, 0], k % 2);
-  });
-
-  // demais locais: hash -> índice inicial (0..DOMINIO-1) na sequência, sondagem adiante (passo +1) até caber (ordem alfabética resolve colisões)
-  const seq = sequenciaLivre(demais.length + casas.length);
-  const casasPorQuadra = new Map(); // quadra -> lotes já usados
-  for (const l of [...demais, ...casas].sort(porNome)) {
-    const casa = l.desenho === 'casa';
-    // casa completa primeiro uma quadra de casas já aberta (4 por quadra); senão sonda a partir do hash
-    const aberta = casa ? seq.find((q) => (casasPorQuadra.get(cel(...q)) ?? 4) < 4) : null;
-    const h = hash(l.nome);
-    for (let k = h % DOMINIO; ; k++) {
+  // hash -> índice inicial (0..DOMINIO-1) na sequência, sondagem adiante (passo +1) até caber (ordem alfabética resolve colisões).
+  // Nada fica na fileira do globo: a sequência só tem linhas >= 1.
+  const seq = sequenciaLivre(ord.length);
+  const divididas = new Map(); // quadra -> { g, n } dos desenhos que dividem quadra
+  for (const l of ord) {
+    const vagas = VAGAS[l.desenho] ?? 1, g = grupo(l.desenho);
+    // quem divide quadra completa primeiro uma quadra já aberta do mesmo grupo; senão sonda a partir do hash
+    const aberta = vagas > 1 ? seq.find((q) => { const d = divididas.get(cel(...q)); return d?.g === g && d.n < vagas; }) : null;
+    for (let k = hash(l.nome) % DOMINIO; ; k++) {
       const q = aberta ?? seq[k], c = cel(...q);
       if (usadas.has(c) && !aberta) continue;
-      const lote = casa ? casasPorQuadra.get(c) ?? 0 : 0;
-      if (casa) casasPorQuadra.set(c, lote + 1);
+      const lote = divididas.get(c)?.n ?? 0;
+      if (vagas > 1) divididas.set(c, { g, n: lote + 1 });
       por(l, q, lote);
       break;
     }

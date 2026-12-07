@@ -10,6 +10,14 @@ import { iniciarAdmin } from './admin.js';
 import { atrasoRetentativa, locaisMudaram } from './locais.js';
 
 const cena = criarCena(document.getElementById('cena'), document.getElementById('rotulos'));
+
+// Giro lento da câmera, anti-horário visto de cima (velocidade negativa no OrbitControls); a escolha fica salva na TV.
+const girar = document.getElementById('girar');
+cena.controls.autoRotateSpeed = -0.25; // ~4 min por volta
+const aplicarGiro = () => { cena.controls.autoRotate = girar.checked; localStorage.setItem('tv3d.girar', girar.checked ? '1' : ''); };
+girar.checked = localStorage.getItem('tv3d.girar') === '1';
+aplicarGiro();
+girar.addEventListener('change', aplicarGiro);
 let locais = new Map(); // nome -> { grupo, base, frente, curva, etiqueta }
 let indice = indexar([]);
 const fila = new FilaPulsos(40);

@@ -2,15 +2,16 @@
 // Só liga com admin: true em /api/auth/me; qualquer 401/403 desliga tudo. Texto da API entra só por textContent.
 import * as THREE from './vendor/three/three.module.js';
 
-const DESENHOS = [['predio', 'Prédio'], ['escola', 'Escola'], ['casa', 'Casa'], ['barracao', 'Barracão'], ['sede', 'Sede']];
+const DESENHOS = [['predio', 'Prédio'], ['escola', 'Escola'], ['casa', 'Casa'], ['barracao', 'Barracão'], ['sede', 'Sede'], ['condominio', 'Condomínio fechado']];
 const ICONES = {
   predio: 'M6 21V4h12v17M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4',
   escola: 'M3 21V10l9-6 9 6v11M3 21h18M10 21v-5h4v5M12 10v2',
   casa: 'M3 12l9-8 9 8M5 10v11h14V10M10 21v-6h4v6',
   barracao: 'M3 21V10l9-4 9 4v11M3 21h18M8 21v-7h8v7',
   sede: 'M4 21V8l8-5 8 5v13M2 21h20M8 12h2M14 12h2M8 16h2M14 16h2',
+  condominio: 'M10 20H3V8h18v12h-7M6 16l2-2 2 2v2H6zM14 16l2-2 2 2v2h-4z',
 };
-const TIPO = { predio: 'Condomínio', escola: 'Escola', casa: 'Casa', barracao: 'Barracão', sede: 'Sede' };
+const TIPO = { predio: 'Condomínio', escola: 'Escola', casa: 'Casa', barracao: 'Barracão', sede: 'Sede', condominio: 'Condomínio fechado' };
 const POR_PAGINA = 10;
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -154,7 +155,7 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
     else if (vista?.tipo === 'lista') abrirLista(vista.p);
   }
 
-  // Seletor de desenho: 5 miniaturas; "Sede" pede o letreiro antes de salvar (só no detalhe).
+  // Seletor de desenho: uma miniatura por desenho; "Sede" pede o letreiro antes de salvar (só no detalhe).
   function seletor(item, comLetreiro, rascunho = { escolhido: item.desenho, letreiro: item.letreiro ?? '' }) {
     const caixa = h('div', 'desenhos');
     const campo = h('div', 'letreiro');

@@ -13,3 +13,5 @@ git archive HEAD | ssh "$HOST" "pct exec $CT -- tar -x -C $DEST"
 ssh "$HOST" "pct exec $CT -- bash -c 'rm -rf $DEST/frontend/build/web && mkdir -p $DEST/frontend/build/web'"
 tar -C frontend/build/web -c . | ssh "$HOST" "pct exec $CT -- tar -x --no-same-owner -C $DEST/frontend/build/web"
 ssh "$HOST" "pct exec $CT -- bash -c 'cd $DEST && docker compose -f deploy/compose.yml --env-file deploy/.env up -d --build && conntrack -D -p udp --dport 514; docker compose -f deploy/compose.yml ps'"
+# sobras de compilação e imagens velhas enchiam o disco do CT (9 GB em 3 semanas); guarda 3 dias para o build seguir rápido
+ssh "$HOST" "pct exec $CT -- bash -c 'docker builder prune -f --filter until=72h >/dev/null; docker image prune -f >/dev/null; df -h / | tail -1'"

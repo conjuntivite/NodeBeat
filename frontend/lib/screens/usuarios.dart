@@ -5,6 +5,7 @@ import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
+import '../sessao.dart';
 import '../widgets/shell.dart';
 
 const _minSenha = 12;
@@ -113,6 +114,24 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     if (ok == true) await _acao(() => widget.api.removerUsuario(u.usuario));
   }
 
+  Future<void> _encerrar(Usuario u) async {
+    final eu = u.usuario == usuarioAtual.value?.usuario;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Encerrar sessões de ${u.usuario}?'),
+        content: Text(eu
+            ? 'Suas outras sessões abertas saem; esta continua.'
+            : '${u.usuario} precisa entrar de novo em todos os navegadores.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(c).pop(true), child: const Text('Encerrar')),
+        ],
+      ),
+    );
+    if (ok == true) await _acao(() => widget.api.encerrarSessoes(u.usuario));
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = tokensOf(context);
@@ -147,9 +166,22 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
               Text(u.usuario, style: TradeType.bodyMd.copyWith(color: t.fgPrimary, fontWeight: FontWeight.w500)),
               if (u.admin) Selo('Admin', t.info),
             ]),
-            Text(_data(u.criadoEm), style: TradeType.label.copyWith(color: t.fgSecondary)),
+            Text(
+              [
+                if (u.criadoEm != null) 'criado em ${_data(u.criadoEm)}',
+                u.ultimoLogin == null ? 'nunca entrou' : 'último login há ${relativo(u.ultimoLogin)}',
+                '${u.sessoes} ${u.sessoes == 1 ? 'sessão' : 'sessões'}',
+              ].join(' · '),
+              style: TradeType.label.copyWith(color: t.fgSecondary),
+            ),
           ]),
         ),
+        if (u.sessoes > 0)
+          IconButton(
+            tooltip: 'Encerrar sessões de ${u.usuario}',
+            icon: const Icon(Icons.logout, size: 20),
+            onPressed: () => _encerrar(u),
+          ),
         IconButton(
           tooltip: 'Redefinir senha de ${u.usuario}',
           icon: const Icon(Icons.key_outlined, size: 20),

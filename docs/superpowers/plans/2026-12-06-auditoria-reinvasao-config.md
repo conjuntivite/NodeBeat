@@ -171,9 +171,9 @@ def test_toda_rota_de_escrita_tem_rotulo(app):
 
 **Interfaces:**
 - Produces:
-  - `GET /api/auditoria?horas=168&usuario=&mk=&falhas=false&formato=` (admin)
-    - sem `formato`, devolve `{"linhas": [...], "truncado": bool}`, com até 2000 linhas;
-    - com `formato=csv|pdf`, devolve o arquivo via `_arquivo`, colunas `["Quando", "Usuário", "Ação", "Resultado", "MK", "Detalhe", "IP"]`, horas por `_hora`;
+  - `GET /api/auditoria?horas=168&usuario=&mk=&falhas=false` (admin)
+    - devolve `{"linhas": [...], "truncado": bool}`, com até 2000 linhas;
+    - `GET /api/auditoria.csv` ou `.pdf` (mesmos filtros; segue o padrão do `ExportarBloqueados`, que ganhou o parâmetro `consulta`) devolve o arquivo via `_arquivo`, colunas `["Quando", "Usuário", "Ação", "Resultado", "MK", "Detalhe", "IP"]`, horas por `_hora`;
     - `horas` entre 1 e 2160 (90 dias), padrão 168.
   - `GET /api/usuarios`: cada item ganha `ultimo_login` (ISO ou null) e `sessoes` (int: tokens de `sess_u:<u>` cujo `sess:<t>` ainda existe).
   - `POST /api/usuarios/{u}/encerrar-sessoes` (admin, 204; 404 se o usuário não existe): `auth.encerrar_sessoes(r, u, manter=me["token"] if u == me["usuario"] else None)`. Rótulo: "Encerrar sessões".

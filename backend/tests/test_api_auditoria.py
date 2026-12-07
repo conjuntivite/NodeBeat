@@ -181,11 +181,12 @@ async def test_auditoria_filtra_por_horas_falhas_e_usuario(client, db):
 
 async def test_auditoria_csv_tem_colunas(client):
     await entrar(client)
-    resp = await client.get("/api/auditoria?formato=csv")
+    resp = await client.get("/api/auditoria.csv?horas=24")
     assert resp.status_code == 200 and resp.headers["content-type"].startswith("text/csv")
     texto = resp.content.decode("utf-8-sig")
     assert texto.startswith("Quando;Usuário;Ação;Resultado;MK;Detalhe;IP")
     assert ";ana;Login;ok;" in texto
+    assert (await client.get("/api/auditoria.xls")).status_code == 422
 
 
 async def test_usuarios_traz_ultimo_login_e_sessoes(client):

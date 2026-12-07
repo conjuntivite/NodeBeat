@@ -1237,10 +1237,33 @@ class Usuario {
   Usuario.fromJson(Map<String, dynamic> j)
       : usuario = j['usuario'],
         admin = j['admin'] == true,
-        criadoEm = DateTime.tryParse('${j['criado_em'] ?? ''}');
+        criadoEm = DateTime.tryParse('${j['criado_em'] ?? ''}'),
+        ultimoLogin = j['ultimo_login'] as String?,
+        sessoes = (j['sessoes'] as num?)?.toInt() ?? 0;
   final String usuario;
   final bool admin;
   final DateTime? criadoEm;
+  final String? ultimoLogin; // ISO, null = nunca entrou
+  final int sessoes;
+}
+
+/// Uma linha da trilha de auditoria do NodeBeat.
+class LinhaAuditoria {
+  LinhaAuditoria.fromJson(Map<String, dynamic> j)
+      : em = DateTime.parse(j['em'] as String),
+        usuario = j['usuario'] as String?,
+        ip = j['ip'] as String?,
+        acao = '${j['acao'] ?? ''}',
+        ok = j['ok'] == true,
+        detalhes = [
+          for (final d in (j['detalhes'] as List? ?? const []))
+            (mkId: d['mk_id'] as String?, mkNome: d['mk_nome'] as String?, texto: '${d['texto'] ?? ''}'),
+        ];
+  final DateTime em;
+  final String? usuario, ip;
+  final String acao;
+  final bool ok;
+  final List<({String? mkId, String? mkNome, String texto})> detalhes;
 }
 
 class ApiClient {
@@ -1305,6 +1328,21 @@ class ApiClient {
       _send('PUT', '/usuarios/${Uri.encodeComponent(u)}', body: {'senha': ?senha, 'admin': ?admin});
 
   Future<void> removerUsuario(String u) => _send('DELETE', '/usuarios/${Uri.encodeComponent(u)}');
+  Future<void> encerrarSessoes(String u) => _send('POST', '/usuarios/${Uri.encodeComponent(u)}/encerrar-sessoes');
+
+  /// Filtros da auditoria em query string (a mesma da exportação `/api/auditoria.csv|pdf`).
+  static Map<String, String> filtrosAuditoria({int horas = 168, String? usuario, String? mk, bool falhas = false}) =>
+      {'horas': '$horas', 'usuario': ?usuario, 'mk': ?mk, if (falhas) 'falhas': 'true'};
+
+  Future<({List<LinhaAuditoria> linhas, bool truncado})> auditoria(
+      {int horas = 168, String? usuario, String? mk, bool falhas = false}) async {
+    final q = Uri(queryParameters: filtrosAuditoria(horas: horas, usuario: usuario, mk: mk, falhas: falhas)).query;
+    final j = await _send('GET', '/auditoria?$q');
+    return (
+      linhas: [for (final l in j['linhas'] as List) LinhaAuditoria.fromJson(l as Map<String, dynamic>)],
+      truncado: j['truncado'] == true,
+    );
+  }
 
   Future<StatusData> status() async => StatusData.fromJson(await _send('GET', '/status'));
 

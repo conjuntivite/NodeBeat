@@ -20,10 +20,12 @@ const itensNav = <ItemNav>[
   (chave: 'seguranca', rotulo: 'Segurança', icone: Icons.security_outlined),
   (chave: 'preparar', rotulo: 'Preparar MK', icone: Icons.terminal),
   (chave: 'usuarios', rotulo: 'Usuários', icone: Icons.group_outlined), // só admin
+  (chave: 'auditoria', rotulo: 'Auditoria', icone: Icons.fact_check_outlined), // só admin
 ];
+const _soAdmin = {'usuarios', 'auditoria'};
 
 const _abas = {'mk': 0, 'switch': 1, 'firewall': 2};
-const _rotas = {'eventos': '/eventos', 'ataques': '/ataques', 'seguranca': '/seguranca', 'preparar': '/preparar-mk', 'usuarios': '/usuarios'};
+const _rotas = {'eventos': '/eventos', 'ataques': '/ataques', 'seguranca': '/seguranca', 'preparar': '/preparar-mk', 'usuarios': '/usuarios', 'auditoria': '/auditoria'};
 
 /// Navega pela barra lateral. O painel fica sempre na base da pilha (ele toca o som);
 /// aberto por link direto, sem painel por baixo, a tela pedida substitui a atual.
@@ -107,7 +109,7 @@ class AppShell extends StatelessWidget {
       crossAxisAlignment: comRotulo ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
       children: [
         for (final i in itensNav)
-          if (i.chave != 'usuarios' || eu?.admin == true) ...[
+          if (!_soAdmin.contains(i.chave) || eu?.admin == true) ...[
           _ItemLateral(
             item: i,
             ativo: i.chave == ativo,

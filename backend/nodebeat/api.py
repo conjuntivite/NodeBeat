@@ -16,6 +16,7 @@ from typing import Callable, Literal, TypeVar
 from bson import ObjectId
 from bson.errors import InvalidId
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Path as Path_
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
@@ -478,25 +479,32 @@ def create_app(db, r, settings) -> FastAPI:
         await auth.encerrar_sessoes(r, u, manter=me["token"] if u == me["usuario"] else None)
         return Response(status_code=204)
 
-    @app.get("/api/auditoria", response_model=None)
-    async def ler_auditoria(horas: int = Query(168, ge=1, le=2160), usuario: str | None = Query(None, max_length=64),
-                            mk: str | None = Query(None, max_length=64), falhas: bool = False,
-                            formato: str | None = Query(None, pattern="^(csv|pdf)$"),
-                            _: dict = Depends(auth.admin_user)):
-        limite = 2000
+    async def _auditoria(horas: int, usuario: str | None, mk: str | None, falhas: bool, limite: int = 2000):
         linhas = await auditoria.listar(db, datetime.now(UTC) - timedelta(hours=horas), usuario=usuario, mk_id=mk,
                                         so_falhas=falhas, limite=limite + 1)
-        truncado, linhas = len(linhas) > limite, linhas[:limite]
-        if formato:
-            def mk_e_texto(l):
-                d = l.get("detalhes") or []
-                return (", ".join(sorted({x["mk_nome"] for x in d if x.get("mk_nome")})),
-                        " | ".join(x["texto"] for x in d))
-            tab = [[_hora(l["em"]), l.get("usuario") or "", l.get("acao") or "", "ok" if l.get("ok") else "falhou",
-                    *mk_e_texto(l), l.get("ip") or ""] for l in linhas]
-            return await _arquivo(formato, "auditoria", "Auditoria do NodeBeat", _periodo(horas),
-                                  ["Quando", "Usuário", "Ação", "Resultado", "MK", "Detalhe", "IP"], tab)
+        return linhas[:limite], len(linhas) > limite
+
+    @app.get("/api/auditoria")
+    async def ler_auditoria(horas: int = Query(168, ge=1, le=2160), usuario: str | None = Query(None, max_length=64),
+                            mk: str | None = Query(None, max_length=64), falhas: bool = False,
+                            _: dict = Depends(auth.admin_user)) -> dict:
+        linhas, truncado = await _auditoria(horas, usuario, mk, falhas)
         return {"linhas": linhas, "truncado": truncado}
+
+    @app.get("/api/auditoria.{formato}")
+    async def exportar_auditoria(formato: str = Path_(pattern="^(csv|pdf)$"), horas: int = Query(168, ge=1, le=2160),
+                                 usuario: str | None = Query(None, max_length=64),
+                                 mk: str | None = Query(None, max_length=64), falhas: bool = False,
+                                 _: dict = Depends(auth.admin_user)) -> Response:
+        linhas, _t = await _auditoria(horas, usuario, mk, falhas)
+
+        def mk_e_texto(l):
+            d = l.get("detalhes") or []
+            return (", ".join(sorted({x["mk_nome"] for x in d if x.get("mk_nome")})), " | ".join(x["texto"] for x in d))
+        tab = [[_hora(l["em"]), l.get("usuario") or "", l.get("acao") or "", "ok" if l.get("ok") else "falhou",
+                *mk_e_texto(l), l.get("ip") or ""] for l in linhas]
+        return await _arquivo(formato, "auditoria", "Auditoria do NodeBeat", _periodo(horas),
+                              ["Quando", "Usuário", "Ação", "Resultado", "MK", "Detalhe", "IP"], tab)
 
     @app.post("/api/usuarios", status_code=201)
     async def criar_usuario(body: UsuarioIn, _: dict = Depends(auth.admin_user)) -> dict:

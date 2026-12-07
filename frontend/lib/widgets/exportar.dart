@@ -15,12 +15,16 @@ class ExportarBloqueados extends StatelessWidget {
     required this.rotulo,
     required this.caminho,
     this.periodos = const {},
+    this.consulta = const {},
     this.baixar = baixarArquivo,
   });
   final String rotulo, caminho;
 
   /// Rótulo → horas; vazio = sem escolha de período.
   final Map<String, int> periodos;
+
+  /// Filtros extras na query string (ex.: os da tela de auditoria).
+  final Map<String, String> consulta;
   final void Function(String url) baixar;
 
   @override
@@ -44,8 +48,8 @@ class _DialogoState extends State<_Dialogo> {
 
   void _baixar(String formato) {
     final w = widget.w;
-    final horas = w.periodos.isEmpty ? '' : '?horas=${w.periodos.values.elementAt(_periodo)}';
-    w.baixar('${w.caminho}.$formato$horas');
+    final q = {...w.consulta, if (w.periodos.isNotEmpty) 'horas': '${w.periodos.values.elementAt(_periodo)}'};
+    w.baixar('${w.caminho}.$formato${q.isEmpty ? '' : '?${Uri(queryParameters: q).query}'}');
     Navigator.of(context).pop();
   }
 

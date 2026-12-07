@@ -32,8 +32,9 @@ Future<List<http.Request>> _show(
       if (req.method == 'GET' && req.url.path == '/api/usuarios') {
         return listaStatus == 200
             ? _json([
-                {'usuario': 'admin', 'admin': true, 'criado_em': '2026-01-05T10:00:00+00:00'},
-                {'usuario': 'maria', 'admin': false, 'criado_em': '2026-03-09T10:00:00+00:00'},
+                {'usuario': 'admin', 'admin': true, 'criado_em': '2026-01-05T10:00:00+00:00',
+                 'ultimo_login': DateTime.now().toUtc().subtract(const Duration(hours: 2)).toIso8601String(), 'sessoes': 1},
+                {'usuario': 'maria', 'admin': false, 'criado_em': '2026-03-09T10:00:00+00:00', 'ultimo_login': null, 'sessoes': 2},
               ])
             : _json({'detail': 'Acesso restrito ao admin'}, listaStatus);
       }
@@ -71,7 +72,24 @@ void main() {
     await _show(t);
     expect(find.text('maria'), findsOneWidget);
     expect(find.text('Admin'), findsOneWidget); // só o admin ganha selo
-    expect(find.text('09/03/2026'), findsOneWidget);
+    expect(find.textContaining('criado em 09/03/2026'), findsOneWidget);
+  });
+
+  testWidgets('mostra último login e sessões', (t) async {
+    await _show(t);
+    expect(find.textContaining('último login há 2 h · 1 sessão'), findsOneWidget);
+    expect(find.textContaining('nunca entrou · 2 sessões'), findsOneWidget);
+  });
+
+  testWidgets('encerrar sessões pede confirmação e faz POST', (t) async {
+    final vistos = await _show(t);
+    await t.tap(find.byTooltip('Encerrar sessões de maria'));
+    await t.pump();
+    expect(vistos.where((r) => r.method == 'POST'), isEmpty);
+    await t.tap(find.widgetWithText(FilledButton, 'Encerrar'));
+    await t.pump();
+    await t.pump();
+    expect(vistos.singleWhere((r) => r.method == 'POST').url.path, '/api/usuarios/maria/encerrar-sessoes');
   });
 
   testWidgets('403 mostra acesso restrito', (t) async {

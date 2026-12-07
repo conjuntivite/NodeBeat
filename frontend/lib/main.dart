@@ -12,6 +12,7 @@ import 'screens/painel_eventos.dart';
 import 'screens/preparar_mk.dart';
 import 'screens/seguranca.dart';
 import 'screens/switch_detail.dart';
+import 'screens/auditoria.dart';
 import 'screens/usuarios.dart';
 import 'sessao.dart';
 import 'theme/destaques.dart';
@@ -51,6 +52,7 @@ class NodeBeatApp extends StatelessWidget {
       ['seguranca', final id] => SegurancaMkScreen(api: api, id: id),
       ['eventos'] => PainelEventosScreen(api: api),
       ['usuarios'] => UsuariosScreen(api: api),
+      ['auditoria'] => AuditoriaScreen(api: api),
       ['preparar-mk'] => PrepararMkScreen(api: api),
       ['switch', final id] => SwitchDetailScreen(api, id),
       ['mk', 'novo'] => MkFormScreen(api: api),

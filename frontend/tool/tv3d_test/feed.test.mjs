@@ -9,14 +9,16 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 test('400 zera o cursor da fonte', async () => {
   const urls = [];
   globalThis.fetch = async (u) => {
+    if (!u.startsWith('/api/tv/ataques')) return resp({ total: 0 });
     urls.push(u);
-    if (u.startsWith('/api/tv/ataques')) return urls.filter((x) => x.startsWith('/api/tv/ataques')).length === 1 ? resp({}, 400) : resp({ cursor: 'c', ataques: [] });
-    return resp({ total: 0 });
+    if (urls.length === 1) return resp({ cursor: 'abc', ataques: [] });
+    return urls.length === 2 ? resp({}, 400) : resp({ cursor: 'novo', ataques: [] });
   };
-  const f = iniciarFeed({ aoAtaque() {}, aoTops() {} });
-  await espera(50);
+  const f = iniciarFeed({ aoAtaque() {}, aoTops() {}, intervalos: { ataques: 5, tops: 60000 } });
+  await espera(100);
   f.parar();
-  assert.ok(urls.some((u) => u === '/api/tv/ataques?desde='));
+  assert.equal(urls[1], '/api/tv/ataques?desde=abc');
+  assert.equal(urls[2], '/api/tv/ataques?desde=');
 });
 
 test('falha do SonicWall nos tops ainda entrega os das MKs', async () => {

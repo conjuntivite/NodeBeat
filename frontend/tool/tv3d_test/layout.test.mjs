@@ -13,16 +13,17 @@ test('posicionar é determinístico', () => {
   for (const n of Object.keys(r1)) assert.equal(chave(r1[n]), chave(r2[n]), n);
 });
 
-test('nenhum desenho fica na fileira do globo; sede e barracões dividem quadra de 2 em 2', () => {
+test('nenhum desenho fica na fileira do globo; cada sede tem quadra própria e barracões dividem de 2 em 2', () => {
   const tipos = ['sede', 'barracao', 'casa', 'escola', 'predio', 'condominio'];
-  const r = posicionar([mk('Sede', 'sede'), mk('Bar1', 'barracao'), mk('Bar2', 'barracao'), mk('Bar3', 'barracao'),
+  const r = posicionar([mk('Sede', 'sede'), mk('Sede2', 'sede'), mk('Bar1', 'barracao'), mk('Bar2', 'barracao'), mk('Bar3', 'barracao'),
     ...tipos.map((t) => mk('X' + t, t))]);
   for (const l of r.lotes) assert.ok(l.quadra[1] >= 1, `${l.nome} na fileira do globo`);
   const galpoes = r.lotes.filter((l) => l.desenho === 'sede' || l.desenho === 'barracao');
   const q = (l) => l.quadra.join(',');
-  assert.equal(new Set(galpoes.map(q)).size, 3);
+  assert.equal(new Set(galpoes.map(q)).size, 5); // 3 sedes sozinhas + 4 barracões em 2 quadras
   assert.equal(new Set(galpoes.map((l) => `${q(l)}/${l.lote}`)).size, galpoes.length);
-  assert.ok(!galpoes.some((g) => r.lotes.some((o) => o.desenho !== 'sede' && o.desenho !== 'barracao' && q(o) === q(g))));
+  for (const g of galpoes) assert.ok(r.lotes.every((o) => o === g || q(o) !== q(g) || (g.desenho === 'barracao' && o.desenho === 'barracao')), g.nome);
+  for (const s of galpoes.filter((l) => l.desenho === 'sede')) assert.equal(s.centro.x, s.quadra[0] * B);
 });
 
 test('casas dividem quadra, até 4', () => {

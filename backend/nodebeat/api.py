@@ -1620,6 +1620,19 @@ def create_app(db, r, settings) -> FastAPI:
     async def tv_locais() -> list[dict]:
         return cidade.locais_publicos(await store.list_mks(db), await store.listar_firewalls(db))
 
+    @tv.get("/estados")
+    async def tv_estados() -> list[dict]:
+        """Só as MKs fora do ar ou com alerta, com nome e situação (nada de motivo, IP ou id)."""
+        estados = await history.load_states(r)
+        out = []
+        for mk in await store.list_mks(db):
+            st = estados.get(mk["id"])
+            s = st["status"] if st else "aguardando"
+            sit = "fora" if s in FORA else "alerta" if s == "no_ar" and _alertas(mk, st) else None
+            if sit:
+                out.append({"nome": mk["nome"], "situacao": sit})
+        return out
+
     @tv.get("/sonicwall/ataques")
     async def tv_sonicwall_ataques(desde: str | None = None) -> dict:
         if not desde:

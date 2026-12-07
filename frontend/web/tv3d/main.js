@@ -8,6 +8,7 @@ import { indexar, mapearAtaque, origemDoPulso } from './mapear.js';
 import { iniciarFeed } from './feed.js';
 import { iniciarAdmin } from './admin.js';
 import { atrasoRetentativa, locaisMudaram } from './locais.js';
+import { criarEfeitos } from './efeitos.js';
 
 const cena = criarCena(document.getElementById('cena'), document.getElementById('rotulos'));
 
@@ -23,6 +24,8 @@ let indice = indexar([]);
 const fila = new FilaPulsos(40);
 const estado = new Map(); // nome -> { n, ultimo } (sobrevive à remontagem da cidade)
 const timers = new Set(); // disparos atrasados ainda não executados
+const efeitos = criarEfeitos(cena);
+let situacoes = new Map(); // nome -> 'fora' | 'alerta' (/api/tv/estados); MK ok não vem na lista
 
 // Busca os locais, posiciona e remonta a cidade (a Task 7 chama de novo ao trocar um desenho).
 // Com { soMudou: true } (recarga periódica) não faz nada, e devolve undefined, se o JSON for igual ao último usado.
@@ -44,6 +47,7 @@ export async function remontar({ soMudou = false } = {}) {
   for (const l of layout.lotes) l.letreiro = letreiros.get(l.nome);
   descartarPulsos();
   locais = montarCidade(cena, layout);
+  efeitos.aplicar(locais, situacoes);
   indice = indexar(dados);
   for (const nome of locais.keys()) {
     atualizarLocal(nome);
@@ -220,6 +224,7 @@ let rodando = false;
 function quadro(agora) {
   if (document.hidden) { rodando = false; return; }
   animarPulsos(performance.now());
+  efeitos.animar(agora);
   cena.desenhar(agora);
   requestAnimationFrame(quadro);
 }
@@ -240,6 +245,16 @@ document.addEventListener('visibilitychange', () => {
 })();
 // Equipamento novo ou desenho trocado em outra máquina: confere a cada 10 min (aba oculta não busca).
 setInterval(() => { if (!document.hidden) remontar({ soMudou: true }).catch((e) => console.error('tv3d recarga', e)); }, 600000);
+// MK fora do ar pega fogo, com alerta solta fumaça: confere a cada 30 s (aba oculta não busca).
+async function buscarEstados() {
+  const r = await fetch('/api/tv/estados');
+  if (!r.ok) throw new Error(`/api/tv/estados ${r.status}`);
+  situacoes = new Map((await r.json()).map((x) => [x.nome, x.situacao]));
+  efeitos.aplicar(locais, situacoes);
+}
+const estadosComErro = (e) => console.error('tv3d estados', e);
+buscarEstados().catch(estadosComErro);
+setInterval(() => { if (!document.hidden) buscarEstados().catch(estadosComErro); }, 30000);
 let admin = null;
 iniciarAdmin({ cena, aoTrocarDesenho: remontar }).then((e) => { admin = e; }).catch((e) => console.error('tv3d admin', e));
 retomar();

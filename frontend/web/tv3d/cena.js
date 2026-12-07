@@ -22,6 +22,7 @@ export const PALETA = {
   janelaQuente: 0xffd39a, janelaQuente2: 0xfff1d6, janelaFria: 0x9fe6ff, janelaFria2: 0xe6fbff,
   pulso: 0xff3d6e, pulsoMarca: 0xff4d6d, // pulso de ataque e marca do país no globo
   letreiroFundo: 0x070b0a, letreiroMiolo: 0xf4ffe0,
+  incendio: 0xb01810, fogo: 0xff5a14, fogoMiolo: 0xffd27a, fumaca: 0x1e2126, fumacaClara: 0x5c626c, // MK fora do ar / em alerta (efeitos.js)
   // cor por desenho (variacao em maquetes.js): casca e luz de acento
   variacoes: {
     predio: { casca: [0xaab1bb, 0xa3b4c4, 0xb4aeb8, 0xaab8b0], luz: [0x34e0d0, 0x9fe6ff, 0x7cf0b0] },

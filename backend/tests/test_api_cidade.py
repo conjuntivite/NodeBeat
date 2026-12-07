@@ -113,3 +113,16 @@ def test_locais_publicos_letreiro_so_na_sede():
 def test_locais_publicos_ordena_e_aplica_padrao():
     j = cidade.locais_publicos([{"nome": "b", "ip_publico": "1.2.3.4"}, {"nome": "A", "desenho": "x"}], [])
     assert j == [{"nome": "A", "desenho": "predio"}, {"nome": "b", "desenho": "predio"}]
+
+
+async def test_tv_estados_publico_so_fora_e_alerta(client, anon, r):
+    from nodebeat import history
+    a = await criar(client, nome="Alfa", ip_tunel="10.8.1.1")
+    b = await criar(client, nome="Bravo", ip_tunel="10.8.1.2")
+    c = await criar(client, nome="Charlie", ip_tunel="10.8.1.3")
+    await criar(client, nome="Delta", ip_tunel="10.8.1.4")  # sem estado ainda: aguardando, fica de fora
+    await history.save_state(r, a, {"status": "no_ar", "cpu": 10, "mem": 20, "ifaces": {}})
+    await history.save_state(r, b, {"status": "no_ar", "cpu": 95, "mem": 20, "ifaces": {}})
+    await history.save_state(r, c, {"status": "vpn_caiu"})
+    j = (await anon.get("/api/tv/estados")).json()
+    assert sorted(j, key=lambda x: x["nome"]) == [{"nome": "Bravo", "situacao": "alerta"}, {"nome": "Charlie", "situacao": "fora"}]

@@ -68,3 +68,5 @@ footer li .v { color: var(--fg-secondary); }
 
 .btn-icone { pointer-events: auto; background: none; border: 1px solid var(--border-subtle); color: var(--fg-secondary); width: 32px; height: 32px; border-radius: var(--radius-pill); display: grid; place-items: center; cursor: pointer; }
 .btn-icone[hidden] { display: none; }
+.cartao.etiqueta { min-width: 0; max-width: 150px; }
+.cartao.etiqueta .t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

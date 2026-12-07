@@ -174,12 +174,41 @@ async def _fazer(db, r, settings, mk, agora, enviar, na_mk, sessao, estado, manu
                 return await estado("falhou", MSG_INCOMPLETO)
             arquivos[formato] = arq.read_bytes()
         await guardar(db, raiz, settings.secret_key, mk["id"], dia_de(agora), arquivos, agora, manual)
+        try:  # o backup já está guardado: comparar nunca o transforma em falha
+            await _avisar_suspeitas(db, r, raiz, settings.secret_key, mk, dia_de(agora), agora)
+        except Exception as e:
+            log.warning("backup de %s: comparação: %s", mk["id"], type(e).__name__)
         return await estado("ok")
     except Exception as e:  # nunca ecoar str(e): pode conter segredo
         log.warning("backup de %s falhou: %s", mk["id"], type(e).__name__)
         return await estado("falhou", "Falha inesperada no backup")
     finally:
         shutil.rmtree(entrada, ignore_errors=True)
+
+
+async def _avisar_suspeitas(db, r, raiz: Path, chave: str, mk: dict, dia: str, agora: datetime) -> None:
+    """Linhas suspeitas que entraram desde o dia anterior e desde a referência; avisa só quando o conjunto muda."""
+    from nodebeat.rules import Event, MkRef
+    from nodebeat.worker import _emit  # import tardio: o worker importa este módulo
+
+    lista = await listar(db, mk["id"])
+    bases = [next((b["dia"] for b in lista if b["dia"] < dia), None),
+             next((b["dia"] for b in lista if b.get("referencia") and b["dia"] != dia), None)]
+    depois = ler(raiz, chave, mk["id"], dia, "rsc").decode("utf-8", "replace")
+    linhas = set()
+    for base in dict.fromkeys(b for b in bases if b):
+        antes = ler(raiz, chave, mk["id"], base, "rsc").decode("utf-8", "replace")
+        linhas |= {(m["secao"], m["texto"]) for m in mudancas(antes, depois) if m["suspeita"]}
+    marca = hashlib.sha256(repr(sorted(linhas, key=str)).encode()).hexdigest() if linhas else ""
+    k = f"backup:suspeitas:{mk['id']}"
+    if marca == (await r.get(k) or ""):
+        return
+    await r.set(k, marca)
+    if linhas:
+        n = len(linhas)
+        texto = (f"{mk['nome']}: configuração suspeita no backup de {dia[8:10]}/{dia[5:7]} "
+                 f"({n} {'linha' if n == 1 else 'linhas'})")
+        await _emit(r, [Event("seguranca", "config_suspeita", MkRef(mk["id"], mk["nome"]), texto, agora, None, None)])
 
 
 async def run_backups(db, r, settings, now: datetime, *, fazer=fazer_backup) -> None:

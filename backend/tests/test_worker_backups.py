@@ -211,3 +211,55 @@ async def test_conexao_espera_o_export_lento_da_v7(db, r, tmp_path):
     TIMEOUTS.clear()
     await _fazer(db, r, tmp_path)
     assert TIMEOUTS == [180]
+
+
+async def _avisos(r):
+    from nodebeat import history
+    return [h for h in await history.history(r, "m1", now=(T + timedelta(days=1)).timestamp())
+            if h["tipo"] == "config_suspeita"]
+
+
+async def _ontem(db, tmp_path, rsc=b"# h\n/ip address\nadd address=10.0.0.1/24\n"):
+    await backups.guardar(db, tmp_path, KEY, "m1", "2026-12-04", {"backup": b"B", "rsc": rsc}, T - timedelta(days=1))
+
+
+SUSPEITO = b"# h2\n/ip address\nadd address=10.0.0.1/24\n/user\nadd name=svc group=full\n"
+
+
+async def test_backup_com_usuario_novo_emite_config_suspeita(db, r, tmp_path):
+    await _ontem(db, tmp_path)
+    enviar = _enviar_que_escreve(tmp_path, r, {"backup": b"B", "rsc": SUSPEITO})
+    assert await _fazer(db, r, tmp_path, enviar=enviar) == "ok"
+    [ev] = await _avisos(r)
+    assert ev["evento"] == "seguranca" and ev["detalhe"] == "PLAZA: configuração suspeita no backup de 05/12 (1 linha)"
+    assert await _fazer(db, r, tmp_path, enviar=enviar) == "ok"  # backup manual igual no mesmo dia: não repete
+    assert len(await _avisos(r)) == 1
+
+
+async def test_backup_sem_mudanca_suspeita_nao_emite(db, r, tmp_path):
+    await _ontem(db, tmp_path)
+    rsc = b"# h2\n/ip address\nadd address=10.0.0.1/24\nadd address=10.0.1.1/24\n"
+    assert await _fazer(db, r, tmp_path, enviar=_enviar_que_escreve(tmp_path, r, {"backup": b"B", "rsc": rsc})) == "ok"
+    assert await _avisos(r) == []
+
+
+async def test_primeiro_backup_sem_anterior_nao_emite(db, r, tmp_path):
+    assert await _fazer(db, r, tmp_path, enviar=_enviar_que_escreve(tmp_path, r, {"backup": b"B", "rsc": SUSPEITO})) == "ok"
+    assert await _avisos(r) == []
+
+
+async def test_referencia_tambem_conta(db, r, tmp_path):
+    await backups.guardar(db, tmp_path, KEY, "m1", "2026-12-01", {"backup": b"B", "rsc": b"/ip address\n"}, T)
+    await backups.marcar_referencia(db, "m1", "2026-12-01")
+    await _ontem(db, tmp_path, SUSPEITO)  # ontem já tinha o svc: contra ontem não muda nada
+    assert await _fazer(db, r, tmp_path, enviar=_enviar_que_escreve(tmp_path, r, {"backup": b"B", "rsc": SUSPEITO})) == "ok"
+    assert len(await _avisos(r)) == 1
+
+
+async def test_erro_na_comparacao_nao_falha_o_backup(db, r, tmp_path, monkeypatch):
+    await _ontem(db, tmp_path)
+
+    def quebra(*a):
+        raise ValueError("x")
+    monkeypatch.setattr(backups, "mudancas", quebra)
+    assert await _fazer(db, r, tmp_path, enviar=_enviar_que_escreve(tmp_path, r, {"backup": b"B", "rsc": SUSPEITO})) == "ok"

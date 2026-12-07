@@ -90,6 +90,9 @@ void main() {
     await _tap(t, '7 dias');
     final d7 = DateTime.parse(urls.last.queryParameters['desde']!);
     expect(DateTime.now().toUtc().difference(d7).inDays, 7);
+    await _tap(t, '90 dias');
+    final d90 = DateTime.parse(urls.last.queryParameters['desde']!);
+    expect(DateTime.now().toUtc().difference(d90).inDays, 90);
   });
 
   testWidgets('mostrar mais pede ate = recebido_em do último', (t) async {

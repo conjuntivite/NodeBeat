@@ -38,7 +38,7 @@ const rotulosEvento = {
   'outro': 'Outro',
 };
 
-const _periodos = [('24 h', Duration(hours: 24)), ('7 dias', Duration(days: 7)), ('30 dias', Duration(days: 30))];
+const _periodos = [('24 h', Duration(hours: 24)), ('7 dias', Duration(days: 7)), ('30 dias', Duration(days: 30)), ('90 dias', Duration(days: 90))];
 
 const _limite = 200;
 

@@ -75,7 +75,7 @@ def test_syslog_dias_minimo_1(monkeypatch):
 
     from nodebeat.config import load_settings
     _env_base(monkeypatch)
-    assert load_settings().syslog_dias == 30
+    assert load_settings().syslog_dias == 90
     monkeypatch.setenv("NODEBEAT_SYSLOG_DIAS", "7")
     assert load_settings().syslog_dias == 7
     for ruim in ("0", "-5", "x"):

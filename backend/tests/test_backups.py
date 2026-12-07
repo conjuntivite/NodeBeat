@@ -53,8 +53,54 @@ def test_mudancas_ignora_cabecalho():
     b = a.replace("dec/05", "dec/06")
     assert backups.mudancas(a, b) == []
     c = b + "add chain=input action=drop\n"
-    assert backups.mudancas(a, c) == [("+", "add chain=input action=drop")]
-    assert backups.mudancas(c, a) == [("-", "add chain=input action=drop")]
+    assert backups.mudancas(a, c) == [
+        {"tipo": "+", "secao": "/ip firewall filter", "texto": "add chain=input action=drop", "suspeita": False}]
+    assert backups.mudancas(c, a)[0]["tipo"] == "-"
+
+
+def test_mudancas_traz_secao_e_marca_suspeita():
+    a = "# h\n/system scheduler\nadd name=ok\n/ip address\nadd address=10.0.0.1/24\n"
+    b = a.replace("add name=ok\n", "add name=ok\nadd name=sched_log on-event=x\n") + "add address=10.0.1.1/24\n"
+    assert backups.mudancas(a, b) == [
+        {"tipo": "+", "secao": "/system scheduler", "texto": "add name=sched_log on-event=x", "suspeita": True},
+        {"tipo": "+", "secao": "/ip address", "texto": "add address=10.0.1.1/24", "suspeita": False}]
+
+
+def test_linha_que_saiu_nunca_e_suspeita():
+    a = "/user\nadd name=svc group=full\n"
+    assert backups.mudancas(a, "/user\n") == [{"tipo": "-", "secao": "/user", "texto": "add name=svc group=full",
+                                               "suspeita": False}]
+
+
+def test_fetch_em_qualquer_secao_e_subsecao_de_user_sao_suspeitos():
+    a = "/ip firewall filter\nadd chain=input\n/user ssh-keys\n"
+    b = "/ip firewall filter\nadd chain=input\nadd comment=\"/tool fetch url=x\"\n/user ssh-keys\nadd user=admin\n"
+    assert [m["suspeita"] for m in backups.mudancas(a, b)] == [True, True]
+
+
+def test_secao_com_barras_e_linha_continuada():
+    a = "/ip/dns/static\n"
+    b = "/ip/dns/static\nadd address=6.6.6.6 \\\n    name=update.mikrotik.com\n"
+    assert backups.mudancas(a, b) == [{"tipo": "+", "secao": "/ip dns static",
+                                       "texto": "add address=6.6.6.6 name=update.mikrotik.com", "suspeita": True}]
+
+
+async def test_rotacao_preserva_referencia_e_regravar_o_dia_tira_a_marca(db, tmp_path):
+    for d in ("2026-12-01", "2026-12-02"):
+        await backups.guardar(db, tmp_path, CHAVE, "m1", d, {"backup": b"b", "rsc": b"r"}, T)
+    assert await backups.marcar_referencia(db, "m1", "2026-12-01")
+    assert not await backups.marcar_referencia(db, "m1", "2026-11-01")
+    for d in ("2026-12-03", "2026-12-04", "2026-12-05"):
+        await backups.guardar(db, tmp_path, CHAVE, "m1", d, {"backup": b"b", "rsc": b"r"}, T)
+    lista = await backups.listar(db, "m1")
+    assert [(b["dia"], b.get("referencia", False)) for b in lista] == [
+        ("2026-12-05", False), ("2026-12-04", False), ("2026-12-03", False), ("2026-12-01", True)]
+    assert (tmp_path / "m1" / "2026-12-01.rsc.enc").exists()
+    await backups.guardar(db, tmp_path, CHAVE, "m1", "2026-12-05", {"backup": b"b", "rsc": b"r"}, T)
+    assert await backups.marcar_referencia(db, "m1", "2026-12-05")
+    assert [b["dia"] for b in await backups.listar(db, "m1") if b.get("referencia")] == ["2026-12-05"]
+    await backups.guardar(db, tmp_path, CHAVE, "m1", "2026-12-05", {"backup": b"x", "rsc": b"x"}, T)
+    assert not any(b.get("referencia") for b in await backups.listar(db, "m1"))
 
 
 async def test_estado_backup_guarda_ultimo_ok(db):

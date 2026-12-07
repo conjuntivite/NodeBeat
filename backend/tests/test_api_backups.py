@@ -99,9 +99,24 @@ async def test_dia_ou_formato_invalido(admin, db, raiz):
 async def test_mudancas_contra_o_anterior(admin, db, raiz):
     id = await _mk_com_backups(admin, db, raiz)
     d = (await admin.get(f"/api/mks/{id}/backups/2026-12-05/mudancas")).json()
-    assert d == {"anterior": "2026-12-04", "linhas": [{"tipo": "+", "texto": "add b=2"}]}
+    assert d == {"anterior": "2026-12-04",
+                 "linhas": [{"tipo": "+", "secao": "/ip", "texto": "add b=2", "suspeita": False}]}
     d = (await admin.get(f"/api/mks/{id}/backups/2026-12-04/mudancas")).json()
     assert d == {"anterior": None, "linhas": []}
+
+
+async def test_referencia_marca_lista_e_compara(admin, comum, db, raiz):
+    id = await _mk_com_backups(admin, db, raiz)
+    url = f"/api/mks/{id}/backups/2026-12-05/mudancas?contra=referencia"
+    assert (await admin.get(url)).status_code == 409
+    assert (await comum.post(f"/api/mks/{id}/backups/2026-12-04/referencia")).status_code == 403
+    assert (await admin.post(f"/api/mks/{id}/backups/2026-12-01/referencia")).status_code == 404
+    assert (await admin.post(f"/api/mks/{id}/backups/2026-12-04/referencia")).status_code == 204
+    lista = (await admin.get(f"/api/mks/{id}/backups")).json()["backups"]
+    assert [(b["dia"], b["referencia"]) for b in lista] == [("2026-12-05", False), ("2026-12-04", True)]
+    d = (await admin.get(url)).json()
+    assert d["anterior"] == "2026-12-04" and [l["texto"] for l in d["linhas"]] == ["add b=2"]
+    assert (await admin.get(f"/api/mks/{id}/backups/2026-12-05/mudancas?contra=xx")).status_code == 422
 
 
 async def test_backup_agora_roda_em_segundo_plano(admin, db, r, raiz, monkeypatch):

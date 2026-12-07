@@ -50,9 +50,10 @@ async def guardar(db, raiz: Path, chave: str, mk_id: str, dia: str, arquivos: di
         tmp.replace(destino)
     await db.backups.update_one({"_id": f"{mk_id}:{dia}"}, {"$set": {
         "mk_id": mk_id, "dia": dia, "em": agora, "manual": manual,
+        "referencia": False,  # conteúdo novo deixa de ser o "conhecido bom"
         "tamanhos": {k: len(v) for k, v in arquivos.items()},
         "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in arquivos.items()}}}, upsert=True)
-    for velho in (await listar(db, mk_id))[MANTER:]:
+    for velho in [b for b in await listar(db, mk_id) if not b.get("referencia")][MANTER:]:
         for formato in NOMES:
             _arq(raiz, mk_id, velho["dia"], formato).unlink(missing_ok=True)
         await db.backups.delete_one({"_id": f"{mk_id}:{velho['dia']}"})
@@ -66,18 +67,54 @@ def ler(raiz: Path, chave: str, mk_id: str, dia: str, formato: str) -> bytes:
     return Fernet(chave.encode()).decrypt(_arq(raiz, mk_id, dia, formato).read_bytes())
 
 
-def _corpo(texto: str) -> list[str]:
+# Onde o invasor costuma se instalar numa MK (seção do /export; subseções contam, ex.: /user ssh-keys).
+SECOES_SUSPEITAS = ("/user", "/system scheduler", "/system script", "/ip dns", "/ip service", "/file", "/tool fetch",
+                    "/ip socks", "/ip proxy")
+
+
+def _corpo(texto: str) -> list[tuple[str | None, str]]:
+    """(seção, linha) sem o cabeçalho de comentários; linha quebrada com barra invertida volta a ser uma só."""
     linhas = texto.splitlines()
     i = 0
     while i < len(linhas) and linhas[i].startswith("#"):
         i += 1
-    return linhas[i:]
+    out, secao, aberta = [], None, ""
+    for l in linhas[i:]:
+        l = aberta + (l.lstrip() if aberta else l)
+        if l.endswith("\\"):
+            aberta = l[:-1]
+            continue
+        aberta = ""
+        if l.startswith("/"):  # cabeçalho de seção: "/ip dns static" ou "/ip/dns/static"
+            secao = "/" + " ".join(l.strip().replace("/", " ").split())
+        out.append((secao, l))
+    return out
 
 
-def mudancas(antes: str, depois: str) -> list[tuple[str, str]]:
-    """Só as linhas que entraram (+) ou saíram (-), sem o cabeçalho de comentários (data, software id...)."""
-    return [(l[0], l[1:]) for l in difflib.unified_diff(_corpo(antes), _corpo(depois), lineterm="", n=0)
-            if l[:1] in "+-" and not l.startswith(("+++", "---"))]
+def _suspeita(secao: str | None, texto: str) -> bool:
+    return (any(secao == s or (secao or "").startswith(s + " ") for s in SECOES_SUSPEITAS)
+            or "fetch" in texto or "ssh-keys import" in texto)
+
+
+def mudancas(antes: str, depois: str) -> list[dict]:
+    """Linhas que entraram (+) ou saíram (-), com a seção; `suspeita` só em linha que entrou."""
+    a, b = _corpo(antes), _corpo(depois)
+    out = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        for tipo, trecho in (("-", a[i1:i2] if op in ("replace", "delete") else []),
+                             ("+", b[j1:j2] if op in ("replace", "insert") else [])):
+            out += [{"tipo": tipo, "secao": secao, "texto": l, "suspeita": tipo == "+" and _suspeita(secao, l)}
+                    for secao, l in trecho if not l.startswith("/")]
+    return out
+
+
+async def marcar_referencia(db, mk_id: str, dia: str) -> bool:
+    """O backup "conhecido bom" da MK: só um por MK; a rotação nunca o apaga."""
+    if not await db.backups.find_one({"_id": f"{mk_id}:{dia}"}):
+        return False
+    await db.backups.update_many({"mk_id": mk_id}, {"$set": {"referencia": False}})
+    await db.backups.update_one({"_id": f"{mk_id}:{dia}"}, {"$set": {"referencia": True}})
+    return True
 
 
 def proxima(agora: datetime) -> datetime:

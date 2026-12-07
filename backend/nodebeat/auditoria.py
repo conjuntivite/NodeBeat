@@ -28,6 +28,7 @@ ROTULOS: dict[tuple[str, str], str] = {
     ("POST", "/api/mks/{id}/portas/acao"): "Bloquear/limitar porta",
     ("POST", "/api/mks/{id}/backups"): "Pedir backup",
     ("POST", "/api/mks/{id}/backups/permissao"): "Liberar permissão de backup",
+    ("POST", "/api/mks/{id}/backups/{dia}/referencia"): "Marcar backup de referência",
     ("POST", "/api/mks/{id}/redes"): "Criar rede",
     ("DELETE", "/api/mks/{id}/redes/{nome}"): "Remover rede",
     ("PUT", "/api/mks/{id}/redes/{nome}/separada"): "Separar rede",

@@ -855,26 +855,41 @@ def create_app(db, r, settings) -> FastAPI:
         agora = datetime.now(UTC)
         return {"situacao": e.get("situacao"), "motivo": e.get("motivo"), "ultimo_ok": e.get("ultimo_ok"),
                 "proximo": backups.proxima(agora).isoformat(),
-                "backups": [{"dia": b["dia"], "em": b["em"], "tamanhos": b["tamanhos"], "manual": b.get("manual", False)}
+                "backups": [{"dia": b["dia"], "em": b["em"], "tamanhos": b["tamanhos"], "manual": b.get("manual", False),
+                             "referencia": b.get("referencia", False)}
                             for b in await backups.listar(db, mk["id"])],
                 "admin_pode_adicionar_test": e.get("situacao") == "sem_permissao",
                 "em_andamento": bool(await r.exists(f"backup:lock:{mk['id']}", f"backup:pedido:{mk['id']}"))}
 
     @mks.get("/mks/{id}/backups/{dia}/mudancas")
-    async def mudancas_backup(id: str, dia: str, _: dict = Depends(auth.admin_user)) -> dict:
+    async def mudancas_backup(id: str, dia: str, contra: str = Query("anterior", pattern="^(anterior|referencia)$"),
+                              _: dict = Depends(auth.admin_user)) -> dict:
         mk = await _achar(id)
         _dia_ok(dia)
-        dias = [b["dia"] for b in await backups.listar(db, mk["id"])]
-        if dia not in dias:
+        lista = await backups.listar(db, mk["id"])
+        if dia not in [b["dia"] for b in lista]:
             raise HTTPException(404, "Backup não encontrado")
-        anteriores = [d for d in dias if d < dia]
-        if not anteriores:
-            return {"anterior": None, "linhas": []}
+        if contra == "referencia":
+            base = next((b["dia"] for b in lista if b.get("referencia")), None)
+            if base is None:
+                raise HTTPException(409, "Nenhuma referência marcada")
+        else:
+            base = next((b["dia"] for b in lista if b["dia"] < dia), None)
+        if base is None or base == dia:
+            return {"anterior": base, "linhas": []}
         raiz, ler = Path(settings.backup_dir), backups.ler
-        antes = ler(raiz, settings.secret_key, mk["id"], anteriores[0], "rsc").decode("utf-8", "replace")
+        antes = ler(raiz, settings.secret_key, mk["id"], base, "rsc").decode("utf-8", "replace")
         depois = ler(raiz, settings.secret_key, mk["id"], dia, "rsc").decode("utf-8", "replace")
-        return {"anterior": anteriores[0],
-                "linhas": [{"tipo": t, "texto": x} for t, x in backups.mudancas(antes, depois)]}
+        return {"anterior": base, "linhas": backups.mudancas(antes, depois)}
+
+    @mks.post("/mks/{id}/backups/{dia}/referencia", status_code=204)
+    async def marcar_referencia(id: str, dia: str, user: dict = Depends(auth.admin_user)) -> Response:
+        mk = await _achar(id)
+        _dia_ok(dia)
+        if not await backups.marcar_referencia(db, mk["id"], dia):
+            raise HTTPException(404, "Backup não encontrado")
+        await _registrar_alteracao(mk, f"Backup de {dia} marcado como referência, por {user['usuario']}")
+        return Response(status_code=204)
 
     @mks.get("/mks/{id}/backups/{dia}/{formato}")
     async def baixar_backup(id: str, dia: str, formato: str, user: dict = Depends(auth.admin_user)) -> Response:

@@ -15,6 +15,7 @@ log = logging.getLogger("nodebeat.relatorio_diario")
 SP = ZoneInfo("America/Sao_Paulo")
 HORA = 8
 TTL_S = 400 * 86400
+ESPERA, ESPERA_S = "relatorio:espera", 600  # depois de uma falha
 SECOES = {
     "invasoes": "Invasões novas",
     "logins_fora": "Logins de fora",
@@ -70,7 +71,10 @@ def janela(agora: datetime, manual: bool) -> tuple[str, datetime, datetime]:
     return local.date().isoformat(), ate - timedelta(hours=24), ate
 
 
-async def gerar(db, r, settings, agora: datetime, manual: bool = False) -> dict:
+async def gerar(db, r, settings, agora: datetime, manual: bool | None = False) -> dict:
+    """manual=None (botão "Gerar agora"): antes das 08:00 fecha agora e o das 08:00 substitui; depois, refaz o do dia."""
+    if manual is None:
+        manual = agora.astimezone(SP).hour < HORA
     dia, desde, ate = janela(agora, manual)
     nomes = {m["id"]: m["nome"] for m in await store.list_mks(db)}
     f = {"recebido_em": {"$gte": desde, "$lt": ate}, "mk_id": {"$in": list(nomes)}, "tipo": {"$in": ["login", "config"]}}
@@ -89,7 +93,7 @@ async def gerar(db, r, settings, agora: datetime, manual: bool = False) -> dict:
 async def run_relatorio(db, r, settings, now: datetime) -> None:
     """Chamado a cada volta do worker: gera o do dia depois das 08:00 se ainda não há um automático. Nunca levanta."""
     try:
-        if now.astimezone(SP).hour < HORA:
+        if now.astimezone(SP).hour < HORA or await r.exists(ESPERA):
             return
         feito = await db.relatorios_diarios.find_one({"_id": now.astimezone(SP).date().isoformat()}, {"manual": 1})
         if feito and not feito.get("manual"):
@@ -97,6 +101,10 @@ async def run_relatorio(db, r, settings, now: datetime) -> None:
         await gerar(db, r, settings, now)
     except Exception as e:
         log.warning("relatório diário falhou: %s", type(e).__name__)
+        try:  # sem isso o worker tenta (e loga) a cada 30 s
+            await r.set(ESPERA, "1", ex=ESPERA_S)
+        except Exception:
+            pass
 
 
 async def garantir_indices(db) -> None:

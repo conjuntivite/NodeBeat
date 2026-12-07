@@ -1,6 +1,7 @@
 """Rotas do relatório diário: lista, um dia, exportação (todo logado) e gerar agora (admin)."""
 from datetime import UTC, datetime
 
+from nodebeat import relatorio_diario
 from tests.test_api_seguranca import app, bia, client, criar, db, r  # noqa: F401  (fixtures)
 
 DOC = {"_id": "2026-12-07", "desde": datetime(2026, 12, 6, 11, tzinfo=UTC), "ate": datetime(2026, 12, 7, 11, tzinfo=UTC),
@@ -38,5 +39,6 @@ async def test_gerar_agora_so_admin(client, bia, db):
     resp = await client.post("/api/relatorios/gerar")
     assert resp.status_code == 200
     d = resp.json()
-    assert d["manual"] is True and d["contagens"]["sem_log"] == 1
+    assert d["manual"] is (datetime.now(relatorio_diario.SP).hour < relatorio_diario.HORA)
+    assert d["contagens"]["sem_log"] == 1
     assert await db.relatorios_diarios.count_documents({}) == 1

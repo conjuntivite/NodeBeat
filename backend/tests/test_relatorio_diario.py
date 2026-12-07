@@ -78,8 +78,21 @@ async def test_manual_antes_das_8_nao_impede_o_das_8(db, r):
     assert d["manual"] is False and d["ate"].replace(tzinfo=UTC) == OITO
 
 
-async def test_run_nunca_levanta(db, r, monkeypatch):
+async def test_run_nunca_levanta_e_espera_depois_de_falhar(db, r, monkeypatch):
+    chamadas = []
+
     async def quebra(*a, **kw):
+        chamadas.append(1)
         raise RuntimeError("x")
     monkeypatch.setattr(relatorio_diario, "gerar", quebra)
     await relatorio_diario.run_relatorio(db, r, S, OITO + timedelta(minutes=1))
+    await relatorio_diario.run_relatorio(db, r, S, OITO + timedelta(minutes=2))
+    assert len(chamadas) == 1 and 0 < await r.ttl(relatorio_diario.ESPERA) <= relatorio_diario.ESPERA_S
+
+
+async def test_gerar_agora_depois_das_8_refaz_o_do_dia_em_vez_de_sobrescrever(db, r):
+    await _cenario(db)
+    antes = await relatorio_diario.gerar(db, r, S, OITO - timedelta(hours=1), manual=None)
+    assert antes["manual"] is True and antes["ate"] == OITO - timedelta(hours=1)
+    depois = await relatorio_diario.gerar(db, r, S, OITO + timedelta(hours=4), manual=None)
+    assert depois["manual"] is False and depois["ate"] == OITO

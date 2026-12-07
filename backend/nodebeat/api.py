@@ -1200,8 +1200,8 @@ def create_app(db, r, settings) -> FastAPI:
 
     @mks.post("/relatorios/gerar")
     async def gerar_relatorio(_: dict = Depends(auth.admin_user)) -> dict:
-        """Gera agora o de hoje com as últimas 24 h; o automático das 08:00 ainda roda e o substitui."""
-        return _relatorio_out(await relatorio_diario.gerar(db, r, settings, datetime.now(UTC), manual=True))
+        """Antes das 08:00: o de hoje com as últimas 24 h (o das 08:00 o substitui). Depois: refaz o do dia."""
+        return _relatorio_out(await relatorio_diario.gerar(db, r, settings, datetime.now(UTC), manual=None))
 
     @mks.get("/cobertura")
     async def ver_cobertura() -> dict:

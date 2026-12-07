@@ -3,9 +3,9 @@
 # Uso (da raiz do repo): bash deploy/deploy.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-HOST=root@192.168.60.200
-CT=119
-DEST=/opt/nodebeat
+# destino fora do git (repo público): deploy/deploy.local define HOST (ssh do Proxmox), CT (id do LXC) e DEST (pasta no CT)
+[ -f deploy/deploy.local ] && . deploy/deploy.local
+: "${HOST:?defina HOST em deploy/deploy.local}" "${CT:?defina CT em deploy/deploy.local}" "${DEST:?defina DEST em deploy/deploy.local}"
 
 (cd frontend && flutter build web --release --no-web-resources-cdn)
 git archive HEAD | ssh "$HOST" "pct exec $CT -- tar -x -C $DEST"

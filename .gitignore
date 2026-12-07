@@ -6,3 +6,6 @@ __pycache__/
 *.egg-info/
 *.local.md
 deploy/certs/
+
+# destino do deploy (fora do git)
+deploy/deploy.local

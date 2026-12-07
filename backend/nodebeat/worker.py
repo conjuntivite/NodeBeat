@@ -13,7 +13,7 @@ import httpx
 import redis.asyncio
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from . import alertas_fw, aparelhos, backups, crypto, firmware, fw_snmp, geoip, sonicos_api, history, inventario, mapa, probes
+from . import alertas_fw, auditoria, aparelhos, backups, crypto, firmware, fw_snmp, geoip, sonicos_api, history, inventario, mapa, probes
 from . import portas as portas_mod
 from . import routeros, seguranca, snmp, store, switches, unifi, webhook
 from .classify import classify
@@ -861,8 +861,9 @@ async def main() -> None:
         fa_client = httpx.AsyncClient(verify=False, timeout=15)
         try:
             await store.garantir_indices_fw_amostras(db)
+            await auditoria.garantir_indices(db)
         except Exception as e:
-            log.warning("índices das amostras do firewall falharam: %s", type(e).__name__)
+            log.warning("índices das amostras do firewall/auditoria falharam: %s", type(e).__name__)
         seg_task, ultimo_seg = None, None
         # ponytail: o controlador UniFi usa certificado autoassinado interno; verify=False só neste cliente
         un_client = httpx.AsyncClient(verify=False, timeout=15) if s.unifi_url and s.unifi_api_key else None

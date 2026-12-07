@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from nodebeat import store
 from nodebeat.atendimentos import abrir_seguranca, reconciliar
@@ -128,3 +128,81 @@ async def test_mk_apagada_fecha_o_card(db, r):
     await ciclos(db, r, eng, [150], fetch=fetch_fail)
     c = await db.atendimentos.find_one({"mk_id": id})
     assert (c["coluna"], c["fechamento"]) == ("finalizado", "auto")
+
+
+# ---- firewall: número no alerta e fechamento automático ----
+
+def _alerta(tipo, ext=None, em=T0):
+    return {"tipo": tipo, "chave": f"{tipo}:{ext or ''}", "inicio": em, "detalhe": "x", "ip_interno": None,
+            "ip_externo": ext}
+
+
+async def _fw(db):
+    from nodebeat import crypto
+    from tests.test_worker import KEY
+    return await store.inserir_firewall(db, {"nome": "fw", "ip": "192.168.88.1",
+                                             "community_cifrada": crypto.encrypt("seg", KEY)})
+
+
+async def test_alerta_fw_novo_ganha_numero(db):
+    await store.inserir_alertas_fw(db, "f1", [_alerta("botnet"), _alerta("malware")], T0)
+    assert sorted([a["numero"] async for a in db.alertas_fw.find()]) == ["2026/01/01/001", "2026/01/01/002"]
+
+
+async def test_tunel_que_voltou_fecha_so_o_dele(db):
+    await store.inserir_alertas_fw(db, "f1", [_alerta("tunel_caiu", "198.51.100.7"),
+                                              _alerta("tunel_caiu", "198.51.100.8")], T0)
+    await store.fechar_alertas_fw(db, "f1", "tunel_caiu", T0 + timedelta(minutes=5), ip_externo=["198.51.100.7"])
+    assert {a["ip_externo"]: a["fim"] is not None async for a in db.alertas_fw.find()} == {
+        "198.51.100.7": True, "198.51.100.8": False}
+
+
+async def test_fechar_nao_mexe_em_alerta_encerrado_a_mao_nem_em_outro_firewall(db):
+    await store.inserir_alertas_fw(db, "f1", [_alerta("cpu_alta")], T0)
+    await store.inserir_alertas_fw(db, "f2", [_alerta("cpu_alta")], T0)
+    await db.alertas_fw.update_one({"fw_id": "f1"}, {"$set": {"visto": True}})
+    await store.fechar_alertas_fw(db, "f1", "cpu_alta", T0 + timedelta(minutes=5))
+    assert await db.alertas_fw.count_documents({"fim": {"$ne": None}}) == 0
+
+
+async def test_snmp_cpu_normal_e_tunel_de_volta_fecham_os_alertas(db, r):
+    from tests.test_worker import SET as S
+    from nodebeat.worker import run_fw_snmp
+    fw = await _fw(db)
+    agora = datetime.now(UTC)
+    await store.inserir_alertas_fw(db, fw, [_alerta("cpu_alta", em=agora), _alerta("tunel_caiu", "198.51.100.7", agora),
+                                            _alerta("tunel_caiu", "198.51.100.9", agora)], agora)
+
+    async def ler(ip, community):
+        return {"cpu": 20, "ram": 50, "conexoes": 900, "conexoes_max": 1000, "interfaces": [],
+                "tuneis": [{"peer": "198.51.100.7", "nome": None}]}
+    await run_fw_snmp(db, r, S, agora + timedelta(minutes=1), ler=ler)
+    fechados = {(a["tipo"], a["ip_externo"]) async for a in db.alertas_fw.find({"fim": {"$ne": None}})}
+    assert fechados == {("cpu_alta", None), ("tunel_caiu", "198.51.100.7")}
+
+
+async def test_evento_wan_up_fecha_wan_caiu(db):
+    from tests.test_worker import SET as S
+    from nodebeat.worker import run_alertas_fw
+    agora = datetime.now(UTC)
+    fw = await store.inserir_firewall(db, {"nome": "fw", "ip": "192.168.88.1", "criado_em": agora - timedelta(minutes=1)})
+    await store.inserir_eventos_fw(db, [{"fw_id": fw, "tipo": "wan", "estado": "down", "texto": "X1 down",
+                                         "recebido_em": agora}])
+    await run_alertas_fw(db, S, agora)
+    assert await db.alertas_fw.count_documents({"tipo": "wan_caiu", "fim": None}) == 1
+    await store.inserir_eventos_fw(db, [{"fw_id": fw, "tipo": "wan", "estado": "up", "texto": "X1 up",
+                                         "recebido_em": agora + timedelta(minutes=2)}])
+    await run_alertas_fw(db, S, agora + timedelta(minutes=3))
+    assert await db.alertas_fw.count_documents({"tipo": "wan_caiu", "fim": None}) == 0
+
+
+async def test_wan_que_caiu_e_voltou_no_mesmo_lote_fecha(db):
+    from tests.test_worker import SET as S
+    from nodebeat.worker import run_alertas_fw
+    agora = datetime.now(UTC)
+    fw = await store.inserir_firewall(db, {"nome": "fw", "ip": "192.168.88.1", "criado_em": agora - timedelta(minutes=5)})
+    await store.inserir_eventos_fw(db, [
+        {"fw_id": fw, "tipo": "wan", "estado": "down", "texto": "X1 down", "recebido_em": agora - timedelta(minutes=3)},
+        {"fw_id": fw, "tipo": "wan", "estado": "up", "texto": "X1 up", "recebido_em": agora - timedelta(minutes=1)}])
+    await run_alertas_fw(db, S, agora)
+    assert await db.alertas_fw.count_documents({"tipo": "wan_caiu", "fim": None}) == 0

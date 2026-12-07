@@ -560,7 +560,8 @@ async def inserir_alertas_fw(db, fw_id: str, alertas: list[dict], agora: datetim
     """`em` = quando o alerta foi aberto (base do dedupe); `inicio` = quando o fato aconteceu."""
     if alertas:
         await db.alertas_fw.insert_many([{"fw_id": fw_id, "evento": "seguranca", "em": agora, "visto": False,
-                                          "fim": None, **a} for a in alertas])
+                                          "fim": None, "numero": await proximo_numero(db, agora), **a}
+                                         for a in alertas])
 
 
 async def ultimos_alertas_fw(db, fw_id: str) -> dict[str, datetime]:
@@ -656,6 +657,16 @@ async def tempos_alertas(db, fw_id: str, agora: datetime, dias: int = 30) -> dic
 async def fechar_mudo(db, fw_id: str, quando: datetime) -> None:
     await db.alertas_fw.update_many({"fw_id": fw_id, "tipo": "firewall_mudo", "fim": None, "em": {"$lt": quando}},
                                     {"$set": {"fim": quando}})
+
+
+async def fechar_alertas_fw(db, fw_id: str, tipo: str, quando: datetime, *,
+                            ip_externo: list[str] | None = None) -> None:
+    """Fecha sozinho (fim) o alerta aberto que voltou ao normal; encerrado à mão fica como está."""
+    # pelo início do fato (não pela abertura): caiu e voltou no mesmo lote de eventos também fecha
+    f = {"fw_id": fw_id, "tipo": tipo, "inicio": {"$lt": quando}} | _ABERTO
+    if ip_externo is not None:
+        f["ip_externo"] = {"$in": ip_externo}
+    await db.alertas_fw.update_many(f, {"$set": {"fim": quando}})
 
 
 async def contar_alertas_abertos(db, fw_id: str | None = None) -> int:

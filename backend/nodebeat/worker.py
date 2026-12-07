@@ -651,6 +651,9 @@ async def _alertas_de_um_fw(db, fw: dict, now: datetime, r=None) -> None:
         novos.append({"tipo": "aparelho_novo", "chave": k, "inicio": now, "ip_interno": ap.get("ip"),
                       "ip_externo": None, "detalhe": f"Aparelho novo na rede: {fab} · {ip} ({mac})"})
     await store.inserir_alertas_fw(db, fw_id, novos, now)
+    wan_up = [e["recebido_em"] for e in eventos if e["tipo"] == "wan" and e.get("estado") == "up"]
+    if wan_up:
+        await store.fechar_alertas_fw(db, fw_id, "wan_caiu", wan_up[-1])
     campos: dict = {}
     if eventos:
         campos["avaliado_ate"] = eventos[-1]["recebido_em"]
@@ -694,6 +697,10 @@ async def _snmp_de_um_fw(db, r, settings: Settings, fw: dict, now: datetime, ler
     bruto = await r.get(f"fw:tuneis:{fw_id}")
     antes = [t["peer"] for t in json.loads(bruto)] if bruto else None
     await r.set(f"fw:tuneis:{fw_id}", json.dumps(d.get("tuneis") or []))
+    if d.get("cpu") is not None and d["cpu"] < alertas_fw.CPU_ALTA:
+        await store.fechar_alertas_fw(db, fw_id, "cpu_alta", now)
+    if d.get("tuneis"):  # tabela vazia = OID sem suporte: não dá para dizer que voltou
+        await store.fechar_alertas_fw(db, fw_id, "tunel_caiu", now, ip_externo=[t["peer"] for t in d["tuneis"]])
     recentes = await store.amostras_fw(db, fw_id, now - timedelta(minutes=11))
     historico = []
     for dias in range(1, 8):  # "mesma hora" = ±30 min do horário de agora em cada um dos 7 dias anteriores

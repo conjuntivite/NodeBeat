@@ -6,6 +6,9 @@ void abrirMapaEmNovaAba([String rota = '/tv']) => impl.abrirMapaEmNovaAba(rota);
 /// Aba em primeiro plano? Oculta, o mapa não consulta o servidor.
 bool abaVisivel() => impl.abaVisivel();
 
+/// Abre outra página do site (ex.: /tv3d/) numa aba nova.
+void abrirPaginaEmNovaAba(String url) => impl.baixarArquivo(url); // mesmo window.open em _blank
+
 /// Baixa um arquivo do servidor (o cookie da sessão vai junto) numa aba nova.
 void baixarArquivo(String url) => impl.baixarArquivo(url);
 

@@ -36,7 +36,18 @@ class _AtaquesScreenState extends State<AtaquesScreen> {
       ativo: 'ataques',
       titulo: 'Ataques',
       subtitulo: _sede ? 'Tentativas barradas pelo firewall da sede, ao vivo' : 'Tentativas de acesso às MKs, ao vivo',
-      acoes: [tv('TV das MKs', '/tv'), tv('TV da sede', '/tv/sonicwall')],
+      acoes: [
+        tv('TV das MKs', '/tv'),
+        tv('TV da sede', '/tv/sonicwall'),
+        Tooltip(
+          message: 'TV 3D',
+          child: TextButton.icon(
+            onPressed: () => abrirPaginaEmNovaAba('/tv3d/'),
+            icon: const Icon(Icons.open_in_new, size: 16),
+            label: const Text('TV 3D'),
+          ),
+        ),
+      ],
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: EdgeInsets.fromLTRB(margemLateral(context), 0, margemLateral(context), t.space4), // o mapa vai de borda a borda; o seletor segue a margem da página

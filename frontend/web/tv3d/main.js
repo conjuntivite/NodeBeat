@@ -6,6 +6,7 @@ import { posicionar } from './layout.js';
 import { FilaPulsos, espalhar } from './fila.js';
 import { indexar, mapearAtaque, origemDoPulso } from './mapear.js';
 import { iniciarFeed } from './feed.js';
+import { iniciarAdmin } from './admin.js';
 
 const cena = criarCena(document.getElementById('cena'), document.getElementById('rotulos'));
 let locais = new Map(); // nome -> { grupo, base, frente, curva, etiqueta }
@@ -96,7 +97,7 @@ function disparar(ataque, fonte) {
   const marca = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshBasicMaterial({ color: PALETA.pulsoMarca }));
   marca.position.copy(cena.globo.worldToLocal(origem.clone()));
   cena.globo.add(marca);
-  const bandeira = new CSS2DObject(etiquetaBandeira(o.bandeira, ataque.pais || '??'));
+  const bandeira = new CSS2DObject(etiquetaBandeira(o.bandeira, ataque.pais || 'Desconhecido'));
   bandeira.center.set(0.5, 1.4);
   cena.scene.add(bandeira);
   const p = { m, mat, marca, bandeira, caminho, cauda, nome, ataque, t0: performance.now(), dur: 900 + comp * 70 };
@@ -134,7 +135,7 @@ function mostrarUltimo(nome, e) {
     img.addEventListener('error', () => img.remove());
     pais.append(img);
   }
-  pais.append(Object.assign(document.createElement('span'), { className: 'num', textContent: a.pais || '??' }));
+  pais.append(Object.assign(document.createElement('span'), { className: 'num', textContent: a.pais || 'Desconhecido' }));
   el('ultimo').classList.add('visivel');
   clearTimeout(ocultarUltimo);
   ocultarUltimo = setTimeout(() => el('ultimo').classList.remove('visivel'), 4000);
@@ -172,7 +173,7 @@ function listar(a, fonte) {
   if (a.sucesso) li.className = 'sucesso';
   const col = (cls, txt) => Object.assign(document.createElement('span'), { className: cls, textContent: txt });
   const hora = new Date(a.quando);
-  li.append(col('h num', Number.isNaN(hora.getTime()) ? '--:--:--' : hora.toLocaleTimeString('pt-BR')), col('v', a.pais || '??'),
+  li.append(col('h num', Number.isNaN(hora.getTime()) ? '--:--:--' : hora.toLocaleTimeString('pt-BR')), col('v', a.pais || 'Desconhecido'),
     col('v', `${mapearAtaque(a, indice, fonte) ?? a.mk_nome ?? ''} · ${String(a.via ?? '').toUpperCase()}`));
   lista.prepend(li);
   while (lista.children.length > 6) lista.lastChild.remove();
@@ -218,4 +219,5 @@ document.addEventListener('visibilitychange', () => {
 });
 
 remontar().catch((e) => console.error('tv3d', e));
+iniciarAdmin({ cena, aoTrocarDesenho: remontar }).catch((e) => console.error('tv3d admin', e));
 retomar();

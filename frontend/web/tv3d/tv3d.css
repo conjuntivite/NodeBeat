@@ -32,7 +32,7 @@ header .marca img { width: 28px; height: 28px; }
 footer { position: fixed; left: var(--space-6); bottom: var(--space-6); width: 420px; background: color-mix(in srgb, var(--bg-surface) 85%, transparent); border: 1px solid var(--border-subtle); border-radius: var(--radius-xl); padding: var(--space-4) var(--space-6); backdrop-filter: blur(6px); }
 footer h2 { margin: 0 0 var(--space-2); font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-secondary); }
 footer ul { list-style: none; margin: 0; padding: 0; }
-footer li { display: grid; grid-template-columns: 72px 64px 1fr; gap: var(--space-2); font-size: 13px; padding: 3px 0; }
+footer li { display: grid; grid-template-columns: 72px 96px 1fr; gap: var(--space-2); font-size: 13px; padding: 3px 0; }
 footer li .h { color: var(--fg-muted); }
 footer li .v { color: var(--fg-secondary); }
 
@@ -51,7 +51,7 @@ footer li .v { color: var(--fg-secondary); }
 #detalhe dl { display: grid; grid-template-columns: 96px 1fr; gap: 6px var(--space-3); margin: 0; font-size: 13px; }
 #detalhe dt { color: var(--fg-muted); }
 #detalhe dd { margin: 0; }
-#detalhe .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+#detalhe .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-2); }
 #detalhe .kpis b { display: block; font-weight: 400; font-size: 20px; }
 #detalhe .neg { color: var(--negative); }
 #detalhe .ultimo { font-size: 12px; color: var(--fg-secondary); margin: var(--space-2) 0 0; }
@@ -60,7 +60,8 @@ footer li .v { color: var(--fg-secondary); }
 #detalhe .barra b { font-weight: 400; text-align: right; }
 #detalhe .chips { display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: 12px; }
 #detalhe .chips span { border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); padding: 2px var(--space-3); }
-.cartao { pointer-events: auto; cursor: pointer; }
+.cartao { pointer-events: auto; }
+body.admin .cartao { cursor: pointer; }
 
 /* bandeira que viaja na cabeça do pulso */
 .bandeira { display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 3px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--bg-surface) 80%, transparent); border: 1px solid color-mix(in srgb, var(--risk-fill) 70%, transparent); box-shadow: 0 0 10px color-mix(in srgb, var(--risk-fill) 55%, transparent); font-size: 10px; }
@@ -85,3 +86,20 @@ footer li.sucesso .v { color: var(--negative); }
 #ultimo dt { color: var(--fg-muted); }
 #ultimo dd { margin: 0; display: flex; align-items: center; gap: var(--space-2); }
 #ultimo dd img { width: 18px; height: 12px; border-radius: 2px; object-fit: cover; }
+
+/* admin: painel aberto cobre o canto do último ataque */
+body.detalhe-aberto #ultimo { display: none; }
+#detalhe .aviso { margin: var(--space-2) 0 0; font-size: 12px; color: var(--negative); }
+#detalhe .aviso:empty { display: none; }
+#detalhe .desenhos { display: flex; gap: var(--space-2); }
+#detalhe .mini { flex: 1; height: 40px; background: none; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); color: var(--fg-secondary); display: grid; place-items: center; cursor: pointer; }
+#detalhe .mini[aria-pressed="true"] { color: var(--fg-primary); border-color: var(--cena-teal); }
+#detalhe .letreiro { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+#detalhe .letreiro[hidden] { display: none; }
+#detalhe .letreiro input { flex: 1; min-width: 0; background: none; border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); color: var(--fg-primary); padding: 0 var(--space-3); height: 32px; font: inherit; font-size: 13px; }
+#detalhe .salvar { background: none; border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); color: var(--fg-primary); padding: 0 var(--space-4); height: 32px; cursor: pointer; font: inherit; font-size: 13px; }
+#detalhe .linha { margin-top: var(--space-4); }
+#detalhe .linha .l1 { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+#detalhe .linha .nome { background: none; border: 0; padding: 0; color: var(--fg-primary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#detalhe .paginas { display: flex; justify-content: center; align-items: center; gap: var(--space-4); margin-top: var(--space-6); font-size: 13px; color: var(--fg-secondary); }
+#detalhe .btn-icone:disabled { opacity: .4; cursor: default; }

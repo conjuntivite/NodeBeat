@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { pagina } from '../../web/tv3d/admin.js';
+
+test('pagina: 10 por página, sem controles até 10', () => {
+  const l = Array.from({ length: 25 }, (_, k) => k);
+  assert.deepEqual(pagina(l, 2).itens, [20, 21, 22, 23, 24]);
+  assert.equal(pagina(l, 0).paginas, 3);
+  assert.equal(pagina(l, 9).pagina, 2); // fora da faixa: última
+  assert.equal(pagina(l.slice(0, 10), 0).paginas, 1);
+});

@@ -1255,12 +1255,15 @@ class LinhaAuditoria {
         ip = j['ip'] as String?,
         acao = '${j['acao'] ?? ''}',
         ok = j['ok'] == true,
+        mkId = j['mk_id'] as String?,
+        mkNome = j['mk_nome'] as String?,
         detalhes = [
           for (final d in (j['detalhes'] as List? ?? const []))
             (mkId: d['mk_id'] as String?, mkNome: d['mk_nome'] as String?, texto: '${d['texto'] ?? ''}'),
         ];
   final DateTime em;
   final String? usuario, ip;
+  final String? mkId, mkNome; // a MK da rota (/api/mks/{id}/...), mesmo sem detalhe
   final String acao;
   final bool ok;
   final List<({String? mkId, String? mkNome, String texto})> detalhes;

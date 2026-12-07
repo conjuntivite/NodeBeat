@@ -40,7 +40,7 @@ _COOKIE = {"path": "/api", "httponly": True, "secure": True, "samesite": "strict
 
 
 class LoginIn(BaseModel):
-    usuario: str
+    usuario: str = Field(max_length=64)  # o usuário digitado vai para a auditoria: sem limite, encheria o disco
     senha: str
 
 
@@ -482,6 +482,9 @@ def create_app(db, r, settings) -> FastAPI:
     async def _auditoria(horas: int, usuario: str | None, mk: str | None, falhas: bool, limite: int = 2000):
         linhas = await auditoria.listar(db, datetime.now(UTC) - timedelta(hours=horas), usuario=usuario, mk_id=mk,
                                         so_falhas=falhas, limite=limite + 1)
+        nomes = {m["id"]: m["nome"] for m in await store.list_mks(db)}  # MK apagada fica só com o id
+        for l in linhas:
+            l["mk_nome"] = nomes.get(l.get("mk_id"))
         return linhas[:limite], len(linhas) > limite
 
     @app.get("/api/auditoria")
@@ -500,7 +503,8 @@ def create_app(db, r, settings) -> FastAPI:
 
         def mk_e_texto(l):
             d = l.get("detalhes") or []
-            return (", ".join(sorted({x["mk_nome"] for x in d if x.get("mk_nome")})), " | ".join(x["texto"] for x in d))
+            nomes = {x["mk_nome"] for x in d if x.get("mk_nome")} | ({l["mk_nome"]} if l.get("mk_nome") else set())
+            return ", ".join(sorted(nomes)), " | ".join(x["texto"] for x in d)
         tab = [[_hora(l["em"]), l.get("usuario") or "", l.get("acao") or "", "ok" if l.get("ok") else "falhou",
                 *mk_e_texto(l), l.get("ip") or ""] for l in linhas]
         return await _arquivo(formato, "auditoria", "Auditoria do NodeBeat", _periodo(horas),

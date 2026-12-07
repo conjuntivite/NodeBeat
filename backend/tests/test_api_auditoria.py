@@ -212,3 +212,37 @@ async def test_encerrar_as_proprias_mantem_a_atual(app, client):
     assert (await client.post("/api/usuarios/ana/encerrar-sessoes")).status_code == 204
     assert (await client.get("/api/auth/me")).status_code == 200
     assert (await outra.get("/api/auth/me")).status_code == 401
+
+
+async def test_login_com_usuario_gigante_e_recusado_sem_gravar(client, db):
+    assert (await entrar(client, "x" * 65)).status_code == 422
+    assert (await entrar(client, "y" * 64)).status_code == 401
+    assert [len(l["usuario"]) for l in await auditoria.listar(db, ontem())] == [64]
+
+
+async def mk_norte(db):
+    return await store.insert_mk(db, {"nome": "MK Norte", "ip_tunel": "10.8.0.2", "usuario": "monitor",
+                                      "senha_cifrada": "x", "cert_sha256": None, "interfaces_vigiadas": []})
+
+
+async def test_baixar_backup_um_get_fica_na_auditoria(client, db, monkeypatch):
+    from nodebeat import backups
+    monkeypatch.setattr(backups, "ler", lambda *a: b"/user\nadd name=x")
+    id = await mk_norte(db)
+    await entrar(client)
+    assert (await client.get(f"/api/mks/{id}/backups/2026-12-06/rsc")).status_code == 200
+    l = (await auditoria.listar(db, ontem()))[0]
+    assert (l["acao"], l["metodo"], l["mk_id"]) == ("Baixar backup", "GET", id)
+    assert l["detalhes"][0]["texto"] == "Backup de 2026-12-06 (.rsc) baixado por ana"
+
+
+async def test_linha_sem_detalhe_traz_o_nome_da_mk(client, db):
+    id = await mk_norte(db)
+    await entrar(client)
+    assert (await client.put(f"/api/mks/{id}/interfaces-vigiadas", json={"interfaces": []})).status_code == 204
+    await db.auditoria.insert_one({"em": datetime.now(UTC), "usuario": "ana", "acao": "Remover MK", "ok": True,
+                                   "detalhes": [], "mk_id": "apagada"})
+    linhas = (await client.get("/api/auditoria")).json()["linhas"]
+    assert [(l["acao"], l["mk_nome"]) for l in linhas[:2]] == [("Remover MK", None), ("Escolher interfaces vigiadas", "MK Norte")]
+    texto = (await client.get("/api/auditoria.csv")).content.decode("utf-8-sig")
+    assert ";ana;Escolher interfaces vigiadas;ok;MK Norte;" in texto

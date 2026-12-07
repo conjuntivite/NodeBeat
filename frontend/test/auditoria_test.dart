@@ -23,6 +23,7 @@ Map<String, dynamic> _linha(String acao, {bool ok = true, String usuario = 'ana'
       'ok': ok,
       'detalhes': det,
       'mk_id': null,
+      'mk_nome': null,
       'parametros': {},
     };
 
@@ -90,6 +91,16 @@ void main() {
     await _show(t, linhas: [for (var i = 0; i < 25; i++) _linha('Ação $i')], truncado: true);
     expect(find.text('1–20 de 25'), findsOneWidget);
     expect(find.textContaining('2000 mais recentes'), findsOneWidget);
+  });
+
+  testWidgets('linha sem detalhe mostra a MK da rota e entra no filtro', (t) async {
+    final vistos = await _show(t, linhas: [_linha('Reiniciar MK')..addAll({'mk_id': 'm9', 'mk_nome': 'MK Sul'})]);
+    expect(find.text('MK Sul · 192.168.1.50'), findsOneWidget);
+    await t.tap(find.text('Todas as MKs'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('MK Sul').last);
+    await t.pumpAndSettle();
+    expect(vistos.last.url.queryParameters['mk'], 'm9');
   });
 
   testWidgets('sem linhas mostra vazio', (t) async {

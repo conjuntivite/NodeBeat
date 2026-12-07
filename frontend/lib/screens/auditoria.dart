@@ -48,6 +48,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
         _dados = d;
         for (final l in d.linhas) {
           if (l.usuario != null) _usuarios.add(l.usuario!);
+          if (l.mkId != null) _mks[l.mkId!] = l.mkNome ?? l.mkId!;
           for (final x in l.detalhes) {
             if (x.mkId != null) _mks[x.mkId!] = x.mkNome ?? x.mkId!;
           }
@@ -135,6 +136,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
   Widget _linha(BuildContext context, TradeTokens t, LinhaAuditoria l) {
     final det = l.detalhes;
     final segunda = [
+      if (det.isEmpty && l.mkId != null) l.mkNome ?? l.mkId!,
       if (det.isNotEmpty)
         '${det.first.mkNome == null ? '' : '${det.first.mkNome} · '}${det.first.texto}'
             '${det.length > 1 ? ' (+${det.length - 1})' : ''}',

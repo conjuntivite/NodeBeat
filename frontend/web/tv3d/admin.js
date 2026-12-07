@@ -14,6 +14,11 @@ const TIPO = { predio: 'Condomínio', escola: 'Escola', casa: 'Casa', barracao: 
 const POR_PAGINA = 10;
 const NS = 'http://www.w3.org/2000/svg';
 
+// Corpo do PUT: letreiro só vai com 'sede' (aparado); nos outros desenhos a chave não existe e o gravado é mantido.
+export function corpoDesenho(desenho, letreiro) {
+  return desenho === 'sede' && letreiro !== undefined ? { desenho, letreiro: letreiro.trim() } : { desenho };
+}
+
 export function pagina(lista, p, tam = POR_PAGINA) {
   const paginas = Math.max(1, Math.ceil(lista.length / tam));
   const k = Math.min(Math.max(0, p), paginas - 1);
@@ -76,7 +81,10 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
     return r.status === 204 ? null : r.json();
   }
 
-  async function carregarIds() {
+  let idsEm = 0;
+  async function carregarIds(forcar = false) {
+    if (!forcar && Date.now() - idsEm < 30000) return; // status e novos equipamentos: no máximo a cada 30 s
+    idsEm = Date.now();
     const [st, fws] = await Promise.all([api('/api/status'), api('/api/firewalls')]);
     ids = new Map();
     for (const m of st.mks ?? []) ids.set(chave(m.nome), { id: m.id, fw: false, status: m.status === 'no_ar' ? 'Online' : 'Fora do ar' });
@@ -96,11 +104,17 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
     document.body.classList.remove('detalhe-aberto');
   }
   function mostrar(filhos) {
+    const a = document.activeElement;
+    const foco = painel.contains(a) ? (a.matches('.mini') ? { cod: a.dataset.cod, item: a.dataset.item } : a.matches('input') ? { input: a.selectionStart } : null) : null;
     painel.replaceChildren(...filhos);
     painel.hidden = false;
     document.body.classList.add('detalhe-aberto');
+    const alvo = (foco?.cod && [...painel.querySelectorAll('.mini')].find((b) => b.dataset.cod === foco.cod && b.dataset.item === foco.item))
+      || (foco && 'input' in foco && painel.querySelector('input')) || painel.querySelector('h3');
+    alvo?.focus();
+    if (foco && 'input' in foco && alvo?.matches('input')) alvo.setSelectionRange(foco.input, foco.input);
   }
-  const cabecalho = (pequeno, titulo) => h('div', 'cab', h('div', '', txt('small', '', pequeno), txt('h3', '', titulo)),
+  const cabecalho = (pequeno, titulo) => h('div', 'cab', h('div', '', txt('small', '', pequeno), Object.assign(txt('h3', '', titulo), { tabIndex: -1 })),
     botao('fechar', 'Fechar', svg('M6 6l12 12M18 6L6 18'), fechar));
   const pilula = (s) => txt('span', `pilula ${s === 'Online' ? 'ok' : 'ruim'}`, s);
   const secao = (titulo, ...filhos) => h('section', '', txt('h4', '', titulo), ...filhos);
@@ -108,8 +122,7 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
   const aviso = () => painel.querySelector('.aviso');
 
   async function trocar(item, desenho, letreiro) {
-    const corpo = { desenho };
-    if (letreiro !== undefined) corpo.letreiro = letreiro;
+    const corpo = corpoDesenho(desenho, letreiro), minhaFicha = ficha;
     try {
       await api(`/api/${item.fw ? 'firewalls' : 'mks'}/${item.id}/desenho`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
     } catch (e) {
@@ -119,33 +132,34 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
     if (!estado.ativo) return;
     if ((await aoTrocarDesenho()) === null) return; // outra remontagem passou na frente
     await carregarLocais();
+    if (ficha !== minhaFicha) return; // o admin já abriu outra coisa
     const l = locais.find((x) => chave(x.nome) === chave(item.nome));
     if (!l) return;
-    if (vista?.tipo === 'item') abrirItem({ ...item, desenho: l.desenho, letreiro: letreiro ?? item.letreiro });
+    if (vista?.tipo === 'item') abrirItem({ ...item, desenho: l.desenho, letreiro: corpo.letreiro ?? item.letreiro });
     else if (vista?.tipo === 'lista') abrirLista(vista.p);
   }
 
   // Seletor de desenho: 5 miniaturas; "Sede" pede o letreiro antes de salvar (só no detalhe).
-  function seletor(item, comLetreiro) {
-    let escolhido = item.desenho;
+  function seletor(item, comLetreiro, rascunho = { escolhido: item.desenho, letreiro: item.letreiro ?? '' }) {
     const caixa = h('div', 'desenhos');
     const campo = h('div', 'letreiro');
     const entrada = h('input');
-    entrada.type = 'text'; entrada.maxLength = 24; entrada.value = item.letreiro ?? '';
+    entrada.type = 'text'; entrada.maxLength = 24; entrada.value = rascunho.letreiro;
+    entrada.addEventListener('input', () => { rascunho.letreiro = entrada.value; rascunho.editado = true; });
     entrada.setAttribute('aria-label', 'Letreiro (até 24 caracteres)');
     entrada.placeholder = 'Letreiro';
-    campo.append(entrada, botao('salvar', 'Salvar letreiro', txt('span', '', 'Salvar'), () => trocar(item, 'sede', entrada.value.trim())));
-    campo.hidden = !(comLetreiro && escolhido === 'sede');
+    campo.append(entrada, botao('salvar', 'Salvar letreiro', txt('span', '', 'Salvar'), () => trocar(item, 'sede', entrada.value)));
+    campo.hidden = !(comLetreiro && rascunho.escolhido === 'sede');
     for (const [cod, nome] of DESENHOS) {
       const b = botao('mini', nome, svg(ICONES[cod], 24), () => {
-        if (cod === 'sede' && comLetreiro) { escolhido = cod; campo.hidden = false; marcar(); return; }
-        if (cod === 'sede') { abrirItem({ ...item, desenho: cod }); return; } // na lista o letreiro fica no detalhe
+        if (cod === 'sede' && comLetreiro) { rascunho.escolhido = cod; campo.hidden = false; marcar(); return; }
+        if (cod === 'sede') { abrirItem(item, 'sede'); return; } // na lista o letreiro fica no detalhe
         if (cod !== item.desenho) trocar(item, cod);
       });
-      b.dataset.cod = cod;
+      b.dataset.cod = cod; b.dataset.item = item.nome;
       caixa.append(b);
     }
-    const marcar = () => caixa.querySelectorAll('.mini').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cod === escolhido)));
+    const marcar = () => caixa.querySelectorAll('.mini').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cod === rascunho.escolhido)));
     marcar();
     return comLetreiro ? h('div', '', caixa, campo) : caixa;
   }
@@ -170,10 +184,14 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
     secao('Serviços visados', chips(acesso?.por_via)),
   ];
 
-  async function abrirItem(item) {
+  async function abrirItem(item, escolhido = item.desenho) {
     const minha = ++ficha;
     vista = { tipo: 'item', item };
-    const topo = [cabecalho(TIPO[item.desenho] ?? 'Local', item.nome), pilula(item.status), txt('p', 'aviso', ''), secao('Desenho da cidade', seletor(item, true))];
+    const rascunho = { escolhido, letreiro: item.letreiro ?? '' }; // sobrevive à segunda renderização
+    await carregarIds().catch(() => {});
+    if (minha !== ficha) return;
+    item = { ...item, status: ids.get(chave(item.nome))?.status ?? item.status };
+    const topo = [cabecalho(TIPO[item.desenho] ?? 'Local', item.nome), pilula(item.status), txt('p', 'aviso', ''), secao('Desenho da cidade', seletor(item, true, rascunho))];
     mostrar([...topo, txt('p', 'ultimo', 'Carregando...')]);
     let corpo;
     try {
@@ -191,18 +209,19 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
         const tuneis = mk.estado?.tuneis ?? [];
         const vpn = tuneis.length ? `${tuneis.filter((t) => t.situacao === 'de_pe').length} de ${tuneis.length} de pé` : null;
         const rede = (inv?.redes ?? []).filter((x) => !x.tunel && x.origem !== 'ipsec').slice(0, 3).map((x) => x.rede).join(', ');
-        if (minha === ficha) item.letreiro = mk.letreiro || item.letreiro;
+        if (!rascunho.editado) rascunho.letreiro = mk.letreiro || rascunho.letreiro;
         corpo = [secao('Equipamento', h('dl', '', ...lin('Modelo', mk.ficha?.modelo), ...lin('RouterOS', mk.ficha?.routeros), ...lin('IP público', mk.ip_publico, true),
           ...lin('Rede local', rede, true), ...lin('VPN', vpn), ...lin('Provedor', mk.provedor))),
           ...ataques(pn, pn ? (pn.logins_externos ?? []).length : null)];
       }
     } catch { if (minha === ficha) mostrar([...topo, txt('p', 'ultimo', 'Não foi possível carregar os dados.')]); return; }
-    if (minha === ficha) mostrar([...topo.slice(0, 3), secao('Desenho da cidade', seletor(item, true)), ...corpo]);
+    if (minha === ficha) mostrar([...topo.slice(0, 3), secao('Desenho da cidade', seletor(item, true, rascunho)), ...corpo]);
   }
 
   async function abrirLista(p = 0) {
-    ficha++;
-    await carregarLocais().catch(() => {});
+    const minha = ++ficha;
+    await Promise.all([carregarLocais(), carregarIds()]).catch(() => {});
+    if (minha !== ficha || !estado.ativo) return;
     const itens = locais.map(itemDe).filter(Boolean);
     const pg = pagina(itens, p);
     vista = { tipo: 'lista', p: pg.pagina };
@@ -229,7 +248,12 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
     for (let o = ray.intersectObjects(cena.clicaveis, true)[0]?.object; o; o = o.parent) if (o.userData.local) return o.userData.local;
     return null;
   }
-  const abrirPorNome = (nome) => { const l = locais.find((x) => chave(x.nome) === chave(nome)); const it = l && itemDe(l); if (it) abrirItem(it); };
+  async function abrirPorNome(nome) {
+    const achar = () => { const l = locais.find((x) => chave(x.nome) === chave(nome)); return l && itemDe(l); };
+    let it = achar();
+    if (!it) { await Promise.all([carregarLocais(), carregarIds(true)]).catch(() => {}); it = estado.ativo && achar(); } // equipamento novo
+    if (it) abrirItem(it);
+  }
   let apertou = null;
   dom.addEventListener('pointerdown', (e) => { apertou = [e.clientX, e.clientY]; });
   dom.addEventListener('pointerup', (e) => {
@@ -245,7 +269,7 @@ export async function iniciarAdmin({ cena, aoTrocarDesenho }) {
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && estado.ativo) fechar(); });
   btn.addEventListener('click', () => abrirLista(0));
 
-  try { await Promise.all([carregarIds(), carregarLocais()]); } catch { estado.ativo = false; return estado; }
+  try { await Promise.all([carregarIds(true), carregarLocais()]); } catch { estado.ativo = false; return estado; }
   document.body.classList.add('admin');
   btn.hidden = false;
   return estado;

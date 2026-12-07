@@ -103,3 +103,5 @@ body.detalhe-aberto #ultimo { display: none; }
 #detalhe .linha .nome { background: none; border: 0; padding: 0; color: var(--fg-primary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #detalhe .paginas { display: flex; justify-content: center; align-items: center; gap: var(--space-4); margin-top: var(--space-6); font-size: 13px; color: var(--fg-secondary); }
 #detalhe .btn-icone:disabled { opacity: .4; cursor: default; }
+#detalhe .mini:focus-visible, #detalhe .salvar:focus-visible, #detalhe .nome:focus-visible, #detalhe .fechar:focus-visible, #detalhe .btn-icone:focus-visible { outline: 2px solid var(--action-primary); outline-offset: 2px; }
+#detalhe h3:focus { outline: none; }

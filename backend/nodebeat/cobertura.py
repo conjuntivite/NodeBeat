@@ -1,4 +1,4 @@
-"""Cobertura do monitoramento: o que o NodeBeat está (ou não) vendo de cada MK. Puro, sem banco.
+"""Cobertura do monitoramento: o que o NodeBeat está (ou não) vendo de cada MK. `montar` é puro; `ler` busca as fontes.
 
 Cada item tem nível ok | atencao | falha | desconhecido. Nunca "ok" sem dado: MK que parou de mandar log
 parece "tudo quieto", e é justamente isso que a grade existe para mostrar.
@@ -6,6 +6,8 @@ parece "tudo quieto", e é justamente isso que a grade existe para mostrar.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+
+from nodebeat import history, store
 
 ORDEM = {"falha": 0, "atencao": 1, "desconhecido": 2, "ok": 3}
 SYSLOG_OK, SYSLOG_ATENCAO = timedelta(hours=6), timedelta(hours=24)
@@ -88,3 +90,15 @@ def montar(mks: list[dict], estados: dict[str, dict], ultimos_logs: dict[str, da
         pior = min((i["nivel"] for i in itens.values()), key=ORDEM.__getitem__)
         linhas.append({"mk_id": mk["id"], "nome": mk["nome"], "itens": itens, "pior": pior})
     return sorted(linhas, key=lambda x: (ORDEM[x["pior"]], x["nome"].casefold()))
+
+
+ITENS = ("conexao", "syslog", "seguranca", "rw", "backup")
+
+
+async def ler(db, r, backup_ativo: bool, agora: datetime) -> dict:
+    """{"mks": linhas (pior primeiro), "resumo": {item: MKs em falha}}."""
+    lista = await store.list_mks(db)
+    seg = {m["id"]: s for m in lista if (s := await history.ler_seguranca(r, m["id"]))}
+    logs = {m["id"]: await store.ultimo_evento(db, m["id"]) for m in lista}
+    linhas = montar(lista, await history.load_states(r), logs, seg, await store.estados_backup(db), agora, backup_ativo)
+    return {"mks": linhas, "resumo": {i: sum(x["itens"][i]["nivel"] == "falha" for x in linhas) for i in ITENS}}

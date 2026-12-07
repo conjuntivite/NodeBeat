@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, aparelhos_switch, atacantes_frota, cobertura, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, aparelhos_switch, atacantes_frota, cobertura, relatorio_diario, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -1164,19 +1164,49 @@ def create_app(db, r, settings) -> FastAPI:
             await worker.run_seguranca(db, r, settings, datetime.now(UTC))
         return await lista_seguranca()
 
+    def _relatorio_out(d: dict) -> dict:
+        d = store._utc(d) | {"dia": d["_id"]}
+        return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in d.items()} | {
+            "rotulos": relatorio_diario.SECOES}
+
+    _DIA_REL = Path_(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+    @mks.get("/relatorios")
+    async def listar_relatorios() -> list[dict]:
+        """Os últimos 60 relatórios diários, só com as contagens (o detalhe vem por dia)."""
+        return [{"dia": d["_id"], "gerado_em": store._utc(d)["gerado_em"].isoformat(), "manual": d.get("manual", False),
+                 "contagens": d.get("contagens", {})}
+                async for d in db.relatorios_diarios.find({}, {"secoes": 0}).sort("_id", -1).limit(60)]
+
+    @mks.get("/relatorios/{dia}.{formato}")
+    async def exportar_relatorio(dia: str = _DIA_REL, formato: str = Path_(pattern="^(csv|pdf)$")) -> Response:
+        d = await db.relatorios_diarios.find_one({"_id": dia})
+        if not d:
+            raise HTTPException(404, "Relatório não encontrado")
+        linhas = [[rotulo, x["nome"], x["detalhe"], _hora(datetime.fromisoformat(x["quando"])) if x["quando"] else None]
+                  for k, rotulo in relatorio_diario.SECOES.items() for x in d["secoes"].get(k, [])]
+        de, ate = store._utc(d)["desde"], store._utc(d)["ate"]
+        return await _arquivo(
+            formato, f"relatorio-diario-{dia}", f"Relatório diário · {dia[8:]}/{dia[5:7]}/{dia[:4]}",
+            f"de {_hora(de)} a {_hora(ate)} · {len(linhas)} itens · gerado em {_hora(store._utc(d)['gerado_em'])}",
+            ["Seção", "MK", "Detalhe", "Quando"], linhas)
+
+    @mks.get("/relatorios/{dia}")
+    async def ver_relatorio(dia: str = _DIA_REL) -> dict:
+        d = await db.relatorios_diarios.find_one({"_id": dia})
+        if not d:
+            raise HTTPException(404, "Relatório não encontrado")
+        return _relatorio_out(d)
+
+    @mks.post("/relatorios/gerar")
+    async def gerar_relatorio(_: dict = Depends(auth.admin_user)) -> dict:
+        """Gera agora o de hoje com as últimas 24 h; o automático das 08:00 ainda roda e o substitui."""
+        return _relatorio_out(await relatorio_diario.gerar(db, r, settings, datetime.now(UTC), manual=True))
+
     @mks.get("/cobertura")
     async def ver_cobertura() -> dict:
         """O que o NodeBeat está vendo de cada MK: conexão, syslog, segurança, usuário rw e backup."""
-        lista = await store.list_mks(db)
-        seg = {}
-        for m in lista:
-            seg[m["id"]] = await history.ler_seguranca(r, m["id"])
-        linhas = cobertura.montar(
-            lista, await history.load_states(r), {m["id"]: await store.ultimo_evento(db, m["id"]) for m in lista},
-            {k: v for k, v in seg.items() if v}, await store.estados_backup(db), datetime.now(UTC),
-            bool(settings.backup_host))
-        itens = ("conexao", "syslog", "seguranca", "rw", "backup")
-        return {"mks": linhas, "resumo": {i: sum(x["itens"][i]["nivel"] == "falha" for x in linhas) for i in itens}}
+        return await cobertura.ler(db, r, bool(settings.backup_host), datetime.now(UTC))
 
     @mks.get("/seguranca/evolucao")
     async def seguranca_evolucao(dias: int = Query(30, ge=7, le=90)) -> dict:

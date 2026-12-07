@@ -1060,6 +1060,32 @@ class AparelhoSwitch {
   final bool presente;
 }
 
+/// Linha de uma seção do relatório diário.
+typedef ItemRelatorio = ({String? mkId, String? nome, String? quando, String detalhe});
+
+/// Relatório diário das 8h: seções na ordem de [rotulos].
+class RelatorioDiario {
+  RelatorioDiario.fromJson(Map<String, dynamic> j)
+      : dia = j['dia'] as String,
+        desde = j['desde'] as String,
+        ate = j['ate'] as String,
+        geradoEm = j['gerado_em'] as String,
+        manual = j['manual'] == true,
+        rotulos = {for (final e in (j['rotulos'] as Map<String, dynamic>).entries) e.key: e.value as String},
+        secoes = {
+          for (final e in (j['secoes'] as Map<String, dynamic>).entries)
+            e.key: [
+              for (final x in e.value as List)
+                (mkId: x['mk_id'] as String?, nome: x['nome'] as String?, quando: x['quando'] as String?,
+                 detalhe: x['detalhe'] as String),
+            ],
+        };
+  final String dia, desde, ate, geradoEm;
+  final bool manual;
+  final Map<String, String> rotulos;
+  final Map<String, List<ItemRelatorio>> secoes;
+}
+
 /// Item da cobertura: nivel = ok | atencao | falha | desconhecido.
 typedef ItemCobertura = ({String nivel, String texto});
 
@@ -1421,6 +1447,21 @@ class ApiClient {
       total: (j['total'] as num? ?? 0).toInt(),
     );
   }
+
+  /// Dias com relatório, do mais novo para o mais velho.
+  Future<List<({String dia, bool manual, Map<String, int> contagens})>> relatorios() async => [
+        for (final j in await _send('GET', '/relatorios') as List)
+          (
+            dia: j['dia'] as String,
+            manual: j['manual'] == true,
+            contagens: {for (final e in (j['contagens'] as Map<String, dynamic>).entries) e.key: (e.value as num).toInt()},
+          ),
+      ];
+
+  Future<RelatorioDiario> relatorio(String dia) async => RelatorioDiario.fromJson(await _send('GET', '/relatorios/$dia'));
+
+  /// Só admin: gera o de hoje com as últimas 24 h (o automático das 08:00 o substitui).
+  Future<RelatorioDiario> gerarRelatorio() async => RelatorioDiario.fromJson(await _send('POST', '/relatorios/gerar'));
 
   /// MKs (pior primeiro) e, por item, quantas MKs estão em falha.
   Future<({List<CoberturaMk> mks, Map<String, int> resumo})> cobertura() async {

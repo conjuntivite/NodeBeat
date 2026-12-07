@@ -19,6 +19,7 @@ const itensNav = <ItemNav>[
   (chave: 'ataques', rotulo: 'Ataques', icone: Icons.public),
   (chave: 'seguranca', rotulo: 'Segurança', icone: Icons.security_outlined),
   (chave: 'cobertura', rotulo: 'Cobertura', icone: Icons.grid_view_outlined),
+  (chave: 'relatorio', rotulo: 'Relatório diário', icone: Icons.summarize_outlined),
   (chave: 'preparar', rotulo: 'Preparar MK', icone: Icons.terminal),
   (chave: 'usuarios', rotulo: 'Usuários', icone: Icons.group_outlined), // só admin
   (chave: 'auditoria', rotulo: 'Auditoria', icone: Icons.fact_check_outlined), // só admin
@@ -26,7 +27,7 @@ const itensNav = <ItemNav>[
 const _soAdmin = {'usuarios', 'auditoria'};
 
 const _abas = {'mk': 0, 'switch': 1, 'firewall': 2};
-const _rotas = {'eventos': '/eventos', 'ataques': '/ataques', 'seguranca': '/seguranca', 'cobertura': '/cobertura', 'preparar': '/preparar-mk', 'usuarios': '/usuarios', 'auditoria': '/auditoria'};
+const _rotas = {'eventos': '/eventos', 'ataques': '/ataques', 'seguranca': '/seguranca', 'cobertura': '/cobertura', 'relatorio': '/relatorio', 'preparar': '/preparar-mk', 'usuarios': '/usuarios', 'auditoria': '/auditoria'};
 
 /// Navega pela barra lateral. O painel fica sempre na base da pilha (ele toca o som);
 /// aberto por link direto, sem painel por baixo, a tela pedida substitui a atual.

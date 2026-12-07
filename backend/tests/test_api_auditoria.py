@@ -1,0 +1,151 @@
+"""Trilha de auditoria pela API: o middleware grava as escritas; o login grava o próprio registro."""
+from datetime import UTC, datetime, timedelta
+
+import fakeredis
+import pytest
+from httpx import ASGITransport, AsyncClient
+from mongomock_motor import AsyncMongoMockClient
+
+from nodebeat import auditoria, auth, store, worker
+from nodebeat.api import create_app
+from nodebeat.config import Settings
+
+SET = Settings("m", "r", "k", "https://hook.example", None, "ref.example")
+SENHA = "senha-bem-longa-123"
+
+
+def ontem():
+    return datetime.now(UTC) - timedelta(days=1)
+
+
+@pytest.fixture
+def db():
+    return AsyncMongoMockClient()["nodebeat"]
+
+
+@pytest.fixture
+def r():
+    return fakeredis.FakeAsyncRedis(decode_responses=True)
+
+
+@pytest.fixture
+async def app(db, r):
+    await store.insert_user(db, "ana", auth.hash_password(SENHA), admin=True)
+    return create_app(db, r, SET)
+
+
+def novo(app):
+    return AsyncClient(transport=ASGITransport(app=app), base_url="https://test")
+
+
+def entrar(c, usuario="ana", senha=SENHA):
+    return c.post("/api/auth/login", json={"usuario": usuario, "senha": senha})
+
+
+@pytest.fixture
+async def client(app):
+    async with novo(app) as c:
+        yield c
+
+
+async def acoes(db):
+    return [(l["acao"], l["usuario"]) for l in await auditoria.listar(db, ontem())]
+
+
+async def test_login_ok_falho_e_bloqueado_ficam_na_auditoria(client, db):
+    assert (await entrar(client, senha="errada-mas-longa-1")).status_code == 401
+    assert (await entrar(client, " ANA ")).status_code == 204
+    assert await acoes(db) == [("Login", "ana"), ("Login falhou", "ana")]
+    for _ in range(6):
+        await entrar(client, "bia", "errada-mas-longa-1")
+    l = (await auditoria.listar(db, ontem()))[0]
+    assert (l["acao"], l["usuario"], l["status"], l["ok"]) == ("Login bloqueado", "bia", 429, False)
+    assert "senha" not in str(l) and SENHA not in str(l)
+
+
+async def test_logout_grava_o_usuario_mesmo_apagando_a_sessao(client, db):
+    await entrar(client)
+    assert (await client.post("/api/auth/logout")).status_code == 204
+    l = (await auditoria.listar(db, ontem()))[0]
+    assert (l["acao"], l["usuario"], l["ok"], l["rota"]) == ("Logout", "ana", True, "/api/auth/logout")
+
+
+async def test_escrita_grava_rota_modelo_status_e_ip(client, db):
+    await entrar(client)
+    resp = await client.post("/api/usuarios", json={"usuario": "cadu", "senha": SENHA, "admin": False})
+    assert resp.status_code == 201
+    l = (await auditoria.listar(db, ontem()))[0]
+    assert (l["acao"], l["rota"], l["metodo"], l["status"], l["usuario"]) == (
+        "Criar usuário", "/api/usuarios", "POST", 201, "ana")
+    assert l["ip"] == "127.0.0.1"
+    assert SENHA not in str(l)
+
+
+async def test_rota_com_parametro_guarda_o_modelo_e_os_parametros(client, db):
+    await entrar(client)
+    assert (await client.delete("/api/usuarios/ninguem")).status_code == 404
+    l = (await auditoria.listar(db, ontem()))[0]
+    assert (l["acao"], l["rota"], l["ok"], l["parametros"]) == (
+        "Remover usuário", "/api/usuarios/{u}", False, {"u": "ninguem"})
+
+
+async def test_get_sem_detalhe_e_preferencias_nao_gravam(client, db):
+    await entrar(client)
+    assert (await client.get("/api/usuarios")).status_code == 200
+    assert (await client.put("/api/auth/tema", json={"tema": "escuro"})).status_code == 204
+    assert await acoes(db) == [("Login", "ana")]
+
+
+async def test_post_sem_sessao_nao_grava(client, db):
+    assert (await client.post("/api/usuarios", json={"usuario": "x", "senha": SENHA})).status_code == 401
+    assert await acoes(db) == []
+
+
+async def test_detalhe_de_registrar_alteracao_vai_junto_com_a_mk(client, db, monkeypatch):
+    async def nada(*a, **kw):
+        return {}
+    monkeypatch.setattr(worker, "verificar_mk", nada)
+    id = await store.insert_mk(db, {"nome": "MK Norte", "ip_tunel": "10.8.0.2", "usuario": "monitor",
+                                    "senha_cifrada": "x", "cert_sha256": None, "interfaces_vigiadas": []})
+    await entrar(client)
+    corpo = {"tipo": "usuario", "alvo": "svc", "nosso": True}
+    assert (await client.put(f"/api/mks/{id}/conhecidos", json=corpo)).status_code == 204
+    l = (await auditoria.listar(db, ontem(), mk_id=id))[0]
+    assert l["acao"] == "Marcar como nosso" and l["mk_id"] == id
+    assert l["detalhes"] == [{"mk_id": id, "mk_nome": "MK Norte", "texto": "Marcado como nosso: usuario svc, por ana"}]
+
+
+async def test_excecao_na_rota_grava_falha_e_relanca(app, db, monkeypatch):
+    async def quebra(*a, **kw):
+        raise RuntimeError("x")
+    monkeypatch.setattr(store, "insert_user", quebra)
+    async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="https://test") as c:
+        await entrar(c)
+        assert (await c.post("/api/usuarios", json={"usuario": "cadu", "senha": SENHA})).status_code == 500
+    l = (await auditoria.listar(db, ontem()))[0]
+    assert (l["acao"], l["status"], l["ok"]) == ("Criar usuário", 500, False)
+
+
+async def test_falha_ao_gravar_nao_quebra_a_resposta(client, db, monkeypatch):
+    await entrar(client)
+
+    async def quebra(*a, **kw):
+        raise RuntimeError("mongo fora")
+    monkeypatch.setattr(auditoria, "registrar", quebra)
+    assert (await client.post("/api/usuarios", json={"usuario": "cadu", "senha": SENHA})).status_code == 201
+    assert (await entrar(client)).status_code == 204
+
+
+def _todas(rotas):
+    for rota in rotas:
+        if hasattr(rota, "original_router"):  # FastAPI 0.16x: router incluído fica aninhado
+            yield from _todas(rota.original_router.routes)
+        else:
+            yield rota
+
+
+def test_toda_rota_de_escrita_tem_rotulo(app):
+    faltam = [(m, rota.path) for rota in _todas(app.routes)
+              for m in getattr(rota, "methods", set()) & {"POST", "PUT", "PATCH", "DELETE"}
+              if rota.path not in auditoria.IGNORADAS and (m, rota.path) not in auditoria.ROTULOS]
+    assert faltam == []

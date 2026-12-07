@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, aparelhos_switch, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, aparelhos_switch, auditoria, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -374,14 +374,50 @@ def create_app(db, r, settings) -> FastAPI:
                    else _MSG_422.get(str(e["loc"][-1]), "Valor inválido")} for e in exc.errors()]
         return JSONResponse({"detail": detail}, status_code=422)
 
+    async def _auditar(**kw) -> None:
+        try:
+            await auditoria.registrar(db, **kw)
+        except Exception as e:  # a auditoria nunca derruba a resposta
+            log.warning("auditoria: %s", type(e).__name__)
+
+    @app.middleware("http")
+    async def _trilha(request: Request, call_next):
+        caminho, metodo = request.url.path, request.method
+        if not caminho.startswith("/api/") or caminho.startswith("/api/tv") or caminho in auditoria.IGNORADAS:
+            return await call_next(request)
+        token_sess = request.cookies.get(auth.COOKIE)
+        usuario = await r.get(f"sess:{token_sess}") if token_sess else None  # antes: o logout apaga a sessão
+        lista: list[dict] = []
+        marca = auditoria.detalhes_atuais.set(lista)
+        status = 500
+        try:
+            resp = await call_next(request)
+            status = resp.status_code
+            return resp
+        finally:
+            auditoria.detalhes_atuais.reset(marca)
+            if usuario and (metodo in ("POST", "PUT", "PATCH", "DELETE") or lista):
+                rota_obj = request.scope.get("route")
+                rota = getattr(rota_obj, "path", caminho)
+                params = dict(request.scope.get("path_params") or {})
+                await _auditar(usuario=usuario, acao=auditoria.rotulo(metodo, rota),
+                               ip=request.client.host if request.client else None, metodo=metodo, rota=rota,
+                               status=status, detalhes=lista, parametros=params,
+                               mk_id=params.get("id") if rota.startswith("/api/mks/{id}") else None)
+
     @app.post("/api/auth/login", status_code=204)
-    async def login(body: LoginIn) -> Response:
+    async def login(body: LoginIn, request: Request) -> Response:
+        quem, ip = body.usuario.strip().lower(), request.client.host if request.client else None
+        reg = {"usuario": quem, "ip": ip, "metodo": "POST", "rota": "/api/auth/login"}
         try:
             token = await auth.login(db, r, body.usuario, body.senha)
         except auth.TooManyAttempts:
+            await _auditar(acao="Login bloqueado", status=429, **reg)
             raise HTTPException(429, "Muitas tentativas; aguarde 15 minutos")
         except auth.LoginFailed:
+            await _auditar(acao="Login falhou", status=401, **reg)
             raise HTTPException(401, "Usuário ou senha inválidos")
+        await _auditar(acao="Login", status=204, **reg)
         resp = Response(status_code=204)
         resp.set_cookie(auth.COOKIE, token, max_age=auth.SESSAO_TTL, **_COOKIE)
         return resp
@@ -640,6 +676,7 @@ def create_app(db, r, settings) -> FastAPI:
     async def _registrar_alteracao(mk: dict, detalhe: str) -> None:
         await history.record(r, Event("alteracao", "alteracao", MkRef(mk["id"], mk["nome"]), detalhe,
                                       datetime.now(UTC), None, None))
+        auditoria.anexar(mk["id"], mk["nome"], detalhe)
 
     @mks.get("/mks/{id}/ipsec/peers")
     async def ipsec_peers(id: str):

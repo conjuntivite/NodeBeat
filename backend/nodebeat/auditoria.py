@@ -19,6 +19,42 @@ ROTULOS: dict[tuple[str, str], str] = {
     ("POST", "/api/usuarios"): "Criar usuário",
     ("PUT", "/api/usuarios/{u}"): "Editar usuário",
     ("DELETE", "/api/usuarios/{u}"): "Remover usuário",
+    ("POST", "/api/mks"): "Cadastrar MK",
+    ("PUT", "/api/mks/{id}"): "Editar MK",
+    ("DELETE", "/api/mks/{id}"): "Remover MK",
+    ("POST", "/api/mks/{id}/reiniciar"): "Reiniciar MK",
+    ("PUT", "/api/mks/{id}/ipsec/peers/{peer_id}"): "Trocar peer IPsec",
+    ("POST", "/api/mks/{id}/portas/acao"): "Bloquear/limitar porta",
+    ("POST", "/api/mks/{id}/backups"): "Pedir backup",
+    ("POST", "/api/mks/{id}/backups/permissao"): "Liberar permissão de backup",
+    ("POST", "/api/mks/{id}/redes"): "Criar rede",
+    ("DELETE", "/api/mks/{id}/redes/{nome}"): "Remover rede",
+    ("PUT", "/api/mks/{id}/redes/{nome}/separada"): "Separar rede",
+    ("POST", "/api/mks/{id}/portas-liberadas"): "Liberar porta",
+    ("DELETE", "/api/mks/{id}/portas-liberadas"): "Remover porta liberada",
+    ("POST", "/api/seguranca/verificar"): "Verificar segurança",
+    ("POST", "/api/mks/{id}/bloqueios"): "Bloquear IP",
+    ("DELETE", "/api/mks/{id}/bloqueios/{ip}"): "Desbloquear IP",
+    ("POST", "/api/mks/{id}/correcoes/{chave:path}"): "Corrigir achado",
+    ("DELETE", "/api/mks/{id}/correcoes/{chave:path}"): "Desfazer correção",
+    ("POST", "/api/mks/{id}/limpar"): "Limpar invasão",
+    ("PUT", "/api/mks/{id}/conhecidos"): "Marcar como nosso",
+    ("PUT", "/api/mks/{id}/interfaces-vigiadas"): "Escolher interfaces vigiadas",
+    ("POST", "/api/mks/{id}/aceitar-certificado"): "Aceitar certificado",
+    ("POST", "/api/faixas/atualizar"): "Atualizar faixas",
+    ("POST", "/api/mks/{id}/inventario/atualizar"): "Atualizar inventário",
+    ("DELETE", "/api/mks/{id}/ips/{ip}"): "Esquecer IP",
+    ("PUT", "/api/mks/{id}/mapa/aparelhos/{ip}"): "Editar aparelho do mapa",
+    ("PUT", "/api/mks/{id}/mapa/rotulo-porta"): "Rotular porta do mapa",
+    ("POST", "/api/equipamentos"): "Cadastrar switch",
+    ("PUT", "/api/equipamentos/{id}"): "Editar switch",
+    ("DELETE", "/api/equipamentos/{id}"): "Remover switch",
+    ("POST", "/api/firewalls"): "Cadastrar firewall",
+    ("PUT", "/api/firewalls/{id}"): "Editar firewall",
+    ("PUT", "/api/firewalls/{id}/aparelhos/{mac}"): "Apelidar aparelho do firewall",
+    ("POST", "/api/firewalls/{id}/alertas/{alerta_id}/visto"): "Marcar alerta como visto",
+    ("DELETE", "/api/firewalls/{id}"): "Remover firewall",
+    ("GET", "/api/mks/{id}/backups/{dia}/{formato}"): "Baixar backup",
 }
 
 
@@ -33,10 +69,11 @@ def anexar(mk_id: str | None, mk_nome: str | None, texto: str) -> None:
 
 
 async def registrar(db, *, usuario: str | None, acao: str, ip: str | None, metodo: str, rota: str, status: int,
-                    detalhes: list[dict] = ()) -> None:
+                    detalhes: list[dict] = (), mk_id: str | None = None, parametros: dict | None = None) -> None:
+    """mk_id: a MK da rota (/api/mks/{id}/...); parametros: os da URL (nunca o corpo da requisição)."""
     await db.auditoria.insert_one({"em": datetime.now(UTC), "usuario": usuario, "ip": ip, "acao": acao,
                                    "metodo": metodo, "rota": rota, "status": status, "ok": status < 400,
-                                   "detalhes": list(detalhes)})
+                                   "detalhes": list(detalhes), "mk_id": mk_id, "parametros": parametros or {}})
 
 
 async def listar(db, desde: datetime, *, usuario: str | None = None, mk_id: str | None = None,
@@ -45,7 +82,7 @@ async def listar(db, desde: datetime, *, usuario: str | None = None, mk_id: str 
     if usuario:
         filtro["usuario"] = usuario
     if mk_id:
-        filtro["detalhes.mk_id"] = mk_id
+        filtro["$or"] = [{"mk_id": mk_id}, {"detalhes.mk_id": mk_id}]
     if so_falhas:
         filtro["ok"] = False
     cur = db.auditoria.find(filtro).sort([("em", -1), ("_id", -1)]).limit(limite)

@@ -86,6 +86,10 @@ o mesmo alerta, que era o anti-objetivo.)
 
 ### Abertura e fechamento (worker)
 
+> Nota do plano: em vez de reagir evento a evento, o worker reconcilia a cada ciclo os cards abertos com os
+> rastreadores ativos do motor (identidade = chave + início). O comportamento abaixo é o mesmo; a MK apagada fecha
+> `auto` sem nota própria, porque o motor a esquece e o card some dos ativos.
+
 Em `worker._emit`, para eventos com `mk` e sem `equipamento`:
 
 - `queda` → se não há card aberto com a mesma `chave`, cria em `novo`. Se há (troca de tipo na chave `mk`, por

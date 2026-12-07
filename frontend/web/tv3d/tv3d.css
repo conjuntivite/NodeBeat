@@ -1,7 +1,7 @@
 :root { --cena-teal: #34E0D0; } /* cor de cena: destaque dos locais na cidade, sem token equivalente */
-@font-face { font-family: "Poppins"; src: url(../assets/assets/fonts/Poppins-Regular.ttf); font-weight: 400; }
-@font-face { font-family: "Poppins"; src: url(../assets/assets/fonts/Poppins-Medium.ttf); font-weight: 500; }
-@font-face { font-family: "Space Mono"; src: url(../assets/assets/fonts/SpaceMono-Regular.ttf); }
+@font-face { font-family: "Poppins"; src: url(../assets/assets/fonts/Poppins-Regular.ttf); font-display: swap; font-weight: 400; }
+@font-face { font-family: "Poppins"; src: url(../assets/assets/fonts/Poppins-Medium.ttf); font-display: swap; font-weight: 500; }
+@font-face { font-family: "Space Mono"; src: url(../assets/assets/fonts/SpaceMono-Regular.ttf); font-display: swap; }
 html, body { margin: 0; height: 100%; overflow: hidden; /* cor de cena: fundo do céu da cidade, sem token equivalente */
   background: radial-gradient(ellipse at 50% 35%, #3a414b 0%, #1f2329 55%, #121418 100%); color: var(--fg-primary); font-family: "Poppins", var(--font-sans); }
 #cena { position: fixed; inset: 0; }

@@ -1,5 +1,4 @@
 /* Trade UI — design tokens (gerado de tokens.json). Tema claro é o padrão; use data-theme="dark" no <html> para o escuro. */
-@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Mono&display=swap");
 
 :root, [data-theme="light"] {
   --lime-300: #C2F86C;

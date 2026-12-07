@@ -1374,11 +1374,12 @@ class ApiClient {
     );
   }
 
-  Future<({List<AtacanteFrota> linhas, bool truncado})> atacantesFrota({int horas = 24}) async {
+  Future<({List<AtacanteFrota> linhas, bool truncado, int total})> atacantesFrota({int horas = 24}) async {
     final j = await _send('GET', '/seguranca/atacantes?horas=$horas');
     return (
       linhas: [for (final l in j['linhas'] as List) AtacanteFrota.fromJson(l as Map<String, dynamic>)],
       truncado: j['truncado'] == true,
+      total: (j['total'] as num? ?? 0).toInt(),
     );
   }
 

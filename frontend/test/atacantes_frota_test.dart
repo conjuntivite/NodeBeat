@@ -35,6 +35,7 @@ Future<List<http.Request>> _show(WidgetTester t, {Brightness b = Brightness.ligh
         _linha('192.0.2.1', tentativas: 1),
       ],
       'truncado': truncado,
+      'total': 3412,
       'horas': 24,
     });
   }));
@@ -90,7 +91,7 @@ void main() {
 
   testWidgets('aviso de truncado e tema escuro sem erro', (t) async {
     await _show(t, b: Brightness.dark, truncado: true);
-    expect(find.textContaining('500 primeiros'), findsOneWidget);
+    expect(find.textContaining('500 primeiros de 3412 IPs'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

@@ -10,8 +10,8 @@ MAX_LINHAS = 500
 
 
 def agrupar(eventos: list[dict], nomes: dict[str, str], ctx: painel.Ctx, pais_de=geoip.pais,
-            provedor_de=geoip.provedor, max_linhas: int = MAX_LINHAS) -> tuple[list[dict], bool]:
-    """`eventos` em ordem crescente de recebido_em. Devolve (linhas, truncado)."""
+            provedor_de=geoip.provedor, max_linhas: int = MAX_LINHAS) -> tuple[list[dict], int]:
+    """`eventos` em ordem crescente de recebido_em. Devolve (linhas até o teto, total de IPs)."""
     por_ip: dict[str, dict] = {}
     falhas: Counter = Counter()  # (ip, mk_id) -> falhas vistas até agora
     for ev in eventos:
@@ -47,4 +47,4 @@ def agrupar(eventos: list[dict], nomes: dict[str, str], ctx: painel.Ctx, pais_de
             "forca_bruta": g["forca_bruta"], "vias": sorted(g["vias"]),
             "primeiro": g["primeiro"].isoformat(), "ultimo": g["ultimo"].isoformat(),
         })
-    return linhas, len(ordem) > max_linhas
+    return linhas, len(ordem)

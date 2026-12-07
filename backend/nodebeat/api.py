@@ -1163,14 +1163,14 @@ def create_app(db, r, settings) -> FastAPI:
         evs = [store._utc(d) async for d in db.eventos.find(
             {"recebido_em": {"$gte": desde}, "mk_id": {"$in": list(nomes)}, "tipo": {"$in": ["login_falha", "erro", "login"]}},
             {"mk_id": 1, "tipo": 1, "campos": 1, "mensagem": 1, "recebido_em": 1, "severidade": 1}).sort("recebido_em", 1)]
-        linhas, truncado = await asyncio.to_thread(  # 7 dias = ~150 mil eventos: fora do event loop
+        linhas, total = await asyncio.to_thread(  # 7 dias = ~150 mil eventos: fora do event loop
             atacantes_frota.agrupar, evs, nomes, painel.Ctx(settings.sede_redes, settings.ips_publicos_sede))
         sede = {d["_id"]: d["n"] async for d in db.ataques_sonicwall.aggregate([
             {"$match": {"quando": {"$gte": desde}, "ip": {"$in": [x["ip"] for x in linhas]}}},
             {"$group": {"_id": "$ip", "n": {"$sum": "$n"}}}])}
         for x in linhas:
             x["sede"] = sede.get(x["ip"], 0)
-        res = {"linhas": linhas, "truncado": truncado, "horas": horas}
+        res = {"linhas": linhas, "truncado": total > len(linhas), "total": total, "horas": horas}
         _atacantes_cache[horas] = (time.monotonic(), res)
         return res
 

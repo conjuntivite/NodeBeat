@@ -577,7 +577,7 @@ async def test_atacantes_da_frota_junta_mks_e_soma_sede(client, db):
         {"ip": "203.0.113.5", "tipo": "geoip", "n": 3, "quando": agora - timedelta(hours=1)},
         {"ip": "203.0.113.5", "tipo": "geoip", "n": 2, "quando": agora - timedelta(hours=40)}])
     d = (await client.get("/api/seguranca/atacantes")).json()
-    assert d["horas"] == 24 and d["truncado"] is False
+    assert d["horas"] == 24 and d["truncado"] is False and d["total"] == 1
     [x] = d["linhas"]
     assert x["ip"] == "203.0.113.5" and x["tentativas"] == 2 and x["sede"] == 3
     assert [m["nome"] for m in x["mks"]] == ["MK A", "MK B"]

@@ -26,7 +26,7 @@ class _AtacantesFrotaScreenState extends State<AtacantesFrotaScreen> {
   bool _soEntrou = false, _variasMks = false;
   String _ip = '';
   String? _erro;
-  ({List<AtacanteFrota> linhas, bool truncado})? _dados;
+  ({List<AtacanteFrota> linhas, bool truncado, int total})? _dados;
 
   @override
   void initState() {
@@ -89,7 +89,7 @@ class _AtacantesFrotaScreenState extends State<AtacantesFrotaScreen> {
         else if (d == null)
           const Center(child: BarraCarregamento())
         else ...[
-          if (d.truncado) Aviso('Mostrando os 500 primeiros (quem entrou e quem bateu em mais MKs vêm antes)', cor: t.warning),
+          if (d.truncado) Aviso('Mostrando os 500 primeiros de ${d.total} IPs (quem entrou e quem bateu em mais MKs vêm antes)', cor: t.warning),
           TradeCard(
             child: linhas.isEmpty
                 ? Text('Nenhum atacante no período', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))

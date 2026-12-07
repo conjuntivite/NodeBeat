@@ -25,9 +25,9 @@ def ag(evs, **kw):
 
 
 def test_junta_o_mesmo_ip_em_varias_mks():
-    [x], truncado = ag([falha("203.0.113.5", "b", t=1), falha("203.0.113.5", "a", t=2),
+    [x], total = ag([falha("203.0.113.5", "b", t=1), falha("203.0.113.5", "a", t=2),
                         falha("203.0.113.5", "a", via="ftp", t=3)])
-    assert not truncado
+    assert total == 1
     assert x["ip"] == "203.0.113.5" and x["pais"] == "CN" and x["pais_nome"] == "China" and x["provedor"] == "CHINANET"
     assert x["mks"] == [{"mk_id": "a", "nome": "MK A"}, {"mk_id": "b", "nome": "MK B"}]
     assert x["tentativas"] == 3 and x["vias"] == ["ftp", "ssh"] and x["entrou"] is False and x["usuarios"] == []
@@ -63,7 +63,7 @@ def test_ordem_entrou_mks_tentativas_e_teto():
     evs = ([falha("203.0.113.1", t=i) for i in range(9)]  # muitas tentativas, 1 MK
            + [falha("203.0.113.2", "a"), falha("203.0.113.2", "b")]  # 2 MKs
            + [falha("203.0.113.3", "c"), login("203.0.113.3", mk="c", t=5)])  # entrou
-    linhas, truncado = ag(evs)
-    assert [x["ip"] for x in linhas] == ["203.0.113.3", "203.0.113.2", "203.0.113.1"] and not truncado
-    linhas, truncado = ag(evs, max_linhas=2)
-    assert [x["ip"] for x in linhas] == ["203.0.113.3", "203.0.113.2"] and truncado
+    linhas, total = ag(evs)
+    assert [x["ip"] for x in linhas] == ["203.0.113.3", "203.0.113.2", "203.0.113.1"] and total == 3
+    linhas, total = ag(evs, max_linhas=2)
+    assert [x["ip"] for x in linhas] == ["203.0.113.3", "203.0.113.2"] and total == 3

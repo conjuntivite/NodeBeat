@@ -10,6 +10,7 @@ import time
 from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from datetime import time as hora_
 from pathlib import Path
 from typing import Callable, Literal, TypeVar
 
@@ -22,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, aparelhos_switch, auditoria, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, aparelhos_switch, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -1120,6 +1121,25 @@ def create_app(db, r, settings) -> FastAPI:
         else:
             await worker.run_seguranca(db, r, settings, datetime.now(UTC))
         return await lista_seguranca()
+
+    @mks.get("/seguranca/evolucao")
+    async def seguranca_evolucao(dias: int = Query(30, ge=7, le=90)) -> dict:
+        hoje = datetime.now(SP).date()
+        desde = datetime.combine(hoje - timedelta(days=dias - 1), hora_(), SP)
+        ids = [m["id"] for m in await store.list_mks(db)]
+        linhas = []
+        for mk_id in ids:  # o estado com que cada MK entra no período
+            antes = await db.seg_hist.find_one({"mk_id": mk_id, "em": {"$lt": desde}}, sort=[("em", -1)])
+            if antes:
+                linhas.append(store._utc(antes))
+        linhas += [store._utc(d) async for d in db.seg_hist.find({"em": {"$gte": desde}})]
+        linhas.sort(key=lambda d: d["em"])
+        return {"dias": seg_evolucao.por_dia(linhas, ids, hoje, dias)}
+
+    @mks.get("/mks/{id}/seguranca/linha-do-tempo")
+    async def seguranca_linha_do_tempo(id: str) -> list[dict]:
+        await _achar(id)
+        return [store._utc(d) async for d in db.seg_hist.find({"mk_id": id}).sort("em", -1).limit(200)]
 
     @mks.get("/mks/{id}/seguranca")
     async def seguranca_mk(id: str) -> dict:

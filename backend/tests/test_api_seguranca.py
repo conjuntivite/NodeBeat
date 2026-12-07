@@ -534,3 +534,19 @@ async def test_limpar_e_corrigir_marcam_limpos(client, db, sessao):
     limpos = await store.limpos(db, id)
     assert set(limpos) == {"usuario:usr_x", "usuario:svc"}
     assert (await db.seg_limpos.find_one({"_id": f"{id}:usuario:svc"}))["por"] == "ana"
+
+
+async def test_evolucao_e_linha_do_tempo(client, bia, db):
+    id = await criar(client)
+    agora = datetime.now(UTC)
+    await db.seg_hist.insert_many([
+        {"mk_id": id, "em": agora - timedelta(days=60), "estado": "invadida", "chaves": ["usuario:svc"],
+         "entraram": ["usuario:svc"], "sairam": []},
+        {"mk_id": id, "em": agora - timedelta(minutes=5), "estado": "ok", "chaves": [], "entraram": [],
+         "sairam": ["usuario:svc"]}])
+    dias = (await bia.get("/api/seguranca/evolucao?dias=7")).json()["dias"]  # leitura: todo logado
+    assert len(dias) == 7 and dias[0]["invadida"] == 1 and dias[-1]["ok"] == 1
+    assert (await client.get("/api/seguranca/evolucao?dias=3")).status_code == 422
+    linhas = (await bia.get(f"/api/mks/{id}/seguranca/linha-do-tempo")).json()
+    assert [l["estado"] for l in linhas] == ["ok", "invadida"] and linhas[0]["sairam"] == ["usuario:svc"]
+    assert (await client.get("/api/mks/nao-existe/seguranca/linha-do-tempo")).status_code == 404

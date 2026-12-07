@@ -1056,13 +1056,14 @@ class BackupsMk {
               tamanhoBackup: ((b['tamanhos'] ?? const {})['backup'] as num? ?? 0).toInt(),
               tamanhoRsc: ((b['tamanhos'] ?? const {})['rsc'] as num? ?? 0).toInt(),
               manual: b['manual'] == true,
+              referencia: b['referencia'] == true,
             )
         ];
 
   /// ok | falhou | sem_permissao | device_mode | sem_tunel | null (nunca rodou)
   final String? situacao, motivo, proximo, ultimoOk;
   final bool podeAdicionarTest, emAndamento;
-  final List<({String dia, String em, int tamanhoBackup, int tamanhoRsc, bool manual})> backups;
+  final List<({String dia, String em, int tamanhoBackup, int tamanhoRsc, bool manual, bool referencia})> backups;
 }
 
 class RedesMk {
@@ -1478,13 +1479,20 @@ class ApiClient {
 
   Future<BackupsMk> backupsMk(String id) async => BackupsMk.fromJson(await _send('GET', '/mks/$id/backups'));
 
-  Future<({String? anterior, List<({String tipo, String texto})> linhas})> mudancasBackup(String id, String dia) async {
-    final j = await _send('GET', '/mks/$id/backups/$dia/mudancas');
+  /// Linhas que entraram/saíram desde o dia anterior (ou desde a referência), com a seção e se é suspeita.
+  Future<({String? anterior, List<({String tipo, String? secao, String texto, bool suspeita})> linhas})> mudancasBackup(
+      String id, String dia, {bool referencia = false}) async {
+    final j = await _send('GET', '/mks/$id/backups/$dia/mudancas${referencia ? '?contra=referencia' : ''}');
     return (
       anterior: j['anterior'] as String?,
-      linhas: [for (final l in j['linhas'] ?? const []) (tipo: l['tipo'] as String, texto: l['texto'] as String)],
+      linhas: [
+        for (final l in j['linhas'] ?? const [])
+          (tipo: l['tipo'] as String, secao: l['secao'] as String?, texto: l['texto'] as String, suspeita: l['suspeita'] == true),
+      ],
     );
   }
+
+  Future<void> marcarReferencia(String id, String dia) => _send('POST', '/mks/$id/backups/$dia/referencia');
 
   /// Pede o backup; ele roda em segundo plano (a lista diz em_andamento até terminar).
   Future<String?> fazerBackup(String id) async => (await _send('POST', '/mks/$id/backups'))['situacao'] as String?;

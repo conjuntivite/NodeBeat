@@ -9,6 +9,7 @@ import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import 'common.dart';
 import 'paginador.dart';
+import 'shell.dart' show AbasPilula;
 
 String _kb(int bytes) => '${(bytes / 1024).round()} KB';
 
@@ -77,43 +78,11 @@ class _BackupsMkCardState extends State<BackupsMkCard> with Carrega<BackupsMkCar
     }
   }
 
-  Future<void> _mudancas(String dia) async {
-    final t = tokensOf(context);
-    final mono = TradeType.dataSm.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
-    final pedido = widget.api.mudancasBackup(widget.id, dia);
-    await showDialog<void>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: FutureBuilder(
-          future: pedido,
-          builder: (_, snap) => Text(snap.data?.anterior == null ? 'Mudanças' : 'Mudanças desde ${_diaMes(snap.data!.anterior!)}'),
-        ),
-        content: SizedBox(
-          width: 640,
-          child: FutureBuilder(
-            future: pedido,
-            builder: (_, snap) {
-              if (snap.hasError) return Text(errorText(snap.error!), style: TradeType.bodyMd.copyWith(color: t.negative));
-              final d = snap.data;
-              if (d == null) return const SizedBox(height: 48, child: Center(child: CircularProgressIndicator()));
-              if (d.linhas.isEmpty) return Text('Nenhuma mudança', style: TradeType.bodyMd.copyWith(color: t.fgSecondary));
-              return SingleChildScrollView(
-                child: Paginado(porPagina: 20, itens: [
-                  for (final l in d.linhas)
-                    Padding(
-                      padding: EdgeInsets.symmetric(vertical: t.space1 / 2),
-                      child: Text('${l.tipo == '+' ? '+' : '−'} ${l.texto}',
-                          style: mono.copyWith(color: l.tipo == '+' ? t.positive : t.negative)),
-                    ),
-                ]),
-              );
-            },
-          ),
-        ),
-        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Fechar'))],
-      ),
-    );
-  }
+  Future<void> _mudancas(String dia, {required bool temAnterior, required bool temReferencia}) => showDialog<void>(
+        context: context,
+        builder: (_) => _DialogoMudancas(
+            api: widget.api, id: widget.id, dia: dia, temAnterior: temAnterior, temReferencia: temReferencia),
+      );
 
   Widget _aviso(TradeTokens t, BackupsMk d, bool admin) {
     final sec = TradeType.bodyMd.copyWith(color: t.fgSecondary);
@@ -136,7 +105,8 @@ class _BackupsMkCardState extends State<BackupsMkCard> with Carrega<BackupsMkCar
     }
   }
 
-  Widget _linha(TradeTokens t, ({String dia, String em, int tamanhoBackup, int tamanhoRsc, bool manual}) b, bool admin, bool temAnterior) {
+  Widget _linha(TradeTokens t, ({String dia, String em, int tamanhoBackup, int tamanhoRsc, bool manual, bool referencia}) b,
+      bool admin, bool temAnterior, bool temReferencia) {
     final num = TradeType.bodyMd.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     return Container(
       padding: EdgeInsets.symmetric(vertical: t.space2),
@@ -146,8 +116,20 @@ class _BackupsMkCardState extends State<BackupsMkCard> with Carrega<BackupsMkCar
         SizedBox(width: t.space2),
         Text(b.manual ? '${_hora(b.em)} · manual' : _hora(b.em), style: num.copyWith(color: t.fgSecondary)),
         SizedBox(width: t.space4),
-        Expanded(child: Text('${_kb(b.tamanhoBackup)} · ${_kb(b.tamanhoRsc)}', style: num.copyWith(color: t.fgSecondary))),
+        Expanded(
+          child: Wrap(spacing: t.space2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text('${_kb(b.tamanhoBackup)} · ${_kb(b.tamanhoRsc)}', style: num.copyWith(color: t.fgSecondary)),
+            if (b.referencia) Selo('Referência', t.info),
+          ]),
+        ),
         if (admin) ...[
+          if (!b.referencia)
+            IconButton(
+              tooltip: 'Marcar ${_diaMes(b.dia)} como referência',
+              icon: const Icon(Icons.bookmark_border, size: 20),
+              color: t.fgSecondary,
+              onPressed: _ocupado ? null : () => _acao(() => widget.api.marcarReferencia(widget.id, b.dia)),
+            ),
           PopupMenuButton<String>(
             tooltip: 'Baixar o backup de ${_diaMes(b.dia)}',
             onSelected: (f) => baixarArquivo(widget.api.urlBackup(widget.id, b.dia, f)),
@@ -165,8 +147,10 @@ class _BackupsMkCardState extends State<BackupsMkCard> with Carrega<BackupsMkCar
           ),
           SizedBox(
             width: t.space16 * 1.5,
-            child: temAnterior
-                ? TextButton(onPressed: () => _mudancas(b.dia), child: const Text('Mudanças'))
+            child: temAnterior || temReferencia
+                ? TextButton(
+                    onPressed: () => _mudancas(b.dia, temAnterior: temAnterior, temReferencia: temReferencia),
+                    child: const Text('Mudanças'))
                 : const SizedBox.shrink(),
           ),
         ],
@@ -196,7 +180,9 @@ class _BackupsMkCardState extends State<BackupsMkCard> with Carrega<BackupsMkCar
               if (d.backups.isEmpty)
                 Text('Nenhum backup guardado ainda', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
               else
-                for (var i = 0; i < d.backups.length; i++) _linha(t, d.backups[i], admin, i < d.backups.length - 1),
+                for (var i = 0; i < d.backups.length; i++)
+                  _linha(t, d.backups[i], admin, i < d.backups.length - 1,
+                      d.backups.any((x) => x.referencia && x.dia != d.backups[i].dia)),
               SizedBox(height: t.space3),
               Row(children: [
                 Expanded(
@@ -231,6 +217,94 @@ class _BackupsMkCardState extends State<BackupsMkCard> with Carrega<BackupsMkCar
           ]),
         );
       },
+    );
+  }
+}
+
+/// Janela de Mudanças: compara com o dia anterior ou com a referência; seções com linha suspeita vêm primeiro.
+class _DialogoMudancas extends StatefulWidget {
+  const _DialogoMudancas(
+      {required this.api, required this.id, required this.dia, required this.temAnterior, required this.temReferencia});
+  final ApiClient api;
+  final String id, dia;
+  final bool temAnterior, temReferencia;
+
+  @override
+  State<_DialogoMudancas> createState() => _DialogoMudancasState();
+}
+
+class _DialogoMudancasState extends State<_DialogoMudancas> {
+  late bool _referencia = !widget.temAnterior;
+  late var _pedido = _pedir();
+
+  Future<({String? anterior, List<({String tipo, String? secao, String texto, bool suspeita})> linhas})> _pedir() =>
+      widget.api.mudancasBackup(widget.id, widget.dia, referencia: _referencia);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tokensOf(context);
+    final mono = TradeType.dataSm.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+    return AlertDialog(
+      title: FutureBuilder(
+        future: _pedido,
+        builder: (_, snap) => Text(snap.data?.anterior == null ? 'Mudanças' : 'Mudanças desde ${_diaMes(snap.data!.anterior!)}'),
+      ),
+      content: SizedBox(
+        width: 640,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          AbasPilula(
+            itens: const ['Dia anterior', 'Referência'],
+            valor: _referencia ? 1 : 0,
+            desabilitados: {if (!widget.temAnterior) 0, if (!widget.temReferencia) 1},
+            dicaDesabilitado: 'Sem backup para comparar',
+            aoMudar: (i) => setState(() {
+              _referencia = i == 1;
+              _pedido = _pedir();
+            }),
+          ),
+          SizedBox(height: t.space3),
+          Flexible(
+            child: FutureBuilder(
+              future: _pedido,
+              builder: (_, snap) {
+                if (snap.hasError) return Text(errorText(snap.error!), style: TradeType.bodyMd.copyWith(color: t.negative));
+                final d = snap.data;
+                if (snap.connectionState != ConnectionState.done || d == null) {
+                  return const SizedBox(height: 48, child: Center(child: CircularProgressIndicator()));
+                }
+                if (d.linhas.isEmpty) return Text('Nenhuma mudança', style: TradeType.bodyMd.copyWith(color: t.fgSecondary));
+                // agrupa por seção, na ordem do export; seção com linha suspeita sobe, e dentro dela a suspeita vem antes
+                final grupos = <String?, List<({String tipo, String? secao, String texto, bool suspeita})>>{};
+                for (final l in d.linhas) {
+                  (grupos[l.secao] ??= []).add(l);
+                }
+                final ordem = grupos.keys.toList()
+                  ..sort((a, b) => (grupos[b]!.any((l) => l.suspeita) ? 1 : 0) - (grupos[a]!.any((l) => l.suspeita) ? 1 : 0));
+                final itens = <Widget>[
+                  for (final secao in ordem) ...[
+                    if (secao != null)
+                      Padding(
+                        padding: EdgeInsets.only(top: t.space2),
+                        child: Text(secao, style: TradeType.label.copyWith(color: t.fgSecondary)),
+                      ),
+                    for (final l in [...grupos[secao]!.where((l) => l.suspeita), ...grupos[secao]!.where((l) => !l.suspeita)])
+                      Padding(
+                        padding: EdgeInsets.symmetric(vertical: t.space1 / 2),
+                        child: Wrap(spacing: t.space2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                          if (l.suspeita) Selo('Atenção', t.negative),
+                          Text('${l.tipo == '+' ? '+' : '−'} ${l.texto}',
+                              style: mono.copyWith(color: l.tipo == '+' ? t.positive : t.negative)),
+                        ]),
+                      ),
+                  ],
+                ];
+                return SingleChildScrollView(child: Paginado(porPagina: 25, itens: itens));
+              },
+            ),
+          ),
+        ]),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fechar'))],
     );
   }
 }

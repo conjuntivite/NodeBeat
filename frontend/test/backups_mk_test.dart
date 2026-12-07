@@ -13,17 +13,19 @@ import 'package:nodebeat/widgets/cartao_mk.dart';
 http.Response _json(Object o, [int status = 200]) =>
     http.Response(jsonEncode(o), status, headers: {'content-type': 'application/json; charset=utf-8'});
 
-Map<String, dynamic> _dados({String? situacao = 'ok', String? motivo, int n = 3, bool emAndamento = false}) => {
+Map<String, dynamic> _dados({String? situacao = 'ok', String? motivo, int n = 3, bool emAndamento = false, String? ref}) => {
       'em_andamento': emAndamento,
       'situacao': situacao, 'motivo': motivo, 'ultimo_ok': '2026-12-05T06:02:00+00:00',
       'proximo': '2026-12-06T06:00:00+00:00', 'admin_pode_adicionar_test': situacao == 'sem_permissao',
       'backups': [
         for (final d in ['05', '04', '03'].take(n))
-          {'dia': '2026-12-$d', 'em': '2026-12-${d}T06:02:00+00:00', 'tamanhos': {'backup': 319488, 'rsc': 49152}},
+          {'dia': '2026-12-$d', 'em': '2026-12-${d}T06:02:00+00:00', 'tamanhos': {'backup': 319488, 'rsc': 49152},
+            'referencia': ref == d},
       ],
     };
 
 final _pedidos = <String>[];
+final _urls = <Uri>[];
 
 Future<void> _show(WidgetTester t, Map<String, dynamic> dados,
     {bool admin = true, Brightness b = Brightness.light, Map<String, dynamic>? mudancas}) async {
@@ -31,14 +33,17 @@ Future<void> _show(WidgetTester t, Map<String, dynamic> dados,
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
   _pedidos.clear();
+  _urls.clear();
   usuarioAtual.value = Eu.fromJson({'usuario': 'ana', 'admin': admin});
   addTearDown(() => usuarioAtual.value = null);
   final api = ApiClient(client: MockClient((req) async {
     _pedidos.add('${req.method} ${req.url.path}');
+    _urls.add(req.url);
     if (req.url.path == '/api/mks/m1/backups' && req.method == 'GET') return _json(dados);
     if (req.url.path.endsWith('/mudancas')) return _json(mudancas ?? {'anterior': '2026-12-04', 'linhas': []});
     if (req.url.path == '/api/mks/m1/backups' && req.method == 'POST') return _json({'situacao': 'em_andamento'}, 202);
     if (req.url.path == '/api/mks/m1/backups/permissao') return http.Response('', 204);
+    if (req.url.path.endsWith('/referencia')) return http.Response('', 204);
     return http.Response('', 404);
   }));
   await t.pumpWidget(MaterialApp(
@@ -130,6 +135,47 @@ void main() {
     final tk = tokensOf(t.element(find.text('Mudanças desde 04/12')));
     expect(mais.style?.color, tk.positive);
     expect(menos.style?.color, tk.negative);
+  });
+
+  testWidgets('mudanças agrupa por seção e marca suspeitas primeiro', (t) async {
+    await _show(t, _dados(), mudancas: {
+      'anterior': '2026-12-04',
+      'linhas': [
+        {'tipo': '+', 'secao': '/ip address', 'texto': 'add address=10.0.1.1/24', 'suspeita': false},
+        {'tipo': '+', 'secao': '/user', 'texto': 'add name=svc group=full', 'suspeita': true},
+      ],
+    });
+    await t.tap(find.text('Mudanças').first);
+    await t.pumpAndSettle();
+    expect(find.text('Atenção'), findsOneWidget);
+    double y(String s) => t.getTopLeft(find.text(s)).dy;
+    expect(y('/user'), lessThan(y('/ip address')));
+    expect(y('+ add name=svc group=full'), lessThan(y('+ add address=10.0.1.1/24')));
+  });
+
+  testWidgets('comparar com referência pede contra=referencia', (t) async {
+    await _show(t, _dados(ref: '03'));
+    expect(find.text('Referência'), findsOneWidget); // selo na linha de 03/12
+    await t.tap(find.text('Mudanças').first);
+    await t.pumpAndSettle();
+    expect(_urls.last.queryParameters['contra'], isNull);
+    await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Referência')));
+    await t.pumpAndSettle();
+    expect(_urls.last.queryParameters['contra'], 'referencia');
+  });
+
+  testWidgets('marcar referência faz POST e relê', (t) async {
+    await _show(t, _dados());
+    await t.tap(find.byTooltip('Marcar 04/12 como referência'));
+    await t.pumpAndSettle();
+    expect(_pedidos, contains('POST /api/mks/m1/backups/2026-12-04/referencia'));
+    expect(_pedidos.where((p) => p == 'GET /api/mks/m1/backups').length, 2);
+  });
+
+  testWidgets('não-admin não vê marcar referência', (t) async {
+    await _show(t, _dados(ref: '03'), admin: false);
+    expect(find.byTooltip('Marcar 04/12 como referência'), findsNothing);
+    expect(find.text('Referência'), findsOneWidget);
   });
 
   testWidgets('sem mudanças diz isso', (t) async {

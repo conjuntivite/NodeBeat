@@ -67,3 +67,32 @@ def test_ordem_entrou_mks_tentativas_e_teto():
     assert [x["ip"] for x in linhas] == ["203.0.113.3", "203.0.113.2", "203.0.113.1"] and total == 3
     linhas, total = ag(evs, max_linhas=2)
     assert [x["ip"] for x in linhas] == ["203.0.113.3", "203.0.113.2"] and total == 3
+
+
+def classe(evs, ip, **kw):
+    return next(x for x in ag(evs, **kw)[0] if x["ip"] == ip)["classificacao"]
+
+
+def test_ip_de_mk_cadastrada_e_cliente_validado():
+    assert classe([falha("203.0.113.5")], "203.0.113.5",
+                  ips_clientes=frozenset({"203.0.113.5"}))["comportamento"] == "Cliente validado"
+
+
+def test_ip_botnet_do_sonicwall():
+    c = classe([falha("203.0.113.5")], "203.0.113.5", ips_botnet=frozenset({"203.0.113.5"}))
+    assert c == {"comportamento": "Botnet", "acao": "Bloqueio pelo SonicWall"}
+
+
+def test_10_falhas_em_5_minutos_e_flood():
+    evs = [falha("198.18.0.9", mk="ab"[i % 2], t=30 * i) for i in range(10)]
+    assert classe(evs, "198.18.0.9")["comportamento"] == "Possível flood"
+
+
+def test_brasileiro_sempre_no_mesmo_servico():
+    evs = [falha("200.1.1.1", t=i * 3600) for i in range(3)]
+    c = atacantes_frota.agrupar(evs, NOMES, CTX, lambda ip: Pais("BR", "Brasil", 0, 0), lambda ip: None)[0][0]
+    assert c["classificacao"]["comportamento"] == "Mesma porta"
+
+
+def test_sem_sinal_fica_sem_classificacao():
+    assert classe([falha("198.18.0.9")], "198.18.0.9") is None

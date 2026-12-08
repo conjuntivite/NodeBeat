@@ -1,3 +1,4 @@
+from bson import ObjectId
 """Rotas de segurança: leitura para todo logado, escrita só para admin (MK falsa em memória, IPs de documentação)."""
 import json
 from datetime import UTC, datetime, timedelta
@@ -583,6 +584,17 @@ async def test_atacantes_da_frota_junta_mks_e_soma_sede(client, db):
     assert [m["nome"] for m in x["mks"]] == ["MK A", "MK B"]
     d = (await client.get("/api/seguranca/atacantes?horas=168")).json()
     assert {x["ip"]: x["sede"] for x in d["linhas"]} == {"203.0.113.5": 5, "203.0.113.6": 0}
+
+
+async def test_atacantes_classifica_cliente_e_botnet(client, db):
+    a = await criar(client, nome="MK A")
+    await db.mks.update_one({"_id": ObjectId(a)}, {"$set": {"ip_publico": "203.0.113.7"}})
+    await db.eventos.insert_many([falha_ext(a, "203.0.113.7"), falha_ext(a, "203.0.113.8")])
+    await db.ataques_sonicwall.insert_one({"ip": "203.0.113.8", "tipo": "botnet", "n": 1,
+                                           "quando": datetime.now(UTC) - timedelta(hours=1)})
+    d = (await client.get("/api/seguranca/atacantes")).json()
+    c = {x["ip"]: x["classificacao"]["comportamento"] for x in d["linhas"]}
+    assert c == {"203.0.113.7": "Cliente validado", "203.0.113.8": "Botnet"}
 
 
 async def test_atacantes_horas_invalidas_422(client):

@@ -1287,12 +1287,16 @@ def create_app(db, r, settings) -> FastAPI:
         if (c := _atacantes_cache.get(horas)) and time.monotonic() - c[0] < PAINEL_TTL:
             return c[1]
         desde = datetime.now(UTC) - timedelta(hours=horas)
-        nomes = {m["id"]: m["nome"] for m in await store.list_mks(db)}
+        mks_ = await store.list_mks(db)
+        nomes = {m["id"]: m["nome"] for m in mks_}
+        clientes = frozenset(m["ip_publico"] for m in mks_ if m.get("ip_publico"))
+        botnet = frozenset(await db.ataques_sonicwall.distinct("ip", {"tipo": "botnet", "quando": {"$gte": desde}}))
         evs = [store._utc(d) async for d in db.eventos.find(
             {"recebido_em": {"$gte": desde}, "mk_id": {"$in": list(nomes)}, "tipo": {"$in": ["login_falha", "erro", "login"]}},
             {"mk_id": 1, "tipo": 1, "campos": 1, "mensagem": 1, "recebido_em": 1, "severidade": 1}).sort("recebido_em", 1)]
         linhas, total = await asyncio.to_thread(  # 7 dias = ~150 mil eventos: fora do event loop
-            atacantes_frota.agrupar, evs, nomes, painel.Ctx(settings.sede_redes, settings.ips_publicos_sede))
+            atacantes_frota.agrupar, evs, nomes, painel.Ctx(settings.sede_redes, settings.ips_publicos_sede),
+            ips_clientes=clientes, ips_botnet=botnet)
         sede = {d["_id"]: d["n"] async for d in db.ataques_sonicwall.aggregate([
             {"$match": {"quando": {"$gte": desde}, "ip": {"$in": [x["ip"] for x in linhas]}}},
             {"$group": {"_id": "$ip", "n": {"$sum": "$n"}}}])}

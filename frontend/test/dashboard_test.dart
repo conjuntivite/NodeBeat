@@ -170,9 +170,12 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('ícone "Preparar MK" abre a página do script', (t) async {
+  testWidgets('Administração > Preparar MK abre a página do script', (t) async {
     await _show(t, _status());
-    await t.tap(find.byTooltip('Preparar MK'));
+    await t.tap(find.byTooltip('Administração'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500)); // o painel anima sem parar: sem pumpAndSettle
+    await t.tap(find.byKey(const Key('nav-preparar')));
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(find.text('PREPARAR'), findsOneWidget);

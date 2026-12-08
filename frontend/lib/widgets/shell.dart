@@ -26,7 +26,17 @@ const itensNav = <ItemNav>[
   (chave: 'auditoria', rotulo: 'Auditoria', icone: Icons.fact_check_outlined), // só admin
 ];
 const _soAdmin = {'usuarios', 'auditoria'};
-const _abreBloco = {'atendimentos', 'preparar'}; // blocos: equipamentos · operação · administração
+
+/// Itens que ficam juntos num submenu da barra (o grupo aparece no lugar do primeiro filho de [itensNav]).
+const gruposNav = <({ItemNav item, Set<String> filhos})>[
+  (item: (chave: 'grupo-seguranca', rotulo: 'Segurança', icone: Icons.security_outlined), filhos: {'ataques', 'seguranca'}),
+  (item: (chave: 'grupo-relatorios', rotulo: 'Relatórios', icone: Icons.summarize_outlined), filhos: {'cobertura', 'relatorio'}),
+  (
+    item: (chave: 'grupo-admin', rotulo: 'Administração', icone: Icons.admin_panel_settings_outlined),
+    filhos: {'preparar', 'usuarios', 'auditoria'},
+  ),
+];
+const _abreBloco = {'atendimentos', 'grupo-admin'}; // blocos: equipamentos · operação · administração
 
 const _abas = {'mk': 0, 'switch': 1, 'firewall': 2};
 const _rotas = {'atendimentos': '/atendimentos', 'eventos': '/eventos', 'ataques': '/ataques', 'seguranca': '/seguranca', 'cobertura': '/cobertura', 'relatorio': '/relatorio', 'preparar': '/preparar-mk', 'usuarios': '/usuarios', 'auditoria': '/auditoria'};
@@ -112,25 +122,29 @@ class AppShell extends StatelessWidget {
       child: IntrinsicHeight(child: Column(
       crossAxisAlignment: comRotulo ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
       children: [
-        for (final i in itensNav)
-          if (!_soAdmin.contains(i.chave) || eu?.admin == true) ...[
-          if (_abreBloco.contains(i.chave))
+        for (final e in _entradas(eu?.admin == true)) ...[
+          if (_abreBloco.contains(e.item.chave))
             Padding(
-              key: Key('nav-divisoria-${i.chave}'),
-              padding: EdgeInsets.only(bottom: t.space2),
+              key: Key('nav-divisoria-${e.item.chave}'),
+              padding: EdgeInsets.symmetric(vertical: t.space1),
               child: SizedBox(width: comRotulo ? null : 24, child: Divider(height: 1, thickness: 1, color: t.borderSubtle)),
             ),
-          _ItemLateral(
-            item: i,
-            ativo: i.chave == ativo,
-            contador: contadores[i.chave] ?? 0,
+          Builder(builder: (ci) => _ItemLateral(
+            item: e.item,
+            ativo: e.item.chave == ativo || e.filhos.any((f) => f.chave == ativo),
+            contador: e.filhos.isEmpty
+                ? contadores[e.item.chave] ?? 0
+                : e.filhos.fold(0, (n, f) => n + (contadores[f.chave] ?? 0)),
             comRotulo: comRotulo,
-            onTap: () {
+            submenu: e.filhos.isNotEmpty,
+            onTap: () async {
+              final chave = e.filhos.isEmpty ? e.item.chave : await _abrirSubmenu(ci, e.filhos, ativo);
+              if (chave == null || !c.mounted) return;
               if (comRotulo) Navigator.of(c).pop(); // fecha o menu antes de navegar
-              navegar(c, i.chave);
+              navegar(c, chave);
             },
-          ),
-          SizedBox(height: t.space2),
+          )),
+          SizedBox(height: t.space1),
         ],
         const Spacer(),
         Row(
@@ -226,6 +240,46 @@ class AppShell extends StatelessWidget {
   }
 }
 
+/// O que a barra mostra: itens soltos e grupos (com os filhos que o usuário pode ver), na ordem de [itensNav].
+List<({ItemNav item, List<ItemNav> filhos})> _entradas(bool admin) {
+  final out = <({ItemNav item, List<ItemNav> filhos})>[];
+  final vistos = <String>{};
+  for (final i in itensNav) {
+    if (_soAdmin.contains(i.chave) && !admin) continue;
+    final g = gruposNav.where((g) => g.filhos.contains(i.chave)).firstOrNull;
+    if (g == null) {
+      out.add((item: i, filhos: const []));
+    } else if (vistos.add(g.item.chave)) {
+      out.add((item: g.item, filhos: [for (final f in itensNav) if (g.filhos.contains(f.chave) && (admin || !_soAdmin.contains(f.chave))) f]));
+    }
+  }
+  return out;
+}
+
+/// Abre o submenu à direita do item do grupo; devolve a chave escolhida.
+Future<String?> _abrirSubmenu(BuildContext c, List<ItemNav> filhos, String ativo) {
+  final t = tokensOf(c);
+  final box = c.findRenderObject()! as RenderBox;
+  final topo = box.localToGlobal(Offset(box.size.width + t.space2, 0));
+  final tela = MediaQuery.sizeOf(c);
+  return showMenu<String>(
+    context: c,
+    position: RelativeRect.fromLTRB(topo.dx, topo.dy, tela.width - topo.dx, tela.height - topo.dy),
+    items: [
+      for (final f in filhos)
+        PopupMenuItem(
+          key: Key('nav-${f.chave}'),
+          value: f.chave,
+          child: Row(children: [
+            Icon(f.icone, size: 20, color: f.chave == ativo ? t.fgPrimary : t.fgSecondary),
+            SizedBox(width: t.space3),
+            Text(f.rotulo, style: TradeType.button.copyWith(color: t.fgPrimary, fontWeight: f.chave == ativo ? FontWeight.w600 : null)),
+          ]),
+        ),
+    ],
+  );
+}
+
 /// Cabeçalho fixo acima do corpo (o corpo rola sozinho, como as telas já fazem).
 class _Rolagem extends StatelessWidget {
   const _Rolagem({required this.margem, required this.cabecalho, required this.body});
@@ -259,9 +313,10 @@ class _ItemLateral extends StatelessWidget {
     required this.contador,
     required this.onTap,
     this.comRotulo = false,
+    this.submenu = false,
   });
   final ItemNav item;
-  final bool comRotulo;
+  final bool comRotulo, submenu;
   final bool ativo;
   final int contador;
   final VoidCallback onTap;
@@ -274,7 +329,7 @@ class _ItemLateral extends StatelessWidget {
       child: Semantics(
         button: true,
         selected: ativo,
-        label: contador > 0 ? '${item.rotulo}, $contador com problema' : item.rotulo,
+        label: [item.rotulo, if (contador > 0) '$contador com problema', if (submenu) 'abre submenu'].join(', '),
         excludeSemantics: true,
         child: Material(
           color: ativo ? t.actionPrimary : Colors.transparent,
@@ -306,6 +361,10 @@ class _ItemLateral extends StatelessWidget {
                               style: TradeType.button.copyWith(color: ativo ? t.actionPrimaryFg : t.fgPrimary),
                             ),
                           ),
+                          if (submenu) ...[
+                            const Spacer(),
+                            Icon(Icons.chevron_right, size: 16, color: ativo ? t.actionPrimaryFg : t.fgSecondary),
+                          ],
                         ],
                       ),
                     )

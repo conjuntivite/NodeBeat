@@ -61,10 +61,18 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     usuarioAtual.value = Eu.fromJson({'usuario': 'u', 'admin': false});
+    Future<void> abrirAdmin() async {
+      await t.tap(find.byKey(const Key('nav-grupo-admin')));
+      await t.pumpAndSettle();
+    }
     await t.pumpWidget(app());
+    await abrirAdmin();
     expect(find.byKey(const Key('nav-usuarios')), findsNothing);
+    await t.tapAt(const Offset(900, 700)); // fecha o submenu
+    await t.pumpAndSettle();
     usuarioAtual.value = Eu.fromJson({'usuario': 'a', 'admin': true});
     await t.pump();
+    await abrirAdmin();
     expect(find.byKey(const Key('nav-usuarios')), findsOneWidget);
   });
 

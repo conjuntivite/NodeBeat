@@ -172,7 +172,7 @@ void bloqueioNoMapa() {
   testWidgets('aba Ataques abre o mapa', (t) async {
     await _abrirAtaques(t, '2026-12-01T10:00:00+00:00');
     expect(find.byType(MapaAtaques), findsOneWidget);
-    expect(find.byKey(const Key('nav-ataques')), findsOneWidget);
+    expect(find.byKey(const Key('nav-grupo-seguranca')), findsOneWidget);
     expect(find.byTooltip('TV das MKs'), findsOneWidget);
     expect(find.byTooltip('TV da sede'), findsOneWidget);
     expect(find.byKey(const Key('nav-ataques-sede')), findsNothing); // a sede virou opção desta aba
@@ -189,7 +189,7 @@ void bloqueioNoMapa() {
     expect(caminhos, contains('/api/tv/sonicwall/ataques'));
     expect(find.text('Tentativas barradas pelo firewall da sede, ao vivo'), findsOneWidget);
     expect(find.text('Bloquear'), findsNothing);
-    expect(find.byKey(const Key('nav-ataques')), findsOneWidget);
+    expect(find.byKey(const Key('nav-grupo-seguranca')), findsOneWidget);
   });
 
   testWidgets('sede: true abre já na sede e não lê o feed das MKs', (t) async {

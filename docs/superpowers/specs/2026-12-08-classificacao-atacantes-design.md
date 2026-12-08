@@ -28,8 +28,8 @@ pede para não automatizar bloqueio só pela quantidade de tentativas.
 |---|---|---|---|
 | 1 | Cliente validado | IP é o `ip_publico` de uma MK cadastrada (decisão do usuário) | Monitoramento de disponibilidade |
 | 2 | Botnet | SonicWall marcou o IP como botnet (tipo `botnet` em `ataques_sonicwall`, mesmo período) | Bloqueio pelo SonicWall |
-| 3 | Possível flood | 10 ou mais tentativas dentro de 10 minutos | Investigar possível flood |
-| 4 | Possível port scan | 10 ou mais portas diferentes (no firewall) | Alerta de possível port scan |
+| 3 | Possível port scan | 10 ou mais portas diferentes (no firewall) | Alerta de possível port scan |
+| 4 | Possível flood | 10 ou mais tentativas dentro de 10 minutos | Investigar possível flood |
 | 5 | Estrangeiro recorrente | País ≠ BR e visto em 2 ou mais dias diferentes (horário de Brasília) no período | Alerta de segurança |
 | 6 | Mesma porta | País = BR e sempre a mesma porta (firewall) ou o mesmo serviço (MK: SSH, Winbox, API...), com 2 ou mais tentativas | Verificar possível equipamento de cliente |
 | — | Sem classificação | nenhum acima | sem etiqueta |
@@ -64,7 +64,7 @@ pede para não automatizar bloqueio só pela quantidade de tentativas.
 
 ## Testes
 
-- `classificar`: cada regra, a ordem (cliente validado vence botnet; botnet vence flood) e o "sem classificação".
+- `classificar`: cada regra, a ordem (cliente validado vence botnet; botnet vence port scan; port scan vence flood, porque quem varre 10 portas quase sempre o faz em menos de 10 min) e o "sem classificação".
 - Lista das MKs: IP de MK cadastrada sai como cliente; IP botnet do SonicWall sai como botnet; rajada de 10 em 10 min.
 - Rota do firewall e exportação com a coluna; exige login.
 - Telas: selo e ação aparecem; dois temas sem overflow.

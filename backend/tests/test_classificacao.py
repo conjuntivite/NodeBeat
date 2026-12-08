@@ -51,6 +51,11 @@ def test_botnet_vence_flood():
     assert c(botnet=True, rajada=True)[0] == "Botnet"
 
 
+def test_port_scan_vence_flood():
+    # quem varre 10 portas quase sempre o faz em menos de 10 min; o sinal mais específico vence
+    assert c(rajada=True, portas={f"tcp/{p}" for p in range(10)})[0] == "Possível port scan"
+
+
 def test_pais_desconhecido_nao_e_estrangeiro_nem_mesma_porta():
     assert c(pais=None, dias={D1, D2}, portas={"ssh"}, tentativas=5) is None
 

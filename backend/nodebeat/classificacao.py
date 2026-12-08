@@ -33,8 +33,8 @@ def classificar(*, cliente: bool, botnet: bool, rajada: bool, portas: set[str], 
     regras = (
         (cliente, CLIENTE),
         (botnet, BOTNET),
-        (rajada, FLOOD),
         (len(portas) >= PORTAS_SCAN, PORT_SCAN),
+        (rajada, FLOOD),
         (pais is not None and pais != "BR" and len(dias) >= DIAS_RECORRENTE, ESTRANGEIRO),
         (pais == "BR" and len(portas) == 1 and tentativas >= MESMA_PORTA_MIN, MESMA_PORTA),
     )

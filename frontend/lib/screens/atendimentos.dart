@@ -161,10 +161,8 @@ class _AtendimentosScreenState extends State<AtendimentosScreen> with Carrega<At
                   borderRadius: BorderRadius.circular(t.radiusLg), border: Border.all(color: t.borderSubtle)),
               child: Text('Nenhum atendimento', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
             )
-          else if (chave == 'finalizado')
-            Paginado(porPagina: 10, itens: itens)
           else
-            for (final (i, w) in itens.indexed) ...[if (i > 0) SizedBox(height: t.space3), w],
+            Paginado(porPagina: 10, itens: [for (final w in itens) Padding(padding: EdgeInsets.only(bottom: t.space3), child: w)]),
         ]),
       ),
     );

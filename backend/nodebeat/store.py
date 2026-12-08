@@ -564,9 +564,14 @@ async def inserir_alertas_fw(db, fw_id: str, alertas: list[dict], agora: datetim
                                          for a in alertas])
 
 
+FECHAM_SOZINHOS = ("wan_caiu", "tunel_caiu", "cpu_alta")  # firewall_mudo tem dedupe próprio (alertas_fw)
+
+
 async def ultimos_alertas_fw(db, fw_id: str) -> dict[str, datetime]:
+    """Último alerta por chave (base do dedupe). Os que fecharam sozinhos não contam: a queda seguinte é nova."""
     out: dict[str, datetime] = {}
-    async for d in db.alertas_fw.aggregate([{"$match": {"fw_id": fw_id}},
+    async for d in db.alertas_fw.aggregate([{"$match": {"fw_id": fw_id, "$nor": [
+                                                {"tipo": {"$in": FECHAM_SOZINHOS}, "fim": {"$ne": None}}]}},
                                             {"$group": {"_id": "$chave", "em": {"$max": "$em"}}}]):
         out[d["_id"]] = d["em"].replace(tzinfo=UTC) if d["em"].tzinfo is None else d["em"]
     return out

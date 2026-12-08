@@ -29,7 +29,8 @@ final _cards = [
   _card('d', 'PLAZA', 'vpn_caiu', 'finalizado', fechamento: 'auto', duracao: 2220),
 ];
 
-Future<List<http.Request>> _show(WidgetTester t, {Brightness b = Brightness.light, double largura = 1400}) async {
+Future<List<http.Request>> _show(WidgetTester t,
+    {Brightness b = Brightness.light, double largura = 1400, List<Map<String, dynamic>>? cards}) async {
   t.view.physicalSize = Size(largura, 1000);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -37,7 +38,7 @@ Future<List<http.Request>> _show(WidgetTester t, {Brightness b = Brightness.ligh
   final api = ApiClient(client: MockClient((req) async {
     reqs.add(req);
     if (req.method == 'POST') return http.Response('', 204);
-    return http.Response(jsonEncode(_cards), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+    return http.Response(jsonEncode(cards ?? _cards), 200, headers: {'content-type': 'application/json; charset=utf-8'});
   }));
   apiSessao = api;
   usuarioAtual.value = Eu.fromJson({'usuario': 'ana', 'admin': false, 'tema': null});
@@ -155,6 +156,21 @@ void main() {
     await t.pump();
     expect(_cardKey('c'), findsOneWidget);
     expect(_cardKey('a'), findsNothing);
+    await _fim(t);
+  });
+
+  testWidgets('coluna Novo com muitos cards pagina de 10 em 10', (t) async {
+    await _show(t, cards: [for (var i = 0; i < 12; i++) _card('n$i', 'MK $i', 'offline', 'novo')]);
+    final novo = _coluna('novo');
+    expect(find.descendant(of: novo, matching: _cardKey('n9')), findsOneWidget);
+    expect(find.descendant(of: novo, matching: _cardKey('n10')), findsNothing);
+    expect(find.descendant(of: novo, matching: find.text('1–10 de 12')), findsOneWidget);
+    final proxima = find.descendant(of: novo, matching: find.byTooltip('Próxima página'));
+    await t.ensureVisible(proxima);
+    await t.pump();
+    await t.tap(proxima);
+    await t.pump();
+    expect(find.descendant(of: novo, matching: _cardKey('n11')), findsOneWidget);
     await _fim(t);
   });
 

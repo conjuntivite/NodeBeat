@@ -215,3 +215,31 @@ async def test_inicio_com_microssegundos_nao_duplica_card(db):
     await reconciliar(db, [a], T0 + timedelta(seconds=60))
     assert await db.atendimentos.count_documents({}) == 1
     assert (await db.atendimentos.find_one())["coluna"] == "novo"
+
+
+async def test_wan_que_volta_e_cai_de_novo_na_janela_abre_outro_alerta(db):
+    # o dedupe só pode contar alerta ainda aberto: fechado sozinho, a queda seguinte é um problema novo
+    from tests.test_worker import SET as S
+    from nodebeat.worker import run_alertas_fw
+    agora = datetime.now(UTC)
+    fw = await store.inserir_firewall(db, {"nome": "fw", "ip": "192.168.88.1", "criado_em": agora - timedelta(minutes=1)})
+
+    async def wan(estado, m):
+        await store.inserir_eventos_fw(db, [{"fw_id": fw, "tipo": "wan", "estado": estado, "texto": f"X1 {estado}",
+                                             "recebido_em": agora + timedelta(minutes=m)}])
+        await run_alertas_fw(db, S, agora + timedelta(minutes=m, seconds=30))
+    await wan("down", 0)
+    await wan("up", 3)
+    await wan("down", 6)
+    assert await db.alertas_fw.count_documents({"tipo": "wan_caiu"}) == 2
+    assert await db.alertas_fw.count_documents({"tipo": "wan_caiu", "fim": None}) == 1
+
+
+async def test_cpu_alta_fechada_sozinha_pode_alertar_de_novo(db):
+    from nodebeat import alertas_fw
+    await store.inserir_alertas_fw(db, "f1", [_alerta("cpu_alta")], T0)
+    await store.fechar_alertas_fw(db, "f1", "cpu_alta", T0 + timedelta(minutes=5))
+    assert alertas_fw.chave("cpu_alta", None) not in await store.ultimos_alertas_fw(db, "f1")
+    await store.inserir_alertas_fw(db, "f1", [_alerta("botnet")], T0)
+    await db.alertas_fw.update_one({"tipo": "botnet"}, {"$set": {"visto": True}})  # encerrado à mão segue valendo
+    assert alertas_fw.chave("botnet", None) in await store.ultimos_alertas_fw(db, "f1")

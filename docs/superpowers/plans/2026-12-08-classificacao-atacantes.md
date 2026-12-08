@@ -81,3 +81,12 @@
 ### Task 5: Deploy
 
 - [ ] Pedir OK; `bash deploy/deploy.sh`; conferir containers e a rota `/barrados` com 401 sem login; `git push`.
+
+### Task 6: Menu lateral (pedido do usuário em 08/12)
+
+O menu tem 12 itens e está ficando lotado; o ícone de Atendimentos aparece invisível para o usuário.
+
+Já verificado: o ícone `view_kanban_outlined` (0xf0690) existe no `material_ui` e está na fonte de ícones servida em produção; o servidor manda `Cache-Control: no-cache`, e o service worker do Flutter é o que se autodesinstala. A causa do "invisível" ainda não foi reproduzida.
+
+- [ ] Ver o menu na tela do usuário (print dele) e achar a causa do ícone invisível; corrigir com teste.
+- [ ] Propor ao usuário um agrupamento do menu (decisão dele antes de mexer) e implementar o escolhido, com teste de navegação.

@@ -375,10 +375,11 @@ async def test_exportar_bloqueados_fw(client, db):
     assert resp.headers["content-type"].startswith("text/csv")
     assert "attachment" in resp.headers["content-disposition"]
     linhas = [l.split(";") for l in resp.content.decode("utf-8-sig").splitlines()]
-    assert linhas[0] == ["IP", "País", "Tipo", "Tentativas", "Primeira vez", "Última vez", "Portas atacadas"]
+    assert linhas[0] == ["IP", "País", "Tipo", "Tentativas", "Primeira vez", "Última vez", "Portas atacadas",
+                         "Ação sugerida"]
     assert [l[0] for l in linhas[1:]] == ["179.238.105.35", "77.91.71.30"]  # mais tentativas primeiro
     assert linhas[1][2:4] == ["GEO-IP", "5"] and linhas[1][6] == "tcp/4433, tcp/9009"
-    assert linhas[2][2:4] == ["BOTNET", "1"] and linhas[2][6] == ""
+    assert linhas[2][2:4] == ["BOTNET", "1"] and linhas[2][6] == "" and linhas[2][7] == "Bloqueio pelo SonicWall"
     assert len(linhas[1][4]) == len("03/12/2026 14:00")
     pdf = await client.get(f"/api/firewalls/{fw}/bloqueados.pdf?horas=720")
     assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"
@@ -389,6 +390,29 @@ async def test_exportar_bloqueados_fw(client, db):
 
 async def test_exportar_bloqueados_fw_exige_login(anon):
     assert (await anon.get(f"/api/firewalls/{OUTRO}/bloqueados.csv")).status_code == 401
+    assert (await anon.get(f"/api/firewalls/{OUTRO}/barrados")).status_code == 401
+
+
+async def test_barrados_classifica_cada_ip(client, db):
+    from datetime import UTC, datetime, timedelta
+    fw = await _novo(client)
+    await db.mks.insert_one({"nome": "MK C", "ip_publico": "203.0.113.70"})
+    agora = datetime.now(UTC)
+    await db.ataques_sonicwall.insert_many([
+        {"ip": "77.91.71.30", "tipo": "botnet", "n": 1, "quando": agora - timedelta(minutes=1)},
+        {"ip": "45.0.0.1", "tipo": "geoip", "n": 1, "quando": agora - timedelta(minutes=3)},
+        {"ip": "45.0.0.2", "tipo": "geoip", "n": 2, "quando": agora - timedelta(minutes=4)},
+        {"ip": "203.0.113.70", "tipo": "botnet", "n": 1, "quando": agora - timedelta(minutes=2)}])
+    await db.entradas_fw.insert_many([_ent(fw, p, "bloqueado", "45.0.0.1", 1) for p in range(1000, 1010)])
+    resp = await client.get(f"/api/firewalls/{fw}/barrados?horas=24")
+    assert resp.status_code == 200, resp.text
+    d = resp.json()
+    c = {x["ip"]: x["classificacao"] and x["classificacao"]["comportamento"] for x in d["ips"]}
+    assert c == {"77.91.71.30": "Botnet", "45.0.0.1": "Possível port scan", "45.0.0.2": None,
+                 "203.0.113.70": "Cliente validado"}  # 45.0.0.2 sem portas: nem port scan nem mesma porta
+    x = next(x for x in d["ips"] if x["ip"] == "45.0.0.1")
+    assert len(x["portas"]) == 10 and x["n"] == 1 and x["tipos"] == ["geoip"]
+    assert (await client.get(f"/api/firewalls/{fw}/barrados?horas=48")).status_code == 422
 
 
 async def test_lista_traz_a_ficha_do_snmp(client, r):

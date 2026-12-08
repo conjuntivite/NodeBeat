@@ -67,3 +67,15 @@ def test_rajada_10_em_10_minutos():
 
 def test_dia_no_horario_de_brasilia():
     assert dia_br(datetime(2026, 12, 8, 2, 30, tzinfo=UTC)) == D1
+
+
+def test_barrados_rajada_por_lote_e_ordem():
+    from nodebeat.classificacao import barrados
+    lotes = [{"ip": "1.1.1.1", "tipo": "geoip", "n": 12, "quando": T0},
+             {"ip": "2.2.2.2", "tipo": "geoip", "n": 1, "quando": T0},
+             {"ip": "2.2.2.2", "tipo": "botnet", "n": 1, "quando": T0 + timedelta(minutes=1)}]
+    out = barrados(lotes, {}, set(), pais_de=lambda ip: None)
+    assert [x["ip"] for x in out] == ["1.1.1.1", "2.2.2.2"]
+    assert out[0]["classificacao"]["comportamento"] == "Possível flood"
+    assert out[1]["tipos"] == ["botnet", "geoip"] and out[1]["n"] == 2
+    assert out[1]["primeiro"] == T0 and out[1]["ultimo"] == T0 + timedelta(minutes=1)

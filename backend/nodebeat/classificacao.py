@@ -42,3 +42,28 @@ def classificar(*, cliente: bool, botnet: bool, rajada: bool, portas: set[str], 
         if bateu:
             return {"comportamento": comportamento, "acao": acao}
     return None
+
+
+def barrados(lotes: list[dict], portas: dict[str, list[str]], ips_clientes: set[str] | frozenset[str],
+             pais_de=None) -> list[dict]:
+    """Lotes de ataques_sonicwall (em ordem de `quando`) -> um IP por linha com a classificação; mais tentativas primeiro."""
+    if pais_de is None:
+        from . import geoip
+        pais_de = geoip.pais
+    por_ip: dict[str, dict] = {}
+    for d in lotes:
+        g = por_ip.setdefault(d["ip"], {"tipos": set(), "n": 0, "primeiro": d["quando"], "ultimo": d["quando"],
+                                        "tempos": []})
+        g["tipos"].add(d["tipo"])
+        g["n"] += d["n"]
+        g["primeiro"], g["ultimo"] = min(g["primeiro"], d["quando"]), max(g["ultimo"], d["quando"])
+        g["tempos"] += [d["quando"]] * min(d["n"], RAJADA_N)  # um lote com RAJADA_N já basta para a rajada
+    out = []
+    for ip, g in por_ip.items():
+        p, ps = pais_de(ip), portas.get(ip, [])
+        out.append({"ip": ip, "pais": p and p.cc, "pais_nome": p and p.nome, "tipos": sorted(g["tipos"]), "n": g["n"],
+                    "primeiro": g["primeiro"], "ultimo": g["ultimo"], "portas": ps,
+                    "classificacao": classificar(
+                        cliente=ip in ips_clientes, botnet="botnet" in g["tipos"], rajada=rajada(sorted(g["tempos"])),
+                        portas=set(ps), pais=p and p.cc, dias={dia_br(t) for t in g["tempos"]}, tentativas=g["n"])})
+    return sorted(out, key=lambda x: (-x["n"], x["ip"]))

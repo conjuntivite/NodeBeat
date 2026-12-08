@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pymongo.errors import DuplicateKeyError
 
-from nodebeat import alteracoes, atendimentos, aparelhos_switch, atacantes_frota, cobertura, relatorio_diario, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cidade, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
+from nodebeat import alteracoes, atendimentos, classificacao, aparelhos_switch, atacantes_frota, cobertura, relatorio_diario, auditoria, seg_evolucao, backup_mk, backups, redes_mk, ataques, auth, cidade, cli, crypto, eventos, firmware, fw_snmp, geoip, history, inventario, mapa, painel, relatorio, routeros, seguranca, store, switch_painel, tipos, tv as tv_pub, unifi, webhook, worker
 from nodebeat.rules import LIMITE, SP, Event, MkRef, _pct
 
 USUARIO_RW = "nodebeat-rw"
@@ -2154,21 +2154,36 @@ def create_app(db, r, settings) -> FastAPI:
             o["ultimo"] = o["ultimo"].isoformat()
         return out
 
+    async def _barrados(id: str, horas: int) -> list[dict]:
+        desde = datetime.now(UTC) - timedelta(hours=horas)
+        # shortcut: ataques_sonicwall não guarda fw_id (só existe o SonicWall da sede); com um 2º firewall, gravar fw_id lá
+        lotes = await store.lotes_sonicwall(db, desde)
+        portas = await store.portas_bloqueadas(db, id, desde)
+        clientes = {m["ip_publico"] for m in await store.list_mks(db) if m.get("ip_publico")}
+        return await asyncio.to_thread(classificacao.barrados, lotes, portas, clientes)
+
+    @mks.get("/firewalls/{id}/barrados")
+    async def barrados_fw(id: str, horas: int = 24) -> dict:
+        """IPs que o SonicWall barrou no período, com portas, comportamento e ação sugerida."""
+        if horas not in (24, 168):
+            raise HTTPException(422, "Período deve ser 24 ou 168 horas")
+        await _fw(id)
+        ips = await _barrados(id, horas)
+        return {"horas": horas, "ips": [x | {"primeiro": x["primeiro"].isoformat(), "ultimo": x["ultimo"].isoformat()}
+                                        for x in ips]}
+
     @mks.get("/firewalls/{id}/bloqueados.{formato}")
     async def exportar_bloqueados_fw(id: str, formato: Literal["csv", "pdf"],
                                      horas: int = Query(24, ge=1, le=720)) -> Response:
-        """IPs que o SonicWall barrou (GEO-IP/BOTNET) no período, com as portas que tentaram."""
+        """IPs que o SonicWall barrou (GEO-IP/BOTNET) no período, com as portas que tentaram e a ação sugerida."""
         fw = await _fw(id)
-        desde = datetime.now(UTC) - timedelta(hours=horas)
-        # shortcut: ataques_sonicwall não guarda fw_id (só existe o SonicWall da sede); com um 2º firewall, gravar fw_id lá
-        ips = await store.bloqueados_sonicwall(db, desde)
-        portas = await store.portas_bloqueadas(db, id, desde)
-        linhas = [[d["ip"], _nome_pais(d["ip"]), ", ".join(sorted(t.upper().replace("GEOIP", "GEO-IP") for t in d["tipos"])),
-                   d["n"], _hora(d["primeiro"]), _hora(d["ultimo"]), ", ".join(portas.get(d["ip"], []))] for d in ips]
+        linhas = [[d["ip"], _nome_pais(d["ip"]), ", ".join(t.upper().replace("GEOIP", "GEO-IP") for t in d["tipos"]),
+                   d["n"], _hora(d["primeiro"]), _hora(d["ultimo"]), ", ".join(d["portas"]),
+                   (d["classificacao"] or {}).get("acao", "")] for d in await _barrados(id, horas)]
         return await _arquivo(
             formato, f"ips-bloqueados-firewall-{datetime.now(SP):%Y-%m-%d}", "IPs bloqueados pelo firewall",
             f"{fw['nome']} · {_periodo(horas)} · {len(linhas)} IPs · gerado em {_hora(datetime.now(UTC))}",
-            ["IP", "País", "Tipo", "Tentativas", "Primeira vez", "Última vez", "Portas atacadas"], linhas)
+            ["IP", "País", "Tipo", "Tentativas", "Primeira vez", "Última vez", "Portas atacadas", "Ação sugerida"], linhas)
 
     @mks.get("/seguranca/bloqueados.{formato}")
     async def exportar_bloqueados_mks(formato: Literal["csv", "pdf"]) -> Response:

@@ -6,16 +6,17 @@ import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
 import '../widgets/alertas_fw.dart';
-import '../widgets/common.dart';
-import '../widgets/ficha.dart';
 import '../widgets/ataques_tv.dart' show rotuloVia, viasSonicwall;
-import '../widgets/graficos.dart';
+import '../widgets/common.dart';
+import '../widgets/exportar.dart';
+import '../widgets/ficha.dart';
 import '../widgets/grade.dart';
-import '../widgets/shell.dart' show Indicador;
+import '../widgets/graficos.dart';
+import '../widgets/ips_barrados.dart';
 import '../widgets/paginador.dart';
 import '../widgets/painel_portas.dart';
-import '../widgets/exportar.dart';
 import '../widgets/portas_entrada.dart';
+import '../widgets/shell.dart' show Indicador;
 import '../widgets/tipo_aparelho.dart';
 
 const rotuloEventoFw = {
@@ -193,6 +194,8 @@ class _FirewallTabState extends State<FirewallTab> {
         _destaques(t, fw),
         SizedBox(height: t.space4),
         PortasEntradaCard(api: api, fwId: fw.id),
+        SizedBox(height: t.space4),
+        IpsBarradosCard(api: api, fwId: fw.id),
         SizedBox(height: t.space4),
         DuasColunas(children: [
           AlertasFwCard(api: api, fwId: fw.id, abertos: _alertas, aoMudar: _load),

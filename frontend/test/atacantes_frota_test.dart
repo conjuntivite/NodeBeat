@@ -19,6 +19,7 @@ Map<String, dynamic> _linha(String ip,
       'tentativas': tentativas, 'entrou': entrou, 'usuarios': entrou ? ['admin'] : [], 'forca_bruta': forca,
       'vias': ['ssh', 'winbox'], 'primeiro': '2026-12-07T10:00:00+00:00', 'ultimo': '2026-12-07T11:00:00+00:00',
       'sede': sede,
+      'classificacao': ip == '203.0.113.5' ? {'comportamento': 'Botnet', 'acao': 'Bloqueio pelo SonicWall'} : null,
     };
 
 Future<List<http.Request>> _show(WidgetTester t, {Brightness b = Brightness.light, bool truncado = false}) async {
@@ -59,6 +60,12 @@ void main() {
     expect(find.textContaining('4 MKs: MK A, MK B, MK C (+1)'), findsOneWidget);
     expect(find.textContaining('40 tentativas'), findsOneWidget);
     expect(find.textContaining('entrou como admin'), findsOneWidget);
+  });
+
+  testWidgets('mostra o comportamento e a ação sugerida só de quem foi classificado', (t) async {
+    await _show(t);
+    expect(find.text('Botnet'), findsOneWidget);
+    expect(find.text('Bloqueio pelo SonicWall'), findsOneWidget);
   });
 
   testWidgets('trocar para 7 dias pede horas=168', (t) async {

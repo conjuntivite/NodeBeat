@@ -7,6 +7,7 @@ import '../widgets/bandeira.dart';
 import '../widgets/barra_carregamento.dart';
 import '../widgets/common.dart';
 import '../widgets/exportar.dart';
+import '../widgets/ips_barrados.dart';
 import '../widgets/paginador.dart';
 import '../widgets/shell.dart';
 
@@ -136,6 +137,8 @@ class _AtacantesFrotaScreenState extends State<AtacantesFrotaScreen> {
           padding: EdgeInsets.only(top: t.space1),
           child: Text(segunda, style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
         ),
+        if (x.classificacao != null)
+          Padding(padding: EdgeInsets.only(top: t.space2), child: seloClassificacao(context, x.classificacao!)),
       ]),
     );
     void abrir(String id) => Navigator.of(context).pushNamed('/seguranca/$id');

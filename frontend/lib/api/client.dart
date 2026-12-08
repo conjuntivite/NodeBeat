@@ -1150,14 +1150,41 @@ class AtacanteFrota {
         forcaBruta = j['forca_bruta'] == true,
         vias = [for (final v in j['vias'] as List? ?? const []) v as String],
         ultimo = j['ultimo'] as String,
-        sede = (j['sede'] as num? ?? 0).toInt();
+        sede = (j['sede'] as num? ?? 0).toInt(),
+        classificacao = classificacaoDe(j['classificacao']);
 
+  final Classificacao? classificacao;
   final String ip, ultimo;
   final String? pais, paisNome, provedor;
   final List<({String id, String nome})> mks;
   final int tentativas, sede;
   final bool entrou, forcaBruta;
   final List<String> usuarios, vias;
+}
+
+/// Comportamento de um IP atacante e a ação que a pessoa deve tomar (o NodeBeat não bloqueia nada).
+typedef Classificacao = ({String comportamento, String acao});
+
+Classificacao? classificacaoDe(Object? j) =>
+    j is Map ? (comportamento: j['comportamento'] as String, acao: j['acao'] as String) : null;
+
+/// IP que o SonicWall barrou no período, com as portas que tentou e a classificação.
+class Barrado {
+  Barrado.fromJson(Map<String, dynamic> j)
+      : ip = j['ip'] as String,
+        pais = j['pais'] as String?,
+        paisNome = j['pais_nome'] as String?,
+        tipos = [for (final x in j['tipos'] as List) x as String],
+        n = (j['n'] as num).toInt(),
+        ultimo = j['ultimo'] as String,
+        portas = [for (final x in j['portas'] as List) x as String],
+        classificacao = classificacaoDe(j['classificacao']);
+
+  final String ip, ultimo;
+  final String? pais, paisNome;
+  final List<String> tipos, portas;
+  final int n;
+  final Classificacao? classificacao;
 }
 
 class BackupsMk {
@@ -1596,6 +1623,10 @@ class ApiClient {
   Future<void> anotarAtendimento(String origem, String id, String texto) =>
       _send('POST', '/atendimentos/$origem/$id/notas', body: {'texto': texto});
 
+  Future<List<Barrado>> barradosFw(String fwId, {int horas = 24}) async => [
+        for (final x in (await _send('GET', '/firewalls/$fwId/barrados?horas=$horas'))['ips'] as List)
+          Barrado.fromJson(x as Map<String, dynamic>),
+      ];
   Future<PortasFw> portasFw(String fwId, {int horas = 24}) async =>
       PortasFw.fromJson(await _send('GET', '/firewalls/$fwId/portas?horas=$horas'));
   Future<List<OrigemPorta>> origensPorta(String fwId, String proto, int porta, {int horas = 24}) async =>

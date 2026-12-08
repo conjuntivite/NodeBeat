@@ -198,6 +198,7 @@ class Atendimento {
         fechamento = j['fechamento'] as String?,
         finalizadoPor = j['finalizado_por'] as String?,
         duracaoS = (j['duracao_s'] as num?)?.toInt(),
+        quedas24h = (j['quedas_24h'] as num?)?.toInt(),
         notas = [
           for (final n in j['notas'] ?? const [])
             (usuario: '${n['usuario']}', em: '${n['em']}', texto: '${n['texto']}')
@@ -206,6 +207,8 @@ class Atendimento {
   final String origem, id, titulo, tipo, detalhe, prioridade, coluna, link;
   final String? numero, abertoEm, atendente, fechamento, finalizadoPor;
   final int? duracaoS;
+  /// Interface ou aparelho: quantas vezes o mesmo alvo caiu em 24 h (null nos outros tipos).
+  final int? quedas24h;
   final List<({String usuario, String em, String texto})> notas;
 }
 

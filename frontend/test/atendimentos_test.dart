@@ -8,6 +8,7 @@ import 'package:nodebeat/api/client.dart';
 import 'package:nodebeat/screens/atendimentos.dart';
 import 'package:nodebeat/sessao.dart';
 import 'package:nodebeat/theme/theme.dart';
+import 'package:nodebeat/widgets/common.dart';
 
 String _ha(Duration d) => DateTime.now().toUtc().subtract(d).toIso8601String();
 
@@ -77,6 +78,20 @@ void main() {
     }
     expect(find.descendant(of: _cardKey('b'), matching: find.text('Botnet')), findsOneWidget);
     expect(find.descendant(of: _cardKey('c'), matching: find.text('ana')), findsOneWidget);
+    await _fim(t);
+  });
+
+  testWidgets('aparelho que caiu mostra horário da queda e quedas em 24 h', (t) async {
+    final ap = _card('e', 'BASE - XANXERE', 'aparelho_caiu', 'novo')..['quedas_24h'] = 3;
+    await _show(t, cards: [ap, _card('a', 'PLAZA', 'cpu_alta', 'novo')]);
+    final quando = formatDateTime(ap['aberto_em'] as String);
+    expect(find.descendant(of: _cardKey('e'), matching: find.text('Aparelho caiu')), findsOneWidget);
+    expect(find.descendant(of: _cardKey('e'), matching: find.text('Caiu em $quando · 3 quedas em 24 h')), findsOneWidget);
+    expect(find.descendant(of: _cardKey('a'), matching: find.textContaining('quedas em 24 h')), findsNothing);
+    await t.tap(_cardKey('e'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('Caiu em $quando · 3 quedas em 24 h'), findsNWidgets(2)); // card e detalhe
     await _fim(t);
   });
 

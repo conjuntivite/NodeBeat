@@ -23,9 +23,15 @@ const _origens = ['Todos', 'MK', 'Firewall'];
 const _rotuloMk = {
   'offline': 'Offline', 'vpn_caiu': 'VPN caiu', 'erro_acesso': 'Erro de acesso', 'cpu_alta': 'CPU alta',
   'memoria_alta': 'Memória alta', 'interface_caida': 'Interface caída', 'tunel_caido': 'Túnel caído',
+  'aparelho_caiu': 'Aparelho caiu',
   'config_suspeita': 'Configuração suspeita', 'reinvasao': 'Reinvasão',
 };
-const _amarelos = {'cpu_alta', 'memoria_alta', 'interface_caida', 'tunel_caido', 'tunel_caiu', 'erro_acesso'};
+const _amarelos = {'cpu_alta', 'memoria_alta', 'interface_caida', 'aparelho_caiu', 'tunel_caido', 'tunel_caiu', 'erro_acesso'};
+
+/// Interface ou aparelho: "Caiu em dd/MM/yyyy HH:mm · N quedas em 24 h"; null nos outros tipos.
+String? _quedas(Atendimento a) => a.quedas24h == null
+    ? null
+    : 'Caiu em ${formatDateTime(a.abertoEm)} · ${a.quedas24h == 1 ? '1 queda' : '${a.quedas24h} quedas'} em 24 h';
 
 String _rotuloTipo(String tipo) {
   final r = _rotuloMk[tipo] ?? rotuloAlertaFw[tipo];
@@ -232,6 +238,7 @@ class _Cartao extends StatelessWidget {
                 SizedBox(height: t.space2),
                 Text(a.detalhe, maxLines: 1, overflow: TextOverflow.ellipsis, style: fraco),
               ],
+              if (_quedas(a) != null) Text(_quedas(a)!, maxLines: 1, overflow: TextOverflow.ellipsis, style: fraco),
               SizedBox(height: t.space2),
               Row(children: [
                 Expanded(child: Text(rodape, overflow: TextOverflow.ellipsis, style: fraco)),
@@ -374,6 +381,7 @@ class _DetalheState extends State<_Detalhe> {
             if (a.detalhe.isNotEmpty) Text(a.detalhe, style: TradeType.bodyMd.copyWith(color: t.fgPrimary)),
             SizedBox(height: t.space3),
             Text('Aberto em ${formatDateTime(a.abertoEm)}', style: fraco),
+            if (_quedas(a) != null) Text(_quedas(a)!, style: fraco),
             if (a.atendente != null) Text('Em atendimento com ${a.atendente}', style: fraco),
             SizedBox(height: t.space4),
             Text('Notas', style: TradeType.label.copyWith(color: t.fgSecondary)),

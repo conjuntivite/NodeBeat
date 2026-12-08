@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from . import store
-from .rules import Ativo, Event
+from . import history, store
+from .rules import Ativo, Event, MkRef
 
 PRIORIDADE_ALTA_MK = {"offline", "vpn_caiu"}
 SEG = "seg:"  # prefixo da chave dos cards de segurança: fora da reconciliação
@@ -60,6 +60,26 @@ async def reconciliar(db, ativos: list[Ativo], agora: datetime) -> None:
         await db.atendimentos.update_one({"_id": c["_id"], "coluna": {"$ne": "finalizado"}}, upd)
 
 
+async def ativos_aparelhos(db, r, mks: list[dict], estados: dict) -> list[Ativo]:
+    """Aparelhos vigiados do mapa sem resposta ao ping, só das MKs no ar (MK fora: o card da queda cobre)."""
+    out = []
+    for mk in mks:
+        if estados.get(mk["id"], {}).get("status") != "no_ar":
+            continue
+        caidos = {ip: e for ip, e in (await history.load_aparelhos(r, mk["id"])).items()
+                  if e.get("online") is False and e.get("desde")}
+        if not caidos:
+            continue
+        nomes = {a["ip"]: a.get("apelido") or a.get("identidade") or a.get("host_name")
+                 for a in await store.listar_ips(db, mk["id"])}
+        for ip, e in caidos.items():
+            nome = nomes.get(ip)
+            out.append(Ativo(f"{mk['id']}|aparelho:{ip}", MkRef(mk["id"], mk["nome"]), "aparelho_caiu",
+                             f"{nome} ({ip}) sem resposta ao ping" if nome else f"Aparelho {ip} sem resposta ao ping",
+                             datetime.fromisoformat(e["desde"])))
+    return out
+
+
 async def abrir_seguranca(db, evs: list[Event], agora: datetime) -> None:
     for ev in evs:
         if ev.evento != "seguranca" or ev.mk is None:
@@ -88,8 +108,11 @@ def _duracao(ini: datetime | None, fim: datetime | None) -> int | None:
     return int((_utc(fim) - _utc(ini)).total_seconds()) if ini and fim else None
 
 
-def _card_mk(d: dict) -> dict:
-    return {"origem": "mk", "id": str(d["_id"]), "numero": d.get("numero"), "titulo": d["mk_nome"], "tipo": d["tipo"],
+COM_QUEDAS = {"interface_caida", "aparelho_caiu"}
+
+
+def _card_mk(d: dict, quedas: dict[str, int]) -> dict:
+    return {"quedas_24h": max(quedas.get(d["chave"], 0), 1) if d["tipo"] in COM_QUEDAS else None,"origem": "mk", "id": str(d["_id"]), "numero": d.get("numero"), "titulo": d["mk_nome"], "tipo": d["tipo"],
             "detalhe": d["detalhe"], "prioridade": d["prioridade"], "coluna": d["coluna"],
             "aberto_em": _iso(d["aberto_em"]), "atendente": d.get("atendente"), "fechamento": d.get("fechamento"),
             "finalizado_por": d.get("finalizado_por"), "finalizado_em": _iso(d.get("finalizado_em")),
@@ -112,7 +135,10 @@ def _card_fw(d: dict, nomes: dict[str, str]) -> dict:
 
 async def listar(db, agora: datetime) -> list[dict]:
     desde = agora - JANELA_FINALIZADOS
-    cards = [_card_mk(d) async for d in db.atendimentos.find(
+    # quantas vezes o mesmo alvo (interface ou aparelho) caiu em 24 h: um card por queda
+    quedas = {x["_id"]: x["n"] async for x in db.atendimentos.aggregate([
+        {"$match": {"aberto_em": {"$gte": agora - timedelta(hours=24)}}}, {"$group": {"_id": "$chave", "n": {"$sum": 1}}}])}
+    cards = [_card_mk(d, quedas) async for d in db.atendimentos.find(
         {"$or": [{"coluna": {"$ne": "finalizado"}}, {"finalizado_em": {"$gte": desde}}]})]
     nomes = {f["id"]: f["nome"] for f in await store.listar_firewalls(db)}
     cards += [_card_fw(d, nomes) async for d in db.alertas_fw.find({"$or": [

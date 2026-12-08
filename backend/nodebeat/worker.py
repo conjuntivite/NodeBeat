@@ -125,7 +125,8 @@ async def run_cycle(db, r, engine: AlertEngine, settings: Settings, now: datetim
 
         await asyncio.gather(*(um(m) for m in mks))
         try:
-            await atendimentos.reconciliar(db, engine.ativos(), now)
+            aparelhos = await atendimentos.ativos_aparelhos(db, r, mks, await history.load_states(r))
+            await atendimentos.reconciliar(db, engine.ativos() + aparelhos, now)
         except Exception as e:  # o quadro não pode derrubar o ciclo
             log.warning("quadro de atendimentos falhou: %s", type(e).__name__)
     await r.set("engine", json.dumps(engine.dump()))

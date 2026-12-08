@@ -1,10 +1,10 @@
 from datetime import UTC, datetime, timedelta
 
-from nodebeat import store
-from nodebeat.atendimentos import abrir_seguranca, reconciliar
+from nodebeat import history, store
+from nodebeat.atendimentos import abrir_seguranca, ativos_aparelhos, listar, reconciliar
 from nodebeat.rules import AlertEngine, Ativo, EqObs, EqRef, Event, MkRef, MkState, Observation
 from nodebeat.worker import run_cycle
-from tests.test_worker import SET, T0, ciclos, db, doc, fetch_fail, r, sim_no  # noqa: F401
+from tests.test_worker import SET, T0, ciclos, db, doc, fetch_fail, fetch_ok, r, sim_no  # noqa: F401
 from tests.test_worker_backups import SUSPEITO, _enviar_que_escreve, _fazer, _ontem
 
 
@@ -243,3 +243,53 @@ async def test_cpu_alta_fechada_sozinha_pode_alertar_de_novo(db):
     await store.inserir_alertas_fw(db, "f1", [_alerta("botnet")], T0)
     await db.alertas_fw.update_one({"tipo": "botnet"}, {"$set": {"visto": True}})  # encerrado à mão segue valendo
     assert alertas_fw.chave("botnet", None) in await store.ultimos_alertas_fw(db, "f1")
+
+
+# ---- aparelho vigiado do mapa (ping) e contagem de quedas ----
+
+async def _aparelho(db, r, mk_id, ip, online, desde=T0, apelido=None):
+    await db.inventario_ips.insert_one({"mk_id": mk_id, "ip": ip, "apelido": apelido, "ultimo_visto": desde})
+    await history.save_aparelhos(r, mk_id, {ip: {"online": online, "falhas": 0 if online else 2, "desde": desde.isoformat()}})
+
+
+async def test_aparelho_vigiado_sem_ping_vira_ativo_so_com_a_mk_no_ar(db, r):
+    await _aparelho(db, r, "m1", "10.1.1.5", False, apelido="Câmera portaria")
+    await db.inventario_ips.insert_one({"mk_id": "m1", "ip": "10.1.1.6", "ultimo_visto": T0})
+    await history.save_aparelhos(r, "m1", {**await history.load_aparelhos(r, "m1"),
+                                           "10.1.1.6": {"online": True, "falhas": 0, "desde": T0.isoformat()}})
+    mks = [{"id": "m1", "nome": "MK 1"}]
+    [a] = await ativos_aparelhos(db, r, mks, {"m1": {"status": "no_ar"}})
+    assert (a.chave, a.mk, a.tipo, a.inicio) == ("m1|aparelho:10.1.1.5", MkRef("m1", "MK 1"), "aparelho_caiu", T0)
+    assert a.detalhe == "Câmera portaria (10.1.1.5) sem resposta ao ping"
+    assert await ativos_aparelhos(db, r, mks, {"m1": {"status": "offline"}}) == []
+
+
+async def test_aparelho_sem_nome_usa_o_ip(db, r):
+    await _aparelho(db, r, "m1", "10.1.1.5", False)
+    [a] = await ativos_aparelhos(db, r, [{"id": "m1", "nome": "MK 1"}], {"m1": {"status": "no_ar"}})
+    assert a.detalhe == "Aparelho 10.1.1.5 sem resposta ao ping"
+
+
+async def test_run_cycle_abre_card_do_aparelho_e_fecha_quando_volta(db, r):
+    id = await store.insert_mk(db, doc())
+    eng = AlertEngine()
+    await _aparelho(db, r, id, "10.1.1.5", False)
+    await ciclos(db, r, eng, [0], fetch=fetch_ok)
+    c = await db.atendimentos.find_one({"chave": f"{id}|aparelho:10.1.1.5"})
+    assert (c["coluna"], c["tipo"], c["prioridade"], c["aberto_em"].replace(tzinfo=UTC)) == ("novo", "aparelho_caiu", "normal", T0)
+    await history.save_aparelhos(r, id, {"10.1.1.5": {"online": True, "falhas": 0, "desde": T0.isoformat()}})
+    await ciclos(db, r, eng, [30], fetch=fetch_ok)
+    c = await db.atendimentos.find_one({"chave": f"{id}|aparelho:10.1.1.5"})
+    assert (c["coluna"], c["fechamento"]) == ("finalizado", "auto")
+
+
+async def test_card_de_interface_e_aparelho_mostra_quedas_em_24h(db):
+    for h in (30, 20, 5, 1):  # a de 30 h atrás fica fora da janela
+        await reconciliar(db, [ativo("m1|interface_caida:ether2", "interface_caida", T0 - timedelta(hours=h))], T0 - timedelta(hours=h))
+        await reconciliar(db, [], T0 - timedelta(hours=h) + timedelta(minutes=5))
+    await reconciliar(db, [ativo("m1|interface_caida:ether2", "interface_caida"), ativo("m1|cpu_alta", "cpu_alta"),
+                           ativo("m1|aparelho:10.1.1.5", "aparelho_caiu")], T0)
+    cards = {c["tipo"]: c for c in await listar(db, T0) if c["coluna"] != "finalizado"}
+    assert cards["interface_caida"]["quedas_24h"] == 4  # 3 anteriores na janela + a atual
+    assert cards["aparelho_caiu"]["quedas_24h"] == 1
+    assert cards["cpu_alta"]["quedas_24h"] is None

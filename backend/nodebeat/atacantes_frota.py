@@ -26,7 +26,7 @@ def agrupar(eventos: list[dict], nomes: dict[str, str], ctx: painel.Ctx, pais_de
         else:
             continue
         g = por_ip.setdefault(ip, {"mks": set(), "tentativas": 0, "usuarios": set(), "vias": set(), "forca_bruta": False,
-                                   "primeiro": ev["recebido_em"], "ultimo": ev["recebido_em"], "tempos": []})
+                                   "primeiro": ev["recebido_em"], "ultimo": ev["recebido_em"], "tempos": [], "vias_falha": set()})
         g["mks"].add(ev["mk_id"])
         if via:
             g["vias"].add(via)
@@ -34,6 +34,8 @@ def agrupar(eventos: list[dict], nomes: dict[str, str], ctx: painel.Ctx, pais_de
         if cat[1] == "falha_externa":
             g["tentativas"] += 1
             g["tempos"].append(ev["recebido_em"])
+            if via:
+                g["vias_falha"].add(via)
             falhas[(ip, ev["mk_id"])] += 1
         else:
             g["usuarios"].add(ev["campos"].get("usuario") or "")
@@ -50,7 +52,7 @@ def agrupar(eventos: list[dict], nomes: dict[str, str], ctx: painel.Ctx, pais_de
             "primeiro": g["primeiro"].isoformat(), "ultimo": g["ultimo"].isoformat(),
             "classificacao": classificacao.classificar(
                 cliente=ip in ips_clientes, botnet=ip in ips_botnet, rajada=classificacao.rajada(g["tempos"]),
-                portas=g["vias"], pais=p and p.cc, dias={classificacao.dia_br(t) for t in g["tempos"]},
+                portas=g["vias_falha"], pais=p and p.cc, dias={classificacao.dia_br(t) for t in g["tempos"]},
                 tentativas=g["tentativas"]),
         })
     return linhas, len(ordem)

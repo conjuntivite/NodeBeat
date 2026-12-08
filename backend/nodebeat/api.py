@@ -2157,10 +2157,10 @@ def create_app(db, r, settings) -> FastAPI:
     async def _barrados(id: str, horas: int) -> list[dict]:
         desde = datetime.now(UTC) - timedelta(hours=horas)
         # shortcut: ataques_sonicwall não guarda fw_id (só existe o SonicWall da sede); com um 2º firewall, gravar fw_id lá
-        lotes = await store.lotes_sonicwall(db, desde)
+        janelas = await store.janelas_sonicwall(db, desde)
         portas = await store.portas_bloqueadas(db, id, desde)
-        clientes = {m["ip_publico"] for m in await store.list_mks(db) if m.get("ip_publico")}
-        return await asyncio.to_thread(classificacao.barrados, lotes, portas, clientes)
+        clientes = set(await db.mks.distinct("ip_publico", {"ip_publico": {"$nin": ["", None]}}))
+        return await asyncio.to_thread(classificacao.barrados, janelas, portas, clientes)
 
     @mks.get("/firewalls/{id}/barrados")
     async def barrados_fw(id: str, horas: int = 24) -> dict:

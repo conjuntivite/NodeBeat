@@ -44,26 +44,29 @@ def classificar(*, cliente: bool, botnet: bool, rajada: bool, portas: set[str], 
     return None
 
 
-def barrados(lotes: list[dict], portas: dict[str, list[str]], ips_clientes: set[str] | frozenset[str],
+def barrados(janelas: list[dict], portas: dict[str, list[str]], ips_clientes: set[str] | frozenset[str],
              pais_de=None) -> list[dict]:
-    """Lotes de ataques_sonicwall (em ordem de `quando`) -> um IP por linha com a classificação; mais tentativas primeiro."""
+    """Janelas de 10 min do SonicWall (store.janelas_sonicwall) -> um IP por linha com a classificação; mais tentativas
+    primeiro."""
     if pais_de is None:
         from . import geoip
         pais_de = geoip.pais
     por_ip: dict[str, dict] = {}
-    for d in lotes:
-        g = por_ip.setdefault(d["ip"], {"tipos": set(), "n": 0, "primeiro": d["quando"], "ultimo": d["quando"],
-                                        "tempos": []})
+    for d in janelas:
+        g = por_ip.setdefault(d["ip"], {"tipos": set(), "n": 0, "primeiro": d["primeiro"], "ultimo": d["ultimo"],
+                                        "por_janela": {}})
         g["tipos"].add(d["tipo"])
         g["n"] += d["n"]
-        g["primeiro"], g["ultimo"] = min(g["primeiro"], d["quando"]), max(g["ultimo"], d["quando"])
-        g["tempos"] += [d["quando"]] * min(d["n"], RAJADA_N)  # um lote com RAJADA_N já basta para a rajada
+        g["primeiro"], g["ultimo"] = min(g["primeiro"], d["primeiro"]), max(g["ultimo"], d["ultimo"])
+        g["por_janela"][d["quando"]] = g["por_janela"].get(d["quando"], 0) + d["n"]
     out = []
     for ip, g in por_ip.items():
         p, ps = pais_de(ip), portas.get(ip, [])
         out.append({"ip": ip, "pais": p and p.cc, "pais_nome": p and p.nome, "tipos": sorted(g["tipos"]), "n": g["n"],
                     "primeiro": g["primeiro"], "ultimo": g["ultimo"], "portas": ps,
                     "classificacao": classificar(
-                        cliente=ip in ips_clientes, botnet="botnet" in g["tipos"], rajada=rajada(sorted(g["tempos"])),
-                        portas=set(ps), pais=p and p.cc, dias={dia_br(t) for t in g["tempos"]}, tentativas=g["n"])})
+                        cliente=ip in ips_clientes, botnet="botnet" in g["tipos"],
+                        # shortcut: janelas fixas de 10 min; uma rajada que cruza a borda de duas janelas não conta
+                        rajada=any(n >= RAJADA_N for n in g["por_janela"].values()),
+                        portas=set(ps), pais=p and p.cc, dias={dia_br(t) for t in g["por_janela"]}, tentativas=g["n"])})
     return sorted(out, key=lambda x: (-x["n"], x["ip"]))

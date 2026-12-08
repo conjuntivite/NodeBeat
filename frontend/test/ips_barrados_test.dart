@@ -15,8 +15,8 @@ Map<String, dynamic> _ip(String ip, {Map<String, String>? c, List<String> portas
       'primeiro': '2026-12-08T10:00:00+00:00', 'ultimo': '2026-12-08T11:00:00+00:00', 'portas': portas, 'classificacao': c,
     };
 
-Future<List<Uri>> _show(WidgetTester t, {int qtd = 2, Brightness tema = Brightness.light}) async {
-  t.view.physicalSize = const Size(1200, 2400);
+Future<List<Uri>> _show(WidgetTester t, {int qtd = 2, Brightness tema = Brightness.light, double largura = 1200}) async {
+  t.view.physicalSize = Size(largura, 2400);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
   final urls = <Uri>[];
@@ -26,7 +26,7 @@ Future<List<Uri>> _show(WidgetTester t, {int qtd = 2, Brightness tema = Brightne
       'horas': 24,
       'ips': [
         _ip('77.91.71.30', c: {'comportamento': 'Botnet', 'acao': 'Bloqueio pelo SonicWall'}, portas: ['tcp/4433'], n: 9),
-        _ip('45.0.0.2'),
+        _ip('45.0.0.2', c: {'comportamento': 'Mesma porta', 'acao': 'Verificar possível equipamento de cliente'}),
         for (var i = 0; i < qtd - 2; i++) _ip('10.0.0.$i'),
       ],
     });
@@ -63,5 +63,11 @@ void main() {
     await _show(t, qtd: 30, tema: Brightness.dark);
     expect(find.text('10.0.0.27'), findsNothing);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('360 px sem estourar a linha', (t) async {
+    await _show(t, largura: 360);
+    expect(t.takeException(), isNull);
+    expect(find.text('Verificar possível equipamento de cliente'), findsOneWidget);
   });
 }

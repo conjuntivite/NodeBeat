@@ -46,9 +46,10 @@ class _IpsBarradosCardState extends State<IpsBarradosCard> {
       _carregando = true;
       _erro = null;
     });
+    final periodo = _periodo;
     try {
-      final d = await widget.api.barradosFw(widget.fwId, horas: _periodos[_periodo]);
-      if (mounted) setState(() => _ips = d);
+      final d = await widget.api.barradosFw(widget.fwId, horas: _periodos[periodo]);
+      if (mounted && periodo == _periodo) setState(() => _ips = d); // troca rápida de período: a resposta velha não sobrescreve
     } catch (e) {
       if (mounted) setState(() => _erro = '$e');
     } finally {
@@ -97,19 +98,16 @@ class _IpsBarradosCardState extends State<IpsBarradosCard> {
     return Container(
       padding: EdgeInsets.symmetric(vertical: t.space2),
       decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.borderSubtle))),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Bandeira(x.pais),
-              SizedBox(width: t.space2),
-              Flexible(child: Text(x.ip, style: dataStyle(context, TradeType.dataSm).copyWith(color: t.fgPrimary))),
-            ]),
-            SizedBox(height: t.space1),
-            Text(segunda, style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
-          ]),
-        ),
-        if (x.classificacao != null) ...[SizedBox(width: t.space3), seloClassificacao(context, x.classificacao!)],
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Bandeira(x.pais),
+          SizedBox(width: t.space2),
+          Flexible(child: Text(x.ip, style: dataStyle(context, TradeType.dataSm).copyWith(color: t.fgPrimary))),
+        ]),
+        SizedBox(height: t.space1),
+        Text(segunda, style: TradeType.bodySm.copyWith(color: t.fgSecondary)),
+        if (x.classificacao != null)
+          Padding(padding: EdgeInsets.only(top: t.space2), child: seloClassificacao(context, x.classificacao!)),
       ]),
     );
   }

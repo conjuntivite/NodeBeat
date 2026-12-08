@@ -26,6 +26,7 @@ const itensNav = <ItemNav>[
   (chave: 'auditoria', rotulo: 'Auditoria', icone: Icons.fact_check_outlined), // só admin
 ];
 const _soAdmin = {'usuarios', 'auditoria'};
+const _abreBloco = {'atendimentos', 'preparar'}; // blocos: equipamentos · operação · administração
 
 const _abas = {'mk': 0, 'switch': 1, 'firewall': 2};
 const _rotas = {'atendimentos': '/atendimentos', 'eventos': '/eventos', 'ataques': '/ataques', 'seguranca': '/seguranca', 'cobertura': '/cobertura', 'relatorio': '/relatorio', 'preparar': '/preparar-mk', 'usuarios': '/usuarios', 'auditoria': '/auditoria'};
@@ -113,6 +114,12 @@ class AppShell extends StatelessWidget {
       children: [
         for (final i in itensNav)
           if (!_soAdmin.contains(i.chave) || eu?.admin == true) ...[
+          if (_abreBloco.contains(i.chave))
+            Padding(
+              key: Key('nav-divisoria-${i.chave}'),
+              padding: EdgeInsets.only(bottom: t.space2),
+              child: SizedBox(width: comRotulo ? null : 24, child: Divider(height: 1, thickness: 1, color: t.borderSubtle)),
+            ),
           _ItemLateral(
             item: i,
             ativo: i.chave == ativo,

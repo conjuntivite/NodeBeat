@@ -279,10 +279,18 @@ async def somar_ataques_sonicwall(db, desde: datetime) -> list[dict]:
     return [d["_id"] | {"n": d["n"]} async for d in db.ataques_sonicwall.aggregate(pipe)]
 
 
-async def lotes_sonicwall(db, desde: datetime) -> list[dict]:
-    """Lotes de ataques_sonicwall desde `desde`, em ordem de `quando`."""
-    return [_utc(d) async for d in db.ataques_sonicwall.find(
-        {"quando": {"$gte": desde}}, {"_id": 0, "ip": 1, "tipo": 1, "n": 1, "quando": 1}).sort("quando", 1)]
+JANELA_MS = 600_000  # 10 min = classificacao.RAJADA_JANELA
+
+
+async def janelas_sonicwall(db, desde: datetime) -> list[dict]:
+    """ataques_sonicwall somado no Mongo por (ip, tipo, janela de 10 min): [{ip, tipo, n, quando (início da janela),
+    primeiro, ultimo}]. Um IP insistente gera um lote a cada 10 s; somar no banco evita trazer milhões de lotes."""
+    inicio = {"$subtract": ["$quando", {"$mod": [{"$subtract": ["$quando", datetime(1970, 1, 1)]}, JANELA_MS]}]}
+    pipe = [{"$match": {"quando": {"$gte": desde}}},
+            {"$group": {"_id": {"ip": "$ip", "tipo": "$tipo", "quando": inicio}, "n": {"$sum": "$n"},
+                        "primeiro": {"$min": "$quando"}, "ultimo": {"$max": "$quando"}}}]
+    return [_utc(d["_id"] | {k: d[k] for k in ("n", "primeiro", "ultimo")})
+            async for d in db.ataques_sonicwall.aggregate(pipe)]
 
 
 async def portas_bloqueadas(db, fw_id: str, desde: datetime) -> dict[str, list[str]]:

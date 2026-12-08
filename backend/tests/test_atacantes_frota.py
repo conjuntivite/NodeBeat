@@ -96,3 +96,9 @@ def test_brasileiro_sempre_no_mesmo_servico():
 
 def test_sem_sinal_fica_sem_classificacao():
     assert classe([falha("198.18.0.9")], "198.18.0.9") is None
+
+
+def test_mesma_porta_olha_so_os_servicos_das_falhas():
+    evs = [falha("200.1.1.1", via="ssh", t=i) for i in range(3)] + [login("200.1.1.1", via="winbox", t=9)]
+    [x] = atacantes_frota.agrupar(evs, NOMES, CTX, lambda ip: Pais("BR", "Brasil", 0, 0), lambda ip: None)[0]
+    assert x["vias"] == ["ssh", "winbox"] and x["classificacao"]["comportamento"] == "Mesma porta"

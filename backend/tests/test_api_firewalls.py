@@ -412,6 +412,10 @@ async def test_barrados_classifica_cada_ip(client, db):
                  "203.0.113.70": "Cliente validado"}  # 45.0.0.2 sem portas: nem port scan nem mesma porta
     x = next(x for x in d["ips"] if x["ip"] == "45.0.0.1")
     assert len(x["portas"]) == 10 and x["n"] == 1 and x["tipos"] == ["geoip"]
+    janelas = await store.janelas_sonicwall(db, agora - timedelta(hours=1))
+    assert sorted((j["ip"], j["n"]) for j in janelas) == [("203.0.113.70", 1), ("45.0.0.1", 1), ("45.0.0.2", 2),
+                                                          ("77.91.71.30", 1)]
+    assert all(j["quando"].minute % 10 == 0 and j["quando"].tzinfo for j in janelas)
     assert (await client.get(f"/api/firewalls/{fw}/barrados?horas=48")).status_code == 422
 
 

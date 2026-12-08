@@ -69,13 +69,17 @@ def test_dia_no_horario_de_brasilia():
     assert dia_br(datetime(2026, 12, 8, 2, 30, tzinfo=UTC)) == D1
 
 
-def test_barrados_rajada_por_lote_e_ordem():
+def test_barrados_rajada_por_janela_e_ordem():
     from nodebeat.classificacao import barrados
-    lotes = [{"ip": "1.1.1.1", "tipo": "geoip", "n": 12, "quando": T0},
-             {"ip": "2.2.2.2", "tipo": "geoip", "n": 1, "quando": T0},
-             {"ip": "2.2.2.2", "tipo": "botnet", "n": 1, "quando": T0 + timedelta(minutes=1)}]
-    out = barrados(lotes, {}, set(), pais_de=lambda ip: None)
-    assert [x["ip"] for x in out] == ["1.1.1.1", "2.2.2.2"]
-    assert out[0]["classificacao"]["comportamento"] == "Possível flood"
-    assert out[1]["tipos"] == ["botnet", "geoip"] and out[1]["n"] == 2
-    assert out[1]["primeiro"] == T0 and out[1]["ultimo"] == T0 + timedelta(minutes=1)
+    J = lambda ip, tipo, n, q, p=None, u=None: {"ip": ip, "tipo": tipo, "n": n, "quando": q,
+                                                "primeiro": p or q, "ultimo": u or q}
+    janelas = [J("1.1.1.1", "geoip", 12, T0),
+               J("2.2.2.2", "geoip", 6, T0), J("2.2.2.2", "botnet", 1, T0 + timedelta(minutes=10),
+                                                   u=T0 + timedelta(minutes=14)),
+               J("3.3.3.3", "geoip", 6, T0), J("3.3.3.3", "geoip", 6, T0 + timedelta(minutes=10))]
+    out = {x["ip"]: x for x in barrados(janelas, {}, set(), pais_de=lambda ip: None)}
+    assert list(out) == ["1.1.1.1", "3.3.3.3", "2.2.2.2"]  # mais tentativas primeiro
+    assert out["1.1.1.1"]["classificacao"]["comportamento"] == "Possível flood"
+    assert out["3.3.3.3"]["classificacao"] is None  # 6 + 6 em janelas diferentes não é rajada
+    assert out["2.2.2.2"]["tipos"] == ["botnet", "geoip"] and out["2.2.2.2"]["n"] == 7
+    assert out["2.2.2.2"]["primeiro"] == T0 and out["2.2.2.2"]["ultimo"] == T0 + timedelta(minutes=14)

@@ -92,9 +92,11 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('aba Switch agrupa por local com Sede primeiro e abre o detalhe', (t) async {
+  testWidgets('aba Switch em lista agrupa por local com Sede primeiro e abre o detalhe', (t) async {
     await _show(t);
     await _abaSwitch(t);
+    await t.tap(find.text('Lista'));
+    await _settle(t);
     final sede = t.getTopLeft(find.text('Sede')).dy, mk = t.getTopLeft(find.text('cliente-a')).dy;
     expect(sede, lessThan(mk));
     expect(find.text('24 portas · 10 com link'), findsOneWidget);
@@ -102,6 +104,30 @@ void main() {
     await _settle(t);
     expect(find.text('SWITCH /switch/s1'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('aba Switch abre em blocos agrupados por local e alterna para lista', (t) async {
+    for (final b in [Brightness.light, Brightness.dark]) {
+      await _show(t, tema: b);
+      await _abaSwitch(t);
+      expect(find.byKey(const Key('bloco-sw-s2')), findsOneWidget);
+      expect(find.text('Portas com link'), findsNWidgets(2));
+      expect(find.text('10/24'), findsOneWidget);
+      // Sede primeiro: na mesma linha da grade, o bloco dela vem à esquerda
+      expect(t.getTopLeft(find.byKey(const Key('bloco-sw-s2'))).dx, lessThan(t.getTopLeft(find.byKey(const Key('bloco-sw-s1'))).dx));
+      expect(find.text('Sede · 10.0.0.1'), findsOneWidget);
+      expect(find.text('24 portas · 10 com link'), findsNothing);
+      await t.tap(find.text('Lista'));
+      await _settle(t);
+      expect(find.byKey(const Key('bloco-sw-s2')), findsNothing);
+      expect(find.text('24 portas · 10 com link'), findsOneWidget);
+      await t.tap(find.text('Blocos'));
+      await _settle(t);
+      await t.tap(find.byKey(const Key('bloco-sw-s1')));
+      await _settle(t);
+      expect(find.text('SWITCH /switch/s1'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('adicionar switch envia local sede e omite community vazia', (t) async {

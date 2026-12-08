@@ -3,7 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.g.dart';
+import '../widgets/cartao_switch.dart';
 import '../widgets/common.dart';
+import '../widgets/grade.dart';
+import '../widgets/shell.dart' show AbasPilula;
 
 /// Problema = offline ou erro de acesso; "desconhecido" é só aguardando a primeira leitura.
 bool equipamentoComProblema(Equipamento e) {
@@ -11,8 +14,8 @@ bool equipamentoComProblema(Equipamento e) {
   return s == 'offline' || s == 'erro_acesso';
 }
 
-/// Lista de switches agrupada por local (Sede primeiro) e diálogo de cadastro.
-class SwitchesTab extends StatelessWidget {
+/// Switches em blocos (padrão, como as MKs) ou em lista agrupada por local (Sede primeiro), e diálogo de cadastro.
+class SwitchesTab extends StatefulWidget {
   const SwitchesTab({super.key, required this.api, required this.equipamentos, this.erro, required this.mks, required this.onChanged});
   final ApiClient api;
   final List<Equipamento> equipamentos;
@@ -20,15 +23,23 @@ class SwitchesTab extends StatelessWidget {
   final List<MkRow> mks;
   final VoidCallback onChanged;
 
+  @override
+  State<SwitchesTab> createState() => _SwitchesTabState();
+}
+
+class _SwitchesTabState extends State<SwitchesTab> {
+  bool _blocos = true;
+
   Future<void> _adicionar(BuildContext context) async {
-    final ok = await showDialog<bool>(context: context, builder: (_) => _AdicionarSwitch(api: api, mks: mks));
-    if (ok == true) onChanged();
+    final ok = await showDialog<bool>(context: context, builder: (_) => _AdicionarSwitch(api: widget.api, mks: widget.mks));
+    if (ok == true) widget.onChanged();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = tokensOf(context);
     final grupos = <String, List<Equipamento>>{};
+    final equipamentos = widget.equipamentos, erro = widget.erro;
     for (final e in equipamentos) {
       grupos.putIfAbsent(e.localNome ?? 'Sem local', () => []).add(e);
     }
@@ -46,11 +57,25 @@ class SwitchesTab extends StatelessWidget {
           ),
         ),
         SizedBox(height: t.space6),
+        if (equipamentos.isNotEmpty) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: AbasPilula(itens: const ['Blocos', 'Lista'], valor: _blocos ? 0 : 1, aoMudar: (i) => setState(() => _blocos = i == 0)),
+          ),
+          SizedBox(height: t.space4),
+        ],
         if (erro != null)
-          Text(erro!, style: TradeType.bodyMd.copyWith(color: t.negative))
+          Text(erro, style: TradeType.bodyMd.copyWith(color: t.negative))
         else if (equipamentos.isEmpty)
-          Text('Nenhum switch ainda.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary)),
-        for (final n in nomes) ...[
+          Text('Nenhum switch ainda.', style: TradeType.bodyMd.copyWith(color: t.fgSecondary))
+        else if (_blocos)
+          // uma grade só (Sede primeiro): agrupada por local, um switch sozinho esticaria na largura toda
+          Grade(minLargura: 280, alturaIgual: true, children: [
+            for (final n in nomes)
+              for (final e in grupos[n]!) CartaoSwitch(sw: e, aoAbrir: () => Navigator.of(context).pushNamed('/switch/${e.id}')),
+          ]),
+        if (erro == null && !_blocos)
+          for (final n in nomes) ...[
           Padding(
             padding: EdgeInsets.only(bottom: t.space2),
             child: Text(n, style: TradeType.label.copyWith(color: t.fgSecondary)),
